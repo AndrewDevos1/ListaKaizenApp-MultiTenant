@@ -16,6 +16,7 @@ import { ImportModule } from './modules/import/import.module';
 import { PontoModule } from './modules/ponto/ponto.module';
 import { AusenciasModule } from './modules/ausencias/ausencias.module';
 import { AtestadosModule } from './modules/atestados/atestados.module';
+import { CatalogoFornecedorModule } from './modules/catalogo-fornecedor/catalogo-fornecedor.module';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { AtestadosModule } from './modules/atestados/atestados.module';
     ListasModule,
     SubmissoesModule,
     UsuariosModule,
+    CatalogoFornecedorModule,
     NotificacoesModule,
     ConvitesModule,
     LogsModule,
