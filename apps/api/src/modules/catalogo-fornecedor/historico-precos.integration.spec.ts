@@ -27,8 +27,8 @@ d('histórico de preços (HTTP + PostgreSQL real)', () => {
     await app.init();
     prisma = app.get(PrismaService); jwt = app.get(JwtService); service = app.get(CatalogoFornecedorService);
     const s = Date.now();
-    A = (await prisma.restaurante.create({ data: { nome: `HA${s}` } })).id;
-    B = (await prisma.restaurante.create({ data: { nome: `HB${s}` } })).id;
+    A = (await prisma.restaurante.create({ data: { nome: `HA${s}`, moduloCatalogoFornecedor: true } })).id;
+    B = (await prisma.restaurante.create({ data: { nome: `HB${s}`, moduloCatalogoFornecedor: false } })).id;
     fA = (await prisma.fornecedor.create({ data: { nome: 'FA', restauranteId: A } })).id;
     const mk = async (n: string, role: any, rid: number) => (await prisma.usuario.create({ data: { nome: n, email: `${n}${s}@t.io`, senha: 'x', role, aprovado: true, restauranteId: rid } })).id;
     uA = await mk('hadmA', 'ADMIN', A); uB = await mk('hadmB', 'ADMIN', B); uC = await mk('hcolab', 'COLLABORATOR', A);
@@ -50,6 +50,13 @@ d('histórico de preços (HTTP + PostgreSQL real)', () => {
   it('atualizar sem mudar preço (só marca) não cria evento', async () => {
     await put(tok(uA, 'ADMIN', A), { marca: 'Tio João' });
     expect((await hist(tok(uA, 'ADMIN', A))).body.total).toBe(2);
+  });
+
+  it('desligar flag bloqueia histórico sem apagar eventos existentes', async () => {
+    await prisma.restaurante.update({ where: { id: A }, data: { moduloCatalogoFornecedor: false } });
+    expect((await hist(tok(uA, 'ADMIN', A))).status).toBe(403);
+    expect(await prisma.historicoPrecoItem.count({ where: { restauranteId: A } })).toBe(2);
+    await prisma.restaurante.update({ where: { id: A }, data: { moduloCatalogoFornecedor: true } });
   });
 
   it('rollback: falha na transação não deixa evento nem preço novo', async () => {
@@ -82,8 +89,8 @@ d('histórico de preços (HTTP + PostgreSQL real)', () => {
   });
 
   it('isolamento: Admin B e COLLABORATOR não leem nem alteram', async () => {
-    expect((await hist(tok(uB, 'ADMIN', B))).status).toBe(404);
-    expect((await put(tok(uB, 'ADMIN', B), { precoAtual: 1 })).status).toBe(404);
+    expect((await hist(tok(uB, 'ADMIN', B))).status).toBe(403);
+    expect((await put(tok(uB, 'ADMIN', B), { precoAtual: 1 })).status).toBe(403);
     expect((await hist(tok(uC, 'COLLABORATOR', A))).status).toBe(403);
     expect((await put(tok(uC, 'COLLABORATOR', A), { precoAtual: 1 })).status).toBe(403);
     expect(await prisma.historicoPrecoItem.count({ where: { itemId: item } })).toBe(2);

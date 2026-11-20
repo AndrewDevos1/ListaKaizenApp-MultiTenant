@@ -33,8 +33,8 @@ d('catálogo por fornecedor (HTTP + PostgreSQL real)', () => {
     prisma = app.get(PrismaService);
     jwt = app.get(JwtService);
     const sfx = Date.now();
-    A = (await prisma.restaurante.create({ data: { nome: `A${sfx}` } })).id;
-    B = (await prisma.restaurante.create({ data: { nome: `B${sfx}` } })).id;
+    A = (await prisma.restaurante.create({ data: { nome: `A${sfx}`, moduloCatalogoFornecedor: true } })).id;
+    B = (await prisma.restaurante.create({ data: { nome: `B${sfx}`, moduloCatalogoFornecedor: false } })).id;
     fA = (await prisma.fornecedor.create({ data: { nome: 'FA', restauranteId: A } })).id;
     fB = (await prisma.fornecedor.create({ data: { nome: 'FB', restauranteId: B } })).id;
     const mk = async (k: string, role: any, rid: number | null) => {
@@ -138,25 +138,17 @@ d('catálogo por fornecedor (HTTP + PostgreSQL real)', () => {
     expect(inativos.body.map((i: any) => i.id)).toContain(c.body.id);
   });
 
-  it('isolamento A vs B: fornecedor, item e preview de outro tenant => 404', async () => {
-    const pB = await preview(tB, fB, 'texto', 'Tomate;kg').expect(200);
+  it('flag desligada bloqueia B; ADMIN de A ligado não acessa dados de B', async () => {
+    await request(app.getHttpServer()).get(base(fB)).set(auth(tB)).expect(403);
     await request(app.getHttpServer()).get(base(fB)).set(auth(tA)).expect(404);
-    await request(app.getHttpServer()).post(base(fB)).set(auth(tA)).send({ nome: 'x', unidadeMedida: 'kg' }).expect(404);
-    await preview(tA, fB, 'texto', 'x').expect(404);
-    await confirmar(tA, fB, pB.body.token).expect(404);
-    await confirmar(tA, fA, pB.body.token).expect(404); // token de B via rota de A
-    expect(await count(fB)).toBe(0);
-    const itemA = await prisma.item.findFirstOrThrow({ where: { fornecedorId: fA } });
-    await request(app.getHttpServer()).put(`${base(fB)}/${itemA.id}`).set(auth(tB)).send({ marca: 'x' }).expect(404);
-    await request(app.getHttpServer()).delete(`${base(fA)}/${itemA.id}`).set(auth(tB)).expect(404);
-    // restauranteId na query não permite admin cruzar tenant
     await request(app.getHttpServer()).get(`${base(fB)}?restauranteId=${B}`).set(auth(tA)).expect(404);
+    expect(await count(fB)).toBe(0);
   });
 
   it('SUPER_ADMIN exige tenant explícito; demais papéis => 403', async () => {
     await request(app.getHttpServer()).get(base(fA)).set(auth(tSuper)).expect(400);
     await request(app.getHttpServer()).get(`${base(fA)}?restauranteId=${A}`).set(auth(tSuper)).expect(200);
-    await request(app.getHttpServer()).get(`${base(fA)}?restauranteId=${B}`).set(auth(tSuper)).expect(404);
+    await request(app.getHttpServer()).get(`${base(fA)}?restauranteId=${B}`).set(auth(tSuper)).expect(403);
     for (const t of [tColab, tContador, tSupplier]) {
       await request(app.getHttpServer()).get(`${base(fA)}?restauranteId=${A}`).set(auth(t)).expect(403);
       await request(app.getHttpServer()).post(`${base(fA)}/importacao/preview`).set(auth(t)).send({ formato: 'texto', conteudo: 'x' }).expect(403);

@@ -61,7 +61,13 @@ async function main() {
       nome: 'Restaurante Demo',
       cnpj: '00.000.000/0001-00',
       ativo: true,
+      moduloCatalogoFornecedor: true,
     },
+  });
+  const restauranteCatalogoDesligado = await prisma.restaurante.upsert({
+    where: { cnpj: '00.000.000/0002-00' },
+    update: { moduloCatalogoFornecedor: false },
+    create: { nome: 'Restaurante Demo Catálogo Desligado', cnpj: '00.000.000/0002-00', ativo: true, moduloCatalogoFornecedor: false },
   });
   console.log('Restaurante criado:', restaurante.nome, '(id:', restaurante.id, ')');
 
@@ -532,6 +538,7 @@ async function main() {
   console.log('Restaurante ID:', restaurante.id);
   console.log('Super Admin:', superAdmin.email);
   console.log('Admin:', admin.email);
+  console.log('Catálogo ligado/desligado:', restaurante.id, '/', restauranteCatalogoDesligado.id);
   console.log('Colaboradores:', colab1.email, ',', colab2.email);
   console.log('Fornecedores:', fornecedores.length);
   console.log('Itens:', itens.length);

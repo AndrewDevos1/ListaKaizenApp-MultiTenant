@@ -5,6 +5,7 @@ import { useParams } from 'next/navigation';
 import { Alert, Spinner, Badge } from 'react-bootstrap';
 import Link from 'next/link';
 import api from '@/lib/api';
+import { useAuth } from '@/contexts/AuthContext';
 import styles from './FornecedorDetail.module.css';
 
 interface ItemVinculado {
@@ -24,6 +25,8 @@ interface FornecedorDetail {
 }
 
 export default function FornecedorDetailPage() {
+  const { user, isSuperAdmin } = useAuth();
+  const catalogoEnabled = isSuperAdmin || user?.modulos?.moduloCatalogoFornecedor === true;
   const params = useParams();
   const fornecedorId = params.id as string;
 
@@ -109,11 +112,11 @@ export default function FornecedorDetailPage() {
           </div>
         </div>
 
-        <div style={{ margin: '1rem 0' }}>
+        {catalogoEnabled && <div style={{ margin: '1rem 0' }}>
           <Link href={`/admin/fornecedores/${fornecedor.id}/catalogo`} className="btn btn-primary">
             Gerenciar catálogo e importar itens
           </Link>
-        </div>
+        </div>}
 
         <div className={styles.tableSection}>
           <h2 className={styles.sectionTitle}>

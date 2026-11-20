@@ -7,7 +7,7 @@ describe('AuthService', () => {
         findUnique: jest.fn().mockResolvedValue({
           id: 7, nome: 'Ana', email: 'ana@example.com', username: null, role: 'COLLABORATOR',
           aprovado: true, avatarUrl: null, restauranteId: 3,
-          restaurante: { id: 3, nome: 'Central', moduloPonto: true, moduloFuncionarios: false, moduloAlmoxarifadoEpi: true },
+          restaurante: { id: 3, nome: 'Central', moduloPonto: true, moduloFuncionarios: false, moduloAlmoxarifadoEpi: true, moduloCatalogoFornecedor: false },
         }),
       },
     } as any;
@@ -15,8 +15,7 @@ describe('AuthService', () => {
 
     await expect(service.getProfile(7)).resolves.toMatchObject({
       restauranteId: 3,
-      modulos: { moduloPonto: true, moduloFuncionarios: false },
+      modulos: { moduloPonto: true, moduloFuncionarios: false, moduloAlmoxarifadoEpi: true, moduloCatalogoFornecedor: false },
     });
-    await expect(service.getProfile(7)).resolves.not.toHaveProperty('modulos.moduloAlmoxarifadoEpi');
   });
 });

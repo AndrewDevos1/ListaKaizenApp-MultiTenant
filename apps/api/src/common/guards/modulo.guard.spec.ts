@@ -20,15 +20,14 @@ describe('ModuloGuard', () => {
       .rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it('bloqueia SUPER_ADMIN sem restaurante selecionado', async () => {
+  it('preserva SUPER_ADMIN sem tenant em rotas sem SuperAdminTenantGuard', async () => {
     const { guard, restaurantes } = guardFor('moduloPonto', { moduloPonto: false });
-    await expect(guard.canActivate(context({ role: 'SUPER_ADMIN' })))
-      .rejects.toBeInstanceOf(ForbiddenException);
+    await expect(guard.canActivate(context({ role: 'SUPER_ADMIN' }))).resolves.toBe(true);
     expect(restaurantes.findEnabled).not.toHaveBeenCalled();
   });
 
-  it('aplica o módulo do restaurante selecionado ao SUPER_ADMIN', async () => {
-    const { guard, restaurantes } = guardFor('moduloFuncionarios', { moduloFuncionarios: false });
+  it('consulta a flag de catálogo do restaurante selecionado pelo SUPER_ADMIN', async () => {
+    const { guard, restaurantes } = guardFor('moduloCatalogoFornecedor', { moduloCatalogoFornecedor: false });
     const request = { user: { role: 'SUPER_ADMIN' }, query: { restauranteId: '9' } };
     await expect(guard.canActivate({
       getHandler: () => ({}), getClass: () => ({}), switchToHttp: () => ({ getRequest: () => request }),
@@ -36,5 +35,12 @@ describe('ModuloGuard', () => {
     expect(restaurantes.findEnabled).toHaveBeenCalledWith(9);
   });
 
-;
+  it('usa restaurante selecionado pelo CONTADOR', async () => {
+    const { guard, restaurantes } = guardFor('moduloPonto');
+    const request = { user: { role: 'CONTADOR' }, query: { restauranteId: '9' } };
+    await expect(guard.canActivate({
+      getHandler: () => ({}), getClass: () => ({}), switchToHttp: () => ({ getRequest: () => request }),
+    } as any)).resolves.toBe(true);
+    expect(restaurantes.findEnabled).toHaveBeenCalledWith(9);
+  });
 });

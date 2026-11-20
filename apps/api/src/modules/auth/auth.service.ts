@@ -239,6 +239,8 @@ export class AuthService {
               select: {
                 moduloPonto: true,
                 moduloFuncionarios: true,
+                moduloAlmoxarifadoEpi: true,
+                moduloCatalogoFornecedor: true,
               },
             })
           : null,
@@ -270,9 +272,11 @@ export class AuthService {
         : null,
       modulos: user.restaurante
         ? {
-          moduloPonto: user.restaurante.moduloPonto,
-          moduloFuncionarios: user.restaurante.moduloFuncionarios,
-        }
+            moduloPonto: user.restaurante.moduloPonto,
+            moduloFuncionarios: user.restaurante.moduloFuncionarios,
+            moduloAlmoxarifadoEpi: user.restaurante.moduloAlmoxarifadoEpi,
+            moduloCatalogoFornecedor: user.restaurante.moduloCatalogoFornecedor,
+          }
         : null,
     };
   }

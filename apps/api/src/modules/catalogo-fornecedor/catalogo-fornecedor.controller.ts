@@ -1,16 +1,18 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, ParseIntPipe, Post, Put, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { CurrentUser, Roles, TenantId } from '../../common/decorators';
-import { RolesGuard, TenantGuard } from '../../common/guards';
+import { CurrentUser, Modulo, Roles, TenantId } from '../../common/decorators';
+import { ModuloGuard, RolesGuard, TenantGuard } from '../../common/guards';
 import { CatalogoFornecedorService } from './catalogo-fornecedor.service';
+import { SuperAdminTenantGuard } from '../almoxarifado/super-admin-tenant.guard';
 import {
   ConfirmarCatalogoDto, CreateCatalogoItemDto, ListarCatalogoQueryDto, PreviewCatalogoDto, UpdateCatalogoItemDto,
 } from './dto/catalogo.dto';
 
 @ApiTags('Catálogo do fornecedor')
 @Controller('v1/admin/fornecedores/:fornecedorId/itens')
-@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard)
+@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard, SuperAdminTenantGuard, ModuloGuard)
+@Modulo('moduloCatalogoFornecedor')
 @ApiBearerAuth()
 export class CatalogoFornecedorController {
   constructor(private readonly service: CatalogoFornecedorService) {}

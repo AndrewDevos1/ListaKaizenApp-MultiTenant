@@ -13,6 +13,8 @@ export interface AuthUser {
 export interface RestauranteModulos {
   moduloPonto: boolean;
   moduloFuncionarios: boolean;
+  moduloAlmoxarifadoEpi: boolean;
+  moduloCatalogoFornecedor: boolean;
 }
 
 export interface LoginResponse {

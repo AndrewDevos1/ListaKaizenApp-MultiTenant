@@ -116,6 +116,7 @@ model Restaurante {
   moduloPonto           Boolean  @default(false) @map("modulo_ponto")
   moduloFuncionarios    Boolean  @default(true) @map("modulo_funcionarios")
   moduloAlmoxarifadoEpi Boolean  @default(true) @map("modulo_almoxarifado_epi")
+  moduloCatalogoFornecedor Boolean @default(false) @map("modulo_catalogo_fornecedor")
   criadoEm              DateTime @default(now()) @map("criado_em")
 
   // ponytail: ponto starts opt-in; enable per tenant during rollout.

@@ -14,6 +14,8 @@ describe('RestauranteModulosService', () => {
       select: {
         moduloPonto: true,
         moduloFuncionarios: true,
+        moduloAlmoxarifadoEpi: true,
+        moduloCatalogoFornecedor: true,
       },
     });
   });
