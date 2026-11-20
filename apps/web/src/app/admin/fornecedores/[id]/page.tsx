@@ -5,7 +5,7 @@ import { useParams } from 'next/navigation';
 import { Alert, Spinner, Badge } from 'react-bootstrap';
 import Link from 'next/link';
 import api from '@/lib/api';
-import { useAuth } from '@/contexts/AuthContext';
+import { useCatalogoHabilitado } from '@/lib/useCatalogoHabilitado';
 import styles from './FornecedorDetail.module.css';
 
 interface ItemVinculado {
@@ -25,8 +25,7 @@ interface FornecedorDetail {
 }
 
 export default function FornecedorDetailPage() {
-  const { user, isSuperAdmin } = useAuth();
-  const catalogoEnabled = isSuperAdmin || user?.modulos?.moduloCatalogoFornecedor === true;
+  const catalogoEnabled = useCatalogoHabilitado() === 'enabled';
   const params = useParams();
   const fornecedorId = params.id as string;
 

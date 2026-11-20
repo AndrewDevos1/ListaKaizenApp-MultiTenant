@@ -5,7 +5,7 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { Alert, Badge, Button, Form, Modal, Spinner, Table } from 'react-bootstrap';
 import api from '@/lib/api';
-import { useAuth } from '@/contexts/AuthContext';
+import { useCatalogoHabilitado } from '@/lib/useCatalogoHabilitado';
 
 interface CatalogoItem {
   id: number; nome: string; unidadeMedida: string; codigoFornecedor: string | null;
@@ -20,8 +20,8 @@ const msg = (e: unknown) => ((e as { response?: { data?: { message?: string | st
 const brl = (v: string | null) => (v == null ? '—' : Number(v).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' }));
 
 export default function CatalogoFornecedorPage() {
-  const { user, isSuperAdmin } = useAuth();
-  const catalogoEnabled = isSuperAdmin || user?.modulos?.moduloCatalogoFornecedor === true;
+  const catalogoStatus = useCatalogoHabilitado();
+  const catalogoEnabled = catalogoStatus === 'enabled';
   const fornecedorId = useParams().id as string;
   const base = `/v1/admin/fornecedores/${fornecedorId}/itens`;
   const [itens, setItens] = useState<CatalogoItem[]>([]);
@@ -44,6 +44,7 @@ export default function CatalogoFornecedorPage() {
   }, [base, q, ativo]);
   useEffect(() => { if (catalogoEnabled) void carregar(); }, [carregar, catalogoEnabled]);
 
+  if (catalogoStatus === 'loading') return <div className="text-center py-5"><Spinner animation="border" /></div>;
   if (!catalogoEnabled) return (
     <Alert variant="warning" className="m-3">Catálogo de fornecedor não está habilitado para este restaurante.</Alert>
   );
