@@ -1,10 +1,11 @@
+import { isDisposableTestDatabaseUrl } from '../../../test/disposable-test-db';
 import { PrismaService } from "../../prisma/prisma.service";
 import { PontoService } from './ponto.service';
 import { EspelhoService } from './espelho.service';
 
-// Integração com banco descartável (nome deve conter _test). Pulada sem TEST_DATABASE_URL.
+// Integração com banco descartável (host local, banco _test/_testN). Pulada sem TEST_DATABASE_URL.
 const url = process.env.TEST_DATABASE_URL;
-const d = url && /_test/.test(url) ? describe : describe.skip;
+const d = isDisposableTestDatabaseUrl(url) ? describe : describe.skip;
 
 d('jornada noturna sem pausa (relógio controlado, banco real)', () => {
   const REST = 1;

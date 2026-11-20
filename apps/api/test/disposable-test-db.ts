@@ -4,7 +4,7 @@ export function isDisposableTestDatabaseUrl(raw?: string): boolean {
   try {
     const url = new URL(raw);
     const database = decodeURIComponent(url.pathname.replace(/^\//, ''));
-    return ['127.0.0.1', 'localhost'].includes(url.hostname) && /_test\d*$/.test(database);
+    return ['postgresql:', 'postgres:'].includes(url.protocol) && ['127.0.0.1', 'localhost'].includes(url.hostname) && /_test\d*$/.test(database);
   } catch {
     return false;
   }

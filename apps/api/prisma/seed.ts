@@ -56,7 +56,7 @@ async function main() {
   // ============================================================
   const restaurante = await prisma.restaurante.upsert({
     where: { cnpj: '00.000.000/0001-00' },
-    update: {},
+    update: { moduloCatalogoFornecedor: true },
     create: {
       nome: 'Restaurante Demo',
       cnpj: '00.000.000/0001-00',

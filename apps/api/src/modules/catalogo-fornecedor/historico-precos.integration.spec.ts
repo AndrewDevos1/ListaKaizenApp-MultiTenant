@@ -1,3 +1,4 @@
+import { isDisposableTestDatabaseUrl } from '../../../test/disposable-test-db';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
@@ -6,9 +7,9 @@ import { AppModule } from '../../app.module';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CatalogoFornecedorService } from './catalogo-fornecedor.service';
 
-// Integração HTTP + PostgreSQL real descartável (nome deve conter _test). Pulada sem TEST_DATABASE_URL.
+// Integração HTTP + PostgreSQL real descartável (host local, banco _test/_testN). Pulada sem TEST_DATABASE_URL.
 const url = process.env.TEST_DATABASE_URL;
-const d = url && /_test/.test(url) ? describe : describe.skip;
+const d = isDisposableTestDatabaseUrl(url) ? describe : describe.skip;
 jest.setTimeout(120000);
 
 d('histórico de preços (HTTP + PostgreSQL real)', () => {
