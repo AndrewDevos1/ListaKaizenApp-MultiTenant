@@ -84,4 +84,21 @@ Base unit: `apps/api/src/common/guards/modulo.guard.spec.ts`, `restaurante-modul
 - Nenhuma outra exceção sem registro aqui.
 
 ## 12. Auditoria de módulos existentes
-ver auditoria anexa (a incorporar)
+
+Auditoria incorporada em 20-11-2026, somente leitura, no commit-base `d04b6bd15c68db302ca21d5cd39d9803ff30adc6`. Escopo: módulos existentes no próprio worktree; nenhuma alteração de código, migration, banco, Railway ou legado.
+
+| Módulo / superfície | Evidência verificada | Resultado |
+|---|---|---|
+| Ponto | `ponto.controller.ts`, `escala.controller.ts`, `espelho.controller.ts`, `banco-horas*.controller.ts` usam `@Modulo('moduloPonto')` e `AuthGuard, RolesGuard, TenantGuard, ModuloGuard` | Proteção para usuários vinculados; P0 SUPER_ADMIN abaixo |
+| Funcionários | `usuarios`, `convites`, `areas`, `listas`, `atestados`, `ausencias`, `contador` usam `moduloFuncionarios` | Proteção para usuários vinculados; P0 SUPER_ADMIN abaixo |
+| Almoxarifado/EPI | flag existe no schema; candidata `fix/issue-44-superadmin-modulo` (`4c741b3`) altera o `ModuloGuard` comum para usar `restauranteId` de SUPER_ADMIN quando informado; ainda fora de `develop2` | Candidata não homologada neste worktree |
+| Catálogo fornecedor | candidata `1a629a6` aprovada: UI consulta a flag do restaurante selecionado e falha segura sem flag; código de catálogo está fora do commit-base auditado | Revisão da flag aprovada; integração não autorizada neste documento |
+| Toggle de módulos | `RestaurantesService.updateModulos` chama apenas `restaurante.update` | P1 de auditoria abaixo |
+
+### Findings registrados
+
+- **P0 — bypass global de módulo para SUPER_ADMIN.** `apps/api/src/common/guards/modulo.guard.ts:27` retorna `true` antes de resolver `restauranteId` ou consultar a flag. Assim, controllers existentes com `@Modulo` não cumprem a regra de flag por restaurante para SUPER_ADMIN. A candidata `fix/issue-44-superadmin-modulo` altera o guard comum, mas permanece fora do commit-base auditado.
+- **P1 — alteração de flag sem trilha de auditoria.** `apps/api/src/modules/restaurantes/restaurantes.service.ts:96-99` atualiza flags sem ler valor anterior, transação ou criar `AppLog`. O modelo `AppLog` existe em `schema.prisma`, mas não é usado nesse fluxo; a obrigação normativa consta na seção 8.
+- **P1 — evidência de integração ainda pendente.** A matriz da seção 9 exige DB descartável e cenários A/B, SUPER_ADMIN ligado/desligado/sem tenant. Esta auditoria verificou caminhos e código estático; não executou DB, Railway ou banco real. Portanto não constitui homologação dos módulos existentes.
+
+Caminhos citados nesta seção foram verificados presentes no worktree `docs-governanca-modulos`; `legacy/` permaneceu fora do escopo.
