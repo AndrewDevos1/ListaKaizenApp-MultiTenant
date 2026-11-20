@@ -61,9 +61,15 @@ d('catálogo por fornecedor (HTTP + PostgreSQL real)', () => {
     expect(c1.body).toMatchObject({ criados: 2, invalidos: 1, repetida: false });
     const arroz = await prisma.item.findFirstOrThrow({ where: { fornecedorId: fA, codigoFornecedor: 'P1' } });
     expect(arroz.precoAtual!.toString()).toBe('1234.56');
+    // #36: preço vindo da importação gera histórico (anterior nulo), uma vez só, mesmo com confirmação repetida
+    const hist = await prisma.historicoPrecoItem.findMany({ where: { itemId: arroz.id } });
+    expect(hist).toHaveLength(1);
+    expect(hist[0]).toMatchObject({ restauranteId: A, fornecedorId: fA, precoAnterior: null, origem: 'CATALOGO', autorId: ids.adminA });
+    expect(hist[0].precoNovo.toString()).toBe('1234.56');
     const c2 = await confirmar(tA, fA, p.body.token).expect(200);
     expect(c2.body).toMatchObject({ criados: 2, repetida: true });
     expect(await count(fA)).toBe(2);
+    expect(await prisma.historicoPrecoItem.count({ where: { restauranteId: A, fornecedorId: fA } })).toBe(2);
     // mesmo arquivo em novo preview: tudo ignorado, nada duplica
     const p2 = await preview(tA, fA, 'csv', csv).expect(200);
     expect(p2.body.resumo).toMatchObject({ novos: 0, ignorados: 2 });

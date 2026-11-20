@@ -168,7 +168,7 @@ export class CatalogoFornecedorService {
     return { token, resumo: this.resumo(linhas), linhas };
   }
 
-  async confirmar(fornecedorId: number, token: string, restauranteId: number) {
+  async confirmar(fornecedorId: number, token: string, restauranteId: number, autor: { id: number; nome: string }) {
     await this.fornecedor(fornecedorId, restauranteId);
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -190,12 +190,18 @@ export class CatalogoFornecedorService {
         let criados = 0;
         for (const l of novas) {
           if (l.acao !== 'NOVO') continue;
-          await tx.item.create({
+          const criado = await tx.item.create({
             data: {
               nome: l.nome!, unidadeMedida: l.unidadeMedida!, codigoFornecedor: l.codigoFornecedor,
               marca: l.marca, descricao: l.descricao, precoAtual: l.precoAtual, restauranteId, fornecedorId,
             },
           });
+          // #36: preço inicial vindo da importação também é evento de histórico (mesma transação).
+          if (l.precoAtual !== undefined && l.precoAtual !== null) {
+            await tx.historicoPrecoItem.create({
+              data: { itemId: criado.id, restauranteId, fornecedorId, precoAnterior: null, precoNovo: l.precoAtual, autorId: autor.id, autorNome: autor.nome, origem: 'CATALOGO' },
+            });
+          }
           criados++;
         }
         const r = this.resumo(linhas);

@@ -13,6 +13,7 @@ function setup(existentes: any[] = []) {
       create: jest.fn(async ({ data }: any) => ({ id: 100, ...data })),
       update: jest.fn(async ({ data }: any) => ({ id: 1, ...data })),
     },
+    historicoPrecoItem: { create: jest.fn() },
     catalogoImportacao: { create: jest.fn(async ({ data }: any) => data), findFirst: jest.fn(), updateMany: jest.fn(), update: jest.fn() },
     $transaction: jest.fn(async (fn: any) => fn(prisma)),
   };
@@ -59,7 +60,6 @@ describe('CatalogoFornecedorService – CRUD', () => {
   it('preço só muda via atualizarPrecoItem (ponto único) dentro de transação', async () => {
     const { prisma, service } = setup([{ id: 1, restauranteId: 1, fornecedorId: 3, precoAtual: null }]);
     const spy = jest.spyOn(service, 'atualizarPrecoItem');
-    prisma.historicoPrecoItem = { create: jest.fn() };
     await service.atualizar(3, 1, { marca: 'X', precoAtual: 9.9 }, 1, { id: 9, nome: 'Admin' });
     expect(spy).toHaveBeenCalledWith(prisma, 1, 1, 9.9, { id: 9, nome: 'Admin' });
     expect(prisma.item.update).toHaveBeenCalledWith({ where: { id: 1 }, data: { marca: 'X' } });
@@ -132,11 +132,21 @@ describe('CatalogoFornecedorService – confirmar', () => {
     ], ...over,
   });
 
+  it('importação confirmada registra histórico para preço inicial', async () => {
+    const { prisma, service } = setup();
+    prisma.catalogoImportacao.findFirst.mockResolvedValue(previewRow());
+    prisma.catalogoImportacao.updateMany.mockResolvedValue({ count: 1 });
+    await service.confirmar(3, 't', 1, { id: 9, nome: 'Admin' });
+    expect(prisma.historicoPrecoItem.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ itemId: 100, restauranteId: 1, fornecedorId: 3, precoAnterior: null, precoNovo: 5.5, autorId: 9, autorNome: 'Admin', origem: 'CATALOGO' }),
+    });
+  });
+
   it('grava só linhas NOVO dentro de transação e marca confirmada', async () => {
     const { prisma, service } = setup();
     prisma.catalogoImportacao.findFirst.mockResolvedValue(previewRow());
     prisma.catalogoImportacao.updateMany.mockResolvedValue({ count: 1 });
-    const r = await service.confirmar(3, 't', 1);
+    const r = await service.confirmar(3, 't', 1, { id: 9, nome: 'Admin' });
     expect(prisma.$transaction).toHaveBeenCalled();
     expect(prisma.item.create).toHaveBeenCalledTimes(1);
     expect(prisma.item.create.mock.calls[0][0].data).toMatchObject({ nome: 'Arroz', restauranteId: 1, fornecedorId: 3, codigoFornecedor: 'A1', precoAtual: 5.5 });
@@ -147,7 +157,7 @@ describe('CatalogoFornecedorService – confirmar', () => {
   it('segunda confirmação é idempotente: devolve resultado salvo e não cria', async () => {
     const { prisma, service } = setup();
     prisma.catalogoImportacao.findFirst.mockResolvedValue(previewRow({ status: 'CONFIRMADA', resultado: { criados: 1, revisao: 1, invalidos: 1, ignorados: 0 } }));
-    const r = await service.confirmar(3, 't', 1);
+    const r = await service.confirmar(3, 't', 1, { id: 9, nome: 'Admin' });
     expect(prisma.item.create).not.toHaveBeenCalled();
     expect(r).toMatchObject({ criados: 1, repetida: true });
   });
@@ -156,24 +166,24 @@ describe('CatalogoFornecedorService – confirmar', () => {
     const { prisma, service } = setup();
     prisma.catalogoImportacao.findFirst.mockResolvedValue(previewRow());
     prisma.catalogoImportacao.updateMany.mockResolvedValue({ count: 0 });
-    await expect(service.confirmar(3, 't', 1)).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.confirmar(3, 't', 1, { id: 9, nome: 'Admin' })).rejects.toBeInstanceOf(ConflictException);
     expect(prisma.item.create).not.toHaveBeenCalled();
   });
 
   it('token de outro tenant/fornecedor => 404; expirado => 400', async () => {
     const { prisma, service } = setup();
     prisma.catalogoImportacao.findFirst.mockResolvedValue(null);
-    await expect(service.confirmar(3, 'x', 1)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.confirmar(3, 'x', 1, { id: 9, nome: 'Admin' })).rejects.toBeInstanceOf(NotFoundException);
     expect(prisma.catalogoImportacao.findFirst.mock.calls[0][0].where).toMatchObject({ token: 'x', restauranteId: 1, fornecedorId: 3 });
     prisma.catalogoImportacao.findFirst.mockResolvedValue(previewRow({ expiraEm: new Date(Date.now() - 1) }));
-    await expect(service.confirmar(3, 't', 1)).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.confirmar(3, 't', 1, { id: 9, nome: 'Admin' })).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('revalida no confirmar: item criado entre preview e confirmação vira ignorado', async () => {
     const { prisma, service } = setup([{ id: 7, nome: 'Arroz', unidadeMedida: 'kg', codigoFornecedor: 'A1' }]);
     prisma.catalogoImportacao.findFirst.mockResolvedValue(previewRow());
     prisma.catalogoImportacao.updateMany.mockResolvedValue({ count: 1 });
-    const r = await service.confirmar(3, 't', 1);
+    const r = await service.confirmar(3, 't', 1, { id: 9, nome: 'Admin' });
     expect(prisma.item.create).not.toHaveBeenCalled();
     expect(r).toMatchObject({ criados: 0, ignorados: 1 });
   });
@@ -183,6 +193,6 @@ describe('CatalogoFornecedorService – confirmar', () => {
     prisma.catalogoImportacao.findFirst.mockResolvedValue(previewRow());
     prisma.catalogoImportacao.updateMany.mockResolvedValue({ count: 1 });
     prisma.item.create.mockRejectedValue({ code: 'P2002' });
-    await expect(service.confirmar(3, 't', 1)).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.confirmar(3, 't', 1, { id: 9, nome: 'Admin' })).rejects.toBeInstanceOf(ConflictException);
   });
 });

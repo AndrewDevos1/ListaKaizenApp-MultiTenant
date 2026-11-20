@@ -23,8 +23,8 @@ describe('CatalogoFornecedorController', () => {
     expect(svc.listar).toHaveBeenCalledWith(3, 1, { q: 'a', ativo: undefined });
     await c.preview(3, 1, 9, { formato: 'texto', conteudo: 'x' });
     expect(svc.preview).toHaveBeenCalledWith(3, { formato: 'texto', conteudo: 'x' }, 1, 9);
-    await c.confirmar(3, 1, { token: 'u' } as any);
-    expect(svc.confirmar).toHaveBeenCalledWith(3, 'u', 1);
+    await c.confirmar(3, 1, { token: 'u' } as any, 9, 'Admin');
+    expect(svc.confirmar).toHaveBeenCalledWith(3, 'u', 1, { id: 9, nome: 'Admin' });
   });
 
   it('DTO inválido => 400', async () => {

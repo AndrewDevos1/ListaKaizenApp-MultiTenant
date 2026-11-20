@@ -44,8 +44,11 @@ export class CatalogoFornecedorController {
   @HttpCode(200)
   @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
   @ApiOperation({ summary: 'Confirmar importação (idempotente por token)' })
-  confirmar(@Param('fornecedorId', ParseIntPipe) fornecedorId: number, @TenantId() rid: number, @Body() dto: ConfirmarCatalogoDto) {
-    return this.service.confirmar(fornecedorId, dto.token, rid);
+  confirmar(
+    @Param('fornecedorId', ParseIntPipe) fornecedorId: number, @TenantId() rid: number, @Body() dto: ConfirmarCatalogoDto,
+    @CurrentUser('id') autorId: number, @CurrentUser('nome') autorNome: string,
+  ) {
+    return this.service.confirmar(fornecedorId, dto.token, rid, { id: autorId, nome: autorNome ?? 'Usuário' });
   }
 
   @Put(':id')
