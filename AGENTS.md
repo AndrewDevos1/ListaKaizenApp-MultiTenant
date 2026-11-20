@@ -30,3 +30,19 @@
 - **Não modificar a pasta `legacy`** para implementar features da arquitetura nova.
 - `legacy` deve ser usada **apenas como referência e estudo** para entender comportamento e apoiar a migração.
 - Implementações e ajustes da migração devem ocorrer fora de `legacy` (código novo do multi-tenant).
+
+## Module Governance (Multi-Tenant)
+Detalhes, passo a passo e exceções: `docs/ARQUITETURA-MODULOS-MULTITENANT.md`. Checklist do Reviewer: `docs/CHECKLIST-REVISAO-AGENTES.md`.
+1. **Feature flag por restaurante**: todo módulo opcional tem uma flag booleana no `Restaurante`.
+2. **RBAC + isolamento de tenant obrigatórios** em toda rota do módulo (`RolesGuard` + `TenantGuard`); nunca aceitar `restauranteId` do cliente para usuário comum.
+3. **SUPER_ADMIN respeita o módulo do restaurante selecionado**: `restauranteId` explícito; sem ele, a rota do módulo falha (não há bypass global).
+4. **Backend protegido independente da UI**: `@Modulo(...)` + `ModuloGuard` no controller; esconder menu não é controle de acesso.
+5. **Desativação sem exclusão de dados**: desligar a flag bloqueia acesso; nunca apaga, anula ou altera dados do módulo.
+6. **Auditoria das mudanças de configuração**: registrar quem, quando e de→para (valor anterior e novo) de toda alteração de flag.
+7. **Testes obrigatórios**: ativação, desativação e acesso indevido, incluindo tenant A/B e SUPER_ADMIN com módulo ligado, desligado e sem tenant.
+8. **Novos módulos nascem desligados** (`@default(false)`), salvo exceção documentada no doc de arquitetura.
+
+Módulos existentes:
+- Auditar antes de alterar qualquer módulo existente.
+- **Nunca** migrar todos automaticamente para o padrão novo; um módulo por vez, com auditoria e testes.
+- Manter o comportamento homologado.
