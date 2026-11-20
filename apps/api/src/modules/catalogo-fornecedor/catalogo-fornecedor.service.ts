@@ -41,11 +41,19 @@ export class CatalogoFornecedorService {
     });
   }
 
-  async criar(fornecedorId: number, dto: CreateCatalogoItemDto, restauranteId: number) {
+  async criar(fornecedorId: number, dto: CreateCatalogoItemDto, restauranteId: number, autor: { id: number; nome: string }) {
     await this.fornecedor(fornecedorId, restauranteId);
     try {
-      return await this.prisma.item.create({
-        data: { ...dto, nome: dto.nome.trim(), unidadeMedida: dto.unidadeMedida.trim().toLowerCase(), restauranteId, fornecedorId },
+      return await this.prisma.$transaction(async (tx) => {
+        const criado = await tx.item.create({
+          data: { ...dto, nome: dto.nome.trim(), unidadeMedida: dto.unidadeMedida.trim().toLowerCase(), restauranteId, fornecedorId },
+        });
+        if (dto.precoAtual !== undefined && dto.precoAtual !== null) {
+          await tx.historicoPrecoItem.create({
+            data: { itemId: criado.id, restauranteId, fornecedorId, precoAnterior: null, precoNovo: dto.precoAtual, autorId: autor.id, autorNome: autor.nome, origem: 'CATALOGO' },
+          });
+        }
+        return criado;
       });
     } catch (e) {
       if (dup(e)) throw new ConflictException('Já existe item com este código para o fornecedor');

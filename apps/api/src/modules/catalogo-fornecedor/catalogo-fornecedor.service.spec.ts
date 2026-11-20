@@ -32,7 +32,7 @@ describe('CatalogoFornecedorService – CRUD', () => {
   it('fornecedor de outro tenant => 404 em todas as operações', async () => {
     const { prisma, service } = setup();
     await expect(service.listar(3, 2, {})).rejects.toBeInstanceOf(NotFoundException);
-    await expect(service.criar(3, { nome: 'a', unidadeMedida: 'kg' }, 2)).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.criar(3, { nome: 'a', unidadeMedida: 'kg' }, 2, { id: 9, nome: 'Admin' })).rejects.toBeInstanceOf(NotFoundException);
     await expect(service.inativar(3, 1, 2)).rejects.toBeInstanceOf(NotFoundException);
     await expect(service.preview(3, { formato: 'texto', conteudo: 'x' }, 2, 9)).rejects.toBeInstanceOf(NotFoundException);
     expect(prisma.item.create).not.toHaveBeenCalled();
@@ -40,14 +40,22 @@ describe('CatalogoFornecedorService – CRUD', () => {
 
   it('cria item com tenant e fornecedor da rota, unidade normalizada', async () => {
     const { prisma, service } = setup();
-    await service.criar(3, { nome: ' Arroz ', unidadeMedida: 'KG', codigoFornecedor: 'A1', precoAtual: 5.5 }, 1);
+    await service.criar(3, { nome: ' Arroz ', unidadeMedida: 'KG', codigoFornecedor: 'A1', precoAtual: 5.5 }, 1, { id: 9, nome: 'Admin' });
     expect(prisma.item.create.mock.calls[0][0].data).toMatchObject({ nome: 'Arroz', unidadeMedida: 'kg', restauranteId: 1, fornecedorId: 3, codigoFornecedor: 'A1', precoAtual: 5.5 });
+  });
+
+  it('criação com preço inicial registra histórico', async () => {
+    const { prisma, service } = setup();
+    await service.criar(3, { nome: 'Arroz', unidadeMedida: 'kg', precoAtual: 5.5 }, 1, { id: 9, nome: 'Admin' });
+    expect(prisma.historicoPrecoItem.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ itemId: 100, restauranteId: 1, fornecedorId: 3, precoAnterior: null, precoNovo: 5.5, autorId: 9, autorNome: 'Admin', origem: 'CATALOGO' }),
+    });
   });
 
   it('código duplicado no fornecedor => 409 (P2002 do índice único)', async () => {
     const { prisma, service } = setup();
     prisma.item.create.mockRejectedValue({ code: 'P2002' });
-    await expect(service.criar(3, { nome: 'a', unidadeMedida: 'kg', codigoFornecedor: 'A1' }, 1)).rejects.toBeInstanceOf(ConflictException);
+    await expect(service.criar(3, { nome: 'a', unidadeMedida: 'kg', codigoFornecedor: 'A1' }, 1, { id: 9, nome: 'Admin' })).rejects.toBeInstanceOf(ConflictException);
   });
 
   it('atualiza só item do fornecedor/tenant; outro => 404', async () => {

@@ -17,8 +17,10 @@ describe('CatalogoFornecedorController', () => {
   });
 
   it('delegates com tenant resolvido', async () => {
-    const svc: any = { listar: jest.fn(), preview: jest.fn(), confirmar: jest.fn() };
+    const svc: any = { listar: jest.fn(), criar: jest.fn(), preview: jest.fn(), confirmar: jest.fn() };
     const c = new CatalogoFornecedorController(svc);
+    await c.criar(3, 1, { nome: 'a', unidadeMedida: 'kg' } as any, 9, 'Admin');
+    expect(svc.criar).toHaveBeenCalledWith(3, { nome: 'a', unidadeMedida: 'kg' }, 1, { id: 9, nome: 'Admin' });
     await c.listar(3, 1, { q: 'a' } as any);
     expect(svc.listar).toHaveBeenCalledWith(3, 1, { q: 'a', ativo: undefined });
     await c.preview(3, 1, 9, { formato: 'texto', conteudo: 'x' });

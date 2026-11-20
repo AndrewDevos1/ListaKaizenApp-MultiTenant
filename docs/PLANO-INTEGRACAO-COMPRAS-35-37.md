@@ -20,9 +20,9 @@ Migrations (ordem lexicográfica, nenhuma editada): `20261117120000_catalogo_ite
 Nenhum conflito textual (merges automáticos em `schema.prisma`, `app.module.ts`). `Sidebar.tsx` só vem de #37. Verificado manualmente: ambos os módulos presentes — `CatalogoFornecedorModule` e `AlmoxarifadoModule` em `AppModule`; modelos `CatalogoImportacao`, `HistoricoPrecoItem`, `AlmoxarifadoPosicao/Movimentacao` e relações inversas em `Restaurante`/`Item`/`Fornecedor`; item "Almoxarifado" na Sidebar.
 
 ## Achado corrigido: #36 não cobria importação
-Antes: `atualizarPrecoItem` (ponto único) só era usado em `PUT`. `confirmar` importação criava `Item` com `precoAtual` **sem** evento de histórico, violando "histórico em TODA alteração de preço".
-Correção: `confirmar(fornecedorId, token, rid, autor)` grava `HistoricoPrecoItem` (anterior nulo, origem CATALOGO, autor do confirmador) na mesma transação do `item.create`. Importação só cria itens NOVO (nunca altera preço de existente; linhas REVISAO/IGNORAR não gravam) — logo não há outro caminho de alteração. Idempotência: confirmação repetida devolve resultado salvo, sem novo evento.
-Testes: `catalogo-fornecedor.service.spec.ts` (RED confirmado antes da correção, depois verde), `catalogo-fornecedor.controller.spec.ts`, e integração real em `catalogo-fornecedor.integration.spec.ts` (1 evento por item importado, repetição não duplica).
+Antes: `atualizarPrecoItem` (ponto único) só era usado em `PUT`. `POST` (criar) e `confirmar` importação criavam `Item` com `precoAtual` **sem** evento de histórico, violando "histórico em TODA alteração de preço".
+Correção: `criar(..., autor)` e `confirmar(fornecedorId, token, rid, autor)` grava `HistoricoPrecoItem` (anterior nulo, origem CATALOGO, autor do confirmador) na mesma transação do `item.create`. Importação só cria itens NOVO (nunca altera preço de existente; linhas REVISAO/IGNORAR não gravam) — logo não há outro caminho de alteração. Idempotência: confirmação repetida devolve resultado salvo, sem novo evento.
+Testes: `criar` com preço inicial (unit + integração POST→PUT: nulo→4.25, 4.25→5). `catalogo-fornecedor.service.spec.ts` (RED confirmado antes da correção, depois verde), `catalogo-fornecedor.controller.spec.ts`, e integração real em `catalogo-fornecedor.integration.spec.ts` (1 evento por item importado, repetição não duplica).
 
 ## Gates reais (DB descartável `kzn_compras_test`, container `kzn-epi-visual-db`, 127.0.0.1:55500)
 - Validador: host 127.0.0.1 e nome terminando `_test`; banco novo, não dropado.
@@ -36,7 +36,7 @@ Testes: `catalogo-fornecedor.service.spec.ts` (RED confirmado antes da correçã
 ## Riscos / questões abertas (decisão humana)
 1. **Feature flag**: `CatalogoFornecedorController` usa `AuthGuard, RolesGuard, TenantGuard` **sem `ModuloGuard`**; `AlmoxarifadoController` usa `ModuloGuard` (`moduloAlmoxarifadoEpi`). Catálogo/histórico ficam acessíveis a ADMIN de qualquer tenant independente de flag. Não decidido aqui: definir se catálogo precisa de flag própria.
 2. UI #37: Almoxarifado na Sidebar só com `moduloAlmoxarifadoEpi`; se desabilitado, a API nega e o item some (sem teste de UI desabilitada).
-3. `confirmar` mudou de assinatura (novo param `autor`); único chamador é o controller.
+3. `criar` e `confirmar` mudaram de assinatura (novo param `autor`); único chamador é o controller.
 4. Migration #36 cria trigger append-only; rollback abaixo.
 5. Sem browser acceptance nem CI remoto.
 

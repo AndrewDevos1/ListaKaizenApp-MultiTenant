@@ -25,8 +25,11 @@ export class CatalogoFornecedorController {
   @Post()
   @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
   @ApiOperation({ summary: 'Criar item do fornecedor' })
-  criar(@Param('fornecedorId', ParseIntPipe) fornecedorId: number, @TenantId() rid: number, @Body() dto: CreateCatalogoItemDto) {
-    return this.service.criar(fornecedorId, dto, rid);
+  criar(
+    @Param('fornecedorId', ParseIntPipe) fornecedorId: number, @TenantId() rid: number, @Body() dto: CreateCatalogoItemDto,
+    @CurrentUser('id') autorId: number, @CurrentUser('nome') autorNome: string,
+  ) {
+    return this.service.criar(fornecedorId, dto, rid, { id: autorId, nome: autorNome ?? 'Usuário' });
   }
 
   @Post('importacao/preview')

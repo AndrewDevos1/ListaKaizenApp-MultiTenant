@@ -128,6 +128,9 @@ d('catálogo por fornecedor (HTTP + PostgreSQL real)', () => {
     const l = await request(app.getHttpServer()).get(`${base(fA)}?q=leit`).set(auth(tA)).expect(200);
     expect(l.body.map((i: any) => i.nome)).toContain('Leite');
     await request(app.getHttpServer()).put(`${base(fA)}/${c.body.id}`).set(auth(tA)).send({ marca: 'Piracanjuba', precoAtual: 5 }).expect(200);
+    // #36: POST com preço e PUT com novo preço => 2 eventos (nulo->4.25, 4.25->5)
+    const ev = await prisma.historicoPrecoItem.findMany({ where: { itemId: c.body.id }, orderBy: { id: 'asc' } });
+    expect(ev.map((e) => [e.precoAnterior?.toString() ?? null, e.precoNovo.toString()])).toEqual([[null, '4.25'], ['4.25', '5']]);
     await request(app.getHttpServer()).delete(`${base(fA)}/${c.body.id}`).set(auth(tA)).expect(200);
     const it = await prisma.item.findUniqueOrThrow({ where: { id: c.body.id } });
     expect(it).toMatchObject({ ativo: false, marca: 'Piracanjuba' });
