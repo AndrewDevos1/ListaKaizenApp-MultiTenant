@@ -39,6 +39,15 @@ export class SubmissoesService {
 
   // ─── Helpers ──────────────────────────────────────────────────────────────
 
+  private async lockSubmissaoOrFail(prisma: any, id: number, restauranteId: number) {
+    const [submissao] = await prisma.$queryRaw(Prisma.sql`
+      SELECT id, lista_id, status FROM submissoes
+      WHERE id = ${id} AND restaurante_id = ${restauranteId} FOR UPDATE
+    `) as { id: number; lista_id: number; status: StatusSubmissao }[];
+    if (!submissao) throw new NotFoundException('Submissão não encontrada');
+    return submissao;
+  }
+
   private async findSubmissaoOrFail(id: number, restauranteId: number) {
     const submissao = await this.prisma.submissao.findFirst({
       where: { id, restauranteId },
@@ -166,8 +175,8 @@ export class SubmissoesService {
     );
   }
 
-  private async recalcularStatusSubmissao(submissaoId: number) {
-    const pedidos = await this.prisma.pedido.findMany({
+  private async recalcularStatusSubmissao(submissaoId: number, prisma: any = this.prisma) {
+    const pedidos: { status: StatusPedido }[] = await prisma.pedido.findMany({
       where: { submissaoId },
     });
 
@@ -190,7 +199,7 @@ export class SubmissoesService {
       status = StatusSubmissao.PENDENTE;
     }
 
-    await this.prisma.submissao.update({
+    await prisma.submissao.update({
       where: { id: submissaoId },
       data: { status },
     });
@@ -567,14 +576,7 @@ export class SubmissoesService {
 
   async aprovarSubmissao(id: number, restauranteId: number) {
     await this.prisma.$transaction(async (tx) => {
-      const [submissao] = await tx.$queryRaw<{ id: number }[]>(Prisma.sql`
-        SELECT id FROM submissoes
-        WHERE id = ${id} AND restaurante_id = ${restauranteId}
-        FOR UPDATE
-      `);
-      if (!submissao) {
-        throw new NotFoundException('Submissão não encontrada');
-      }
+      await this.lockSubmissaoOrFail(tx, id, restauranteId);
 
       await tx.pedido.updateMany({
         where: { submissaoId: id, status: StatusPedido.PENDENTE },
@@ -599,57 +601,43 @@ export class SubmissoesService {
   }
 
   async rejeitarSubmissao(id: number, restauranteId: number) {
-    await this.findSubmissaoOrFail(id, restauranteId);
-
-    await this.prisma.pedido.updateMany({
-      where: { submissaoId: id, status: StatusPedido.PENDENTE },
-      data: { status: StatusPedido.REJEITADO },
+    await this.prisma.$transaction(async (tx) => {
+      await this.lockSubmissaoOrFail(tx, id, restauranteId);
+      await tx.pedido.updateMany({
+        where: { submissaoId: id, status: StatusPedido.PENDENTE },
+        data: { status: StatusPedido.REJEITADO },
+      });
+      await this.recalcularStatusSubmissao(id, tx);
     });
-
-    await this.recalcularStatusSubmissao(id);
     await recalcularLotesPorSubmissao(this.prisma, id);
-
     return this.findOneAdmin(id, restauranteId);
   }
 
-  async updatePedidoStatus(
-    pedidoId: number,
-    restauranteId: number,
-    dto: UpdatePedidoStatusDto,
-  ) {
-    // Verifica que o pedido pertence a uma submissao do restaurante
-    const pedido = await this.prisma.pedido.findFirst({
-      where: {
-        id: pedidoId,
-        submissao: { restauranteId },
-      },
-    });
-    if (!pedido) {
-      throw new NotFoundException('Pedido não encontrado');
-    }
-
-    // Regras de transição:
-    // - PENDENTE -> APROVADO | REJEITADO
-    // - APROVADO | REJEITADO -> PENDENTE (desfazer)
-    if (dto.status === StatusPedido.PENDENTE) {
-      if (pedido.status === StatusPedido.PENDENTE) {
-        throw new BadRequestException('Pedido já está em PENDENTE');
+  async updatePedidoStatus(pedidoId: number, restauranteId: number, dto: UpdatePedidoStatusDto) {
+    let pedidoAtualizado: any;
+    let submissaoId: number;
+    await this.prisma.$transaction(async (tx) => {
+      const pedido = await tx.pedido.findFirst({
+        where: { id: pedidoId, submissao: { restauranteId } },
+      });
+      if (!pedido) throw new NotFoundException('Pedido não encontrado');
+      await this.lockSubmissaoOrFail(tx, pedido.submissaoId, restauranteId);
+      const pedidoAtual = await tx.pedido.findFirst({
+        where: { id: pedidoId, submissaoId: pedido.submissaoId },
+      });
+      if (!pedidoAtual) throw new BadRequestException('Pedido foi substituído durante a edição');
+      if (dto.status === StatusPedido.PENDENTE ? pedidoAtual.status === StatusPedido.PENDENTE : pedidoAtual.status !== StatusPedido.PENDENTE) {
+        throw new BadRequestException(dto.status === StatusPedido.PENDENTE
+          ? 'Pedido já está em PENDENTE'
+          : `Apenas pedidos PENDENTE podem ser aprovados/rejeitados. Status atual: ${pedido.status}`);
       }
-    } else if (pedido.status !== StatusPedido.PENDENTE) {
-      throw new BadRequestException(
-        `Apenas pedidos PENDENTE podem ser aprovados/rejeitados. Status atual: ${pedido.status}`,
-      );
-    }
-
-    const pedidoAtualizado = await this.prisma.pedido.update({
-      where: { id: pedidoId },
-      data: { status: dto.status },
-      include: { item: true },
+      pedidoAtualizado = await tx.pedido.update({
+        where: { id: pedidoId }, data: { status: dto.status }, include: { item: true },
+      });
+      submissaoId = pedido.submissaoId;
+      await this.recalcularStatusSubmissao(submissaoId, tx);
     });
-
-    await this.recalcularStatusSubmissao(pedido.submissaoId);
-    await recalcularLotesPorSubmissao(this.prisma, pedido.submissaoId);
-
+    await recalcularLotesPorSubmissao(this.prisma, submissaoId!);
     return pedidoAtualizado;
   }
 
@@ -663,17 +651,7 @@ export class SubmissoesService {
     }
 
     await this.prisma.$transaction(async (tx) => {
-      const [submissao] = await tx.$queryRaw<
-        { id: number; lista_id: number; status: StatusSubmissao }[]
-      >(Prisma.sql`
-        SELECT id, lista_id, status
-        FROM submissoes
-        WHERE id = ${id} AND restaurante_id = ${restauranteId}
-        FOR UPDATE
-      `);
-      if (!submissao) {
-        throw new NotFoundException('Submissão não encontrada');
-      }
+      const submissao = await this.lockSubmissaoOrFail(tx, id, restauranteId);
       if (submissao.status !== StatusSubmissao.PENDENTE) {
         throw new BadRequestException('Apenas submissões PENDENTES podem ser editadas');
       }

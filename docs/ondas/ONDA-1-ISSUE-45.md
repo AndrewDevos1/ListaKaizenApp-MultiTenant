@@ -9,15 +9,16 @@
 
 ## Mudança
 
-`editarSubmissao` e `aprovarSubmissao` executam em transação e bloqueiam a submissão com `FOR UPDATE`; a edição também bloqueia as referências da lista. Ambas exigem o tenant, edição exige `PENDENTE`, e pedidos decididos nunca são recriados. Quantidade atual e pedido permanecem coerentes (`mínimo - atual`, ou fardo).
+`editarSubmissao`, `aprovarSubmissao`, `rejeitarSubmissao` e `updatePedidoStatus` executam em transação e usam o mesmo lock tenant-scoped `FOR UPDATE` da submissão; a edição também bloqueia as referências da lista. Edição exige `PENDENTE`, revalida pedidos decididos antes de apagar e não recria/substitui decisão. Quantidade atual e pedido permanecem coerentes (`mínimo - atual`, ou fardo). Não há cancelamento que altere decisão/pedidos neste serviço.
 
-O spec de corrida usa PostgreSQL real, exige `TEST_DATABASE_URL` local cujo pathname termina em `_test`/`_testN` quando `REQUIRE_DB_INTEGRATION=1`, e cobre edição×edição, edição×aprovação, isolamento de tenant e persistência final. O helper possui testes positivos/negativos.
+O spec de corrida usa PostgreSQL real, duas conexões e barreira determinística após aquisição de `FOR UPDATE` (sem `sleep` como sincronização): cobre edição×edição, edição×aprovação, edição×atualização individual, edição×rejeição, isolamento de tenant e persistência final. `TEST_DATABASE_URL` deve ser local e pathname terminar em `_test`/`_testN` quando `REQUIRE_DB_INTEGRATION=1`; helper cobre positivos/negativos.
 
 ## Gates sanitizados
 
-- Banco descartável novo, container label `owner=kaizen-wave1-45`, bind `127.0.0.1`, nome `kaizen_wave1_45_test`; URL/senha não registradas.
-- `prisma migrate deploy` do zero e seed concluídos. `prisma migrate diff --exit-code` será executado contra a URL aplicada e schema, sem expor URL.
+- Banco descartável existente do container `kaizen-wave1-45-db`, bind `127.0.0.1`, nome `kaizen_wave1_45_test`; URL/senha não registradas, banco não removido.
+- `prisma migrate status`: 13 migrations, schema atualizado. `prisma migrate diff --exit-code`: sem diferença.
 - Negativo comprovado: sem URL segura e `REQUIRE_DB_INTEGRATION=1`, spec falha antes de rodar.
+- Focused unit+integração: 2 suítes, 11 testes, zero skips. Jest API completo `--runInBand` 3×: 26 suítes, 125 testes, zero skips em cada execução.
 
 ## Rollback, riscos, exclusões
 

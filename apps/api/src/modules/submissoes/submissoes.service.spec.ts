@@ -23,7 +23,9 @@ describe('SubmissoesService', () => {
         update: jest.fn(),
         updateMany: jest.fn(),
       },
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 1 }]),
     } as any;
+    prisma.$transaction = jest.fn((callback: any) => callback(prisma));
 
     const notificacoesService = {
       criar: jest.fn(),
