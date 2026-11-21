@@ -1,25 +1,31 @@
-# ONDA-1 — Issue #45: serialização de edição de submissão
+# ONDA-1 — Issue #45: serialização de submissões
 
-## Base e delta
+## Escopo concorrente
 
-- Base canônica: `origin/develop@5e287c0e966bf7a2ccf126d20ebaa8925309ac84`.
-- Candidata examinada: `fix/issue-45-submissao-concorrencia@394e98390cc1b524478f8d374c91b941031693b4`.
-- Commits-fonte aproveitados somente como delta: `b5aad54` (lock/serialização), `d16ce92` (corridas PostgreSQL), `cba6177` (gate de DB descartável). O recurso administrativo prévio já estava na base (`0a01760`); não foi portado.
-- `patch-id` dos três deltas não existe na base. Nenhuma migration: schema inalterado.
+`editarSubmissao`, `aprovarSubmissao`, `rejeitarSubmissao`, `updatePedidoStatus` e `reverterSubmissao` alteram pedidos/status da mesma submissão. Todos executam transação e o mesmo `SELECT ... FROM submissoes WHERE id AND restaurante_id FOR UPDATE`; toda decisão ocorre após o lock. `editarSubmissao` também bloqueia referências da lista antes de recalcular pedidos.
 
-## Mudança
+`submeterLista` cria outra submissão: usa lock advisory por `(lista, usuário)` para impedir pendente duplicada, não concorre sobre pedidos de submissão existente. Não existe `cancelarSubmissao` neste serviço. `arquivarSubmissao`/`desarquivarSubmissao` alteram somente a submissão e ficam fora desta matriz pedidos/status. Operações de lote consolidado são fluxo distinto, não o endpoint de submissão individual desta issue.
 
-`editarSubmissao`, `aprovarSubmissao`, `rejeitarSubmissao` e `updatePedidoStatus` executam em transação e usam o mesmo lock tenant-scoped `FOR UPDATE` da submissão; a edição também bloqueia as referências da lista. Edição exige `PENDENTE`, revalida pedidos decididos antes de apagar e não recria/substitui decisão. Quantidade atual e pedido permanecem coerentes (`mínimo - atual`, ou fardo). Não há cancelamento que altere decisão/pedidos neste serviço.
+## Prova PostgreSQL
 
-O spec de corrida usa PostgreSQL real, duas conexões e barreira determinística após aquisição de `FOR UPDATE` (sem `sleep` como sincronização): cobre edição×edição, edição×aprovação, edição×atualização individual, edição×rejeição, isolamento de tenant e persistência final. `TEST_DATABASE_URL` deve ser local e pathname terminar em `_test`/`_testN` quando `REQUIRE_DB_INTEGRATION=1`; helper cobre positivos/negativos.
+Cada corrida usa dois `PrismaClient`/conexões. Hook A confirma aquisição real do `FOR UPDATE`; hook B confirma que sua operação chegou à tentativa do mesmo lock. Sem `sleep`/100ms como sincronização: B permanece não finalizada até a liberação explícita de A. Após liberar A, os asserts leem status, pedidos e referência:
 
-## Gates sanitizados
+- editar×editar: referência `3`, pedido pendente `7`.
+- editar×aprovar: submissão/pedido `APROVADO`.
+- editar×updatePedidoStatus: pedido pré-edição removido, B rejeita; novo pedido/submissão `PENDENTE`.
+- editar×rejeitar: submissão/pedido `REJEITADO`.
+- editar×reverter: submissão/pedido `PENDENTE`.
 
-- Banco descartável existente do container `kaizen-wave1-45-db`, bind `127.0.0.1`, nome `kaizen_wave1_45_test`; URL/senha não registradas, banco não removido.
-- `prisma migrate status`: 13 migrations, schema atualizado. `prisma migrate diff --exit-code`: sem diferença.
-- Negativo comprovado: sem URL segura e `REQUIRE_DB_INTEGRATION=1`, spec falha antes de rodar.
-- Focused unit+integração: 2 suítes, 11 testes, zero skips. Jest API completo `--runInBand` 3×: 26 suítes, 125 testes, zero skips em cada execução.
+## Banco descartável
 
-## Rollback, riscos, exclusões
+`isDisposableTestDatabaseUrl` exige `postgresql:`/`postgres:`, host `localhost`/`127.0.0.1`, pathname com nome `_test`/`_testN`. Negativos incluem `http://localhost/foo_test`, HTTPS, MySQL, query suffix e host remoto. Com `REQUIRE_DB_INTEGRATION=1`, ausência/URL insegura falha antes de pular integração.
 
-Rollback: `git revert <commit-local>`; sem migration esperada. Risco residual: concorrência depende de PostgreSQL (testada nele), não de mocks. Fora do escopo: compras, EPI, catálogo, flags, governança, alterações HTTP listener.
+## Evidência executada
+
+- Container local `kaizen-wave1-45-db`; banco `_test`; URL e senha omitidas.
+- `prisma migrate status`: 13 migrations, schema atualizado.
+- `prisma migrate diff --exit-code`: diferença zero.
+- Jest API completo `REQUIRE_DB_INTEGRATION=1 npx jest --runInBand` 3×: 26 suítes, 129 testes, zero skips.
+- `apps/api`: `tsc --noEmit`, ESLint dos arquivos tocados e build: PASS. `apps/web`: `tsc --noEmit` e build: PASS. `npx eslint .` retornou 1 erro e 113 warnings preexistentes fora do delta; não é apresentado como PASS.
+
+Integração só executa com URL descartável local válida. Gate obrigatório usa `REQUIRE_DB_INTEGRATION=1`; sem ambiente válido, falha fechado.

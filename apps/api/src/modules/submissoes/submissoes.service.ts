@@ -703,16 +703,16 @@ export class SubmissoesService {
   }
 
   async reverterSubmissao(id: number, restauranteId: number) {
-    await this.findSubmissaoOrFail(id, restauranteId);
-
-    await this.prisma.pedido.updateMany({
-      where: { submissaoId: id },
-      data: { status: StatusPedido.PENDENTE },
-    });
-
-    await this.prisma.submissao.update({
-      where: { id },
-      data: { status: StatusSubmissao.PENDENTE },
+    await this.prisma.$transaction(async (tx) => {
+      await this.lockSubmissaoOrFail(tx, id, restauranteId);
+      await tx.pedido.updateMany({
+        where: { submissaoId: id },
+        data: { status: StatusPedido.PENDENTE },
+      });
+      await tx.submissao.update({
+        where: { id },
+        data: { status: StatusSubmissao.PENDENTE },
+      });
     });
     await recalcularLotesPorSubmissao(this.prisma, id);
 
