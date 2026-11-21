@@ -72,7 +72,7 @@ Base unit: `apps/api/src/common/guards/modulo.guard.spec.ts`, `restaurante-modul
 2. `schema.prisma`: `moduloXxx Boolean @default(false) @map("modulo_xxx")`.
 3. Migration aditiva nova (`prisma migrate dev --create-only`, revisar SQL) + down SQL fora de `prisma/migrations/`.
 4. `RestauranteModulo` (decorator), `findEnabled`, `auth.service.ts` (claims), `AuthContext.tsx`, `UpdateRestauranteModulosDto`.
-5. Controllers: `@Modulo('moduloXxx')` + guards na ordem da seção 2 (+ `SuperAdminTenantGuard` quando existir).
+5. Controllers: `@Modulo('moduloXxx')` + guards na ordem da seção 2. Antes de expor qualquer rota do módulo a SUPER_ADMIN, implementar/promover `SuperAdminTenantGuard` para `common/guards` e exigir `restauranteId`; sem esse guard a rota de módulo não pode atender SUPER_ADMIN.
 6. Auditoria no `updateModulos` (seção 8).
 7. UI: item de menu condicionado à flag; toggle em `admin/restaurantes/page.tsx`.
 8. Testes da seção 9 + validar migration do zero.
