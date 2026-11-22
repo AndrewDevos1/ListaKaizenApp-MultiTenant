@@ -2,7 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Card, Form, Spinner, Table } from 'react-bootstrap';
-import api from '@/lib/api';
+import api, { getApiErrorMessage } from '@/lib/api';
 
 type Tipo = 'FALTA' | 'FOLGA';
 type Usuario = { id: number; nome: string; email: string };
@@ -58,8 +58,8 @@ export default function AusenciasPage() {
       setSuccess('Ausência classificada. Reclassificações substituem o registro do mesmo dia.');
       setMotivo('');
       await carregar();
-    } catch (requestError: any) {
-      setError(requestError?.response?.data?.message || 'Erro ao classificar ausência.');
+    } catch (requestError) {
+      setError(getApiErrorMessage(requestError, 'Erro ao classificar ausência.'));
     } finally {
       setSaving(false);
     }

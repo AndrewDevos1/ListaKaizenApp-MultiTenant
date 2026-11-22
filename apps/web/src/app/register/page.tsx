@@ -4,7 +4,7 @@ import { useState, FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Container, Form, Button, Card, Alert, Spinner } from 'react-bootstrap';
-import api from '@/lib/api';
+import api, { getApiErrorMessage } from '@/lib/api';
 
 export default function RegisterPage() {
   const [nome, setNome] = useState('');
@@ -25,8 +25,8 @@ export default function RegisterPage() {
       const { data } = await api.post('/v1/auth/register', { nome, email, senha });
       setSuccess(data.message);
       setTimeout(() => router.push('/login'), 3000);
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Erro ao registrar');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao registrar'));
     } finally {
       setLoading(false);
     }

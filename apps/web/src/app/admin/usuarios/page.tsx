@@ -26,7 +26,7 @@ import {
   FaEye,
   FaEyeSlash,
 } from 'react-icons/fa';
-import api from '@/lib/api';
+import api, { getApiErrorMessage } from '@/lib/api';
 import styles from './Usuarios.module.css';
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
@@ -154,8 +154,8 @@ function UsuariosInner() {
       await fn();
       setSuccess(msg);
       fetchUsuarios();
-    } catch (err: any) {
-      setError(err?.response?.data?.message || 'Erro ao executar ação');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao executar ação'));
     } finally {
       setActionLoading(null);
     }
@@ -236,8 +236,8 @@ function UsuariosInner() {
       setShowCriar(false);
       setSuccess('Usuário criado com sucesso');
       fetchUsuarios();
-    } catch (err: any) {
-      setError(err?.response?.data?.message || 'Erro ao criar usuário');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao criar usuário'));
     } finally {
       setSavingCriar(false);
     }
@@ -271,8 +271,8 @@ function UsuariosInner() {
       setShowEditar(false);
       setSuccess('Usuário atualizado com sucesso');
       fetchUsuarios();
-    } catch (err: any) {
-      setError(err?.response?.data?.message || 'Erro ao salvar');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao salvar'));
     } finally {
       setSavingEditar(false);
     }
@@ -302,8 +302,8 @@ function UsuariosInner() {
       await api.put(`/v1/admin/usuarios/${alterandoId}/alterar-senha`, { novaSenha });
       setShowAlterarSenha(false);
       setSuccess(`Senha de ${alterandoNome} alterada com sucesso`);
-    } catch (err: any) {
-      setError(err?.response?.data?.message || 'Erro ao alterar senha');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao alterar senha'));
     } finally {
       setSavingAlterarSenha(false);
     }
@@ -320,8 +320,8 @@ function UsuariosInner() {
       setResetandoNome(u.nome);
       setSenhaGerada(data.novaSenha);
       setShowResetarSenha(true);
-    } catch (err: any) {
-      setError(err?.response?.data?.message || 'Erro ao resetar senha');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao resetar senha'));
     }
   };
 

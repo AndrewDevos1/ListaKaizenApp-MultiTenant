@@ -52,7 +52,7 @@ export default function InstallAppButton() {
             </li>
             <li>
               Role para baixo e toque em{' '}
-              <strong>"Adicionar à Tela de Início"</strong>
+              <strong>&quot;Adicionar à Tela de Início&quot;</strong>
             </li>
             <li>
               Toque em <strong>Adicionar</strong> para confirmar

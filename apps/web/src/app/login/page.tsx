@@ -4,6 +4,7 @@ import { useState, FormEvent, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/AuthContext';
+import { getApiErrorMessage } from '@/lib/api';
 import styles from './Login.module.css';
 import { FaSpinner, FaEye, FaEyeSlash } from 'react-icons/fa';
 
@@ -50,8 +51,8 @@ export default function LoginPage() {
       }
 
       router.push('/');
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Erro ao fazer login');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao fazer login'));
     } finally {
       setLoading(false);
     }

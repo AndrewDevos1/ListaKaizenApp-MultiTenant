@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Alert, Badge, Button, Form, Spinner, Table } from 'react-bootstrap';
-import api from '@/lib/api';
+import api, { getApiErrorMessage, getApiErrorStatus } from '@/lib/api';
 import styles from '@/app/admin/listas/[id]/ListaDetail.module.css';
 
 type StatusSubmissao = 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'PARCIAL' | 'ARQUIVADO';
@@ -74,14 +74,14 @@ export default function ConfirmarRecebimentoAdminPage() {
       try {
         const { data: rec } = await api.get(`/v1/admin/submissoes/${submissaoId}/recebimento`);
         setRecebimento(rec);
-      } catch (err: any) {
-        if (err?.response?.status !== 404) {
+      } catch (err) {
+        if (getApiErrorStatus(err) !== 404) {
           throw err;
         }
         setRecebimento(null);
       }
-    } catch (err: any) {
-      setError(err?.response?.data?.message || 'Erro ao carregar recebimento');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao carregar recebimento'));
     } finally {
       setLoading(false);
     }
@@ -150,8 +150,8 @@ export default function ConfirmarRecebimentoAdminPage() {
       });
       setRecebimento(data);
       setSuccess('Recebimento confirmado administrativamente.');
-    } catch (err: any) {
-      setError(err?.response?.data?.message || 'Erro ao confirmar recebimento');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao confirmar recebimento'));
     } finally {
       setSaving(false);
     }
@@ -166,8 +166,8 @@ export default function ConfirmarRecebimentoAdminPage() {
       await api.delete(`/v1/admin/submissoes/${submissaoId}/recebimento`);
       setRecebimento(null);
       setSuccess('Recebimento desfeito com sucesso.');
-    } catch (err: any) {
-      setError(err?.response?.data?.message || 'Erro ao desfazer recebimento');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao desfazer recebimento'));
     } finally {
       setSaving(false);
     }

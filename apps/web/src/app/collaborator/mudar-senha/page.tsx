@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Container, Form, Button, Alert, Card } from 'react-bootstrap';
 import { FaKey, FaLock } from 'react-icons/fa';
-import api from '@/lib/api';
+import api, { getApiErrorMessage } from '@/lib/api';
 
 export default function MudarSenhaColaborador() {
   const [formData, setFormData] = useState({ senhaAtual: '', novaSenha: '', confirmar: '' });
@@ -34,8 +34,8 @@ export default function MudarSenhaColaborador() {
       });
       setSuccess('Senha alterada com sucesso!');
       setFormData({ senhaAtual: '', novaSenha: '', confirmar: '' });
-    } catch (err: any) {
-      setError(err.response?.data?.message ?? 'Erro ao alterar senha');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao alterar senha'));
     } finally {
       setSaving(false);
     }

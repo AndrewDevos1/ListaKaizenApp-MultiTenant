@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect, FormEvent } from 'react';
-import { Table, Button, Modal, Form, Alert, Spinner, Badge } from 'react-bootstrap';
-import api from '@/lib/api';
+import { Table, Button, Modal, Form, Alert, Spinner, } from 'react-bootstrap';
+import api, { getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import styles from './Areas.module.css';
 import { FaUsers, FaList } from 'react-icons/fa';
@@ -90,8 +90,8 @@ export default function AreasPage() {
       }
       setShowModal(false);
       fetchAreas();
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Erro ao salvar área');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao salvar área'));
     }
   };
 
@@ -117,7 +117,7 @@ export default function AreasPage() {
         api.get(`/v1/areas/${area.id}/colaboradores`),
         api.get('/v1/admin/usuarios'),
       ]);
-      setMembrosIds(new Set(colabData.data.map((c: any) => c.usuario.id)));
+      setMembrosIds(new Set(colabData.data.map((c: { usuario: Usuario }) => c.usuario.id)));
       setTodosUsuarios(usuariosData.data);
     } catch {
       setErrorMembros('Erro ao carregar membros');
@@ -129,7 +129,8 @@ export default function AreasPage() {
   const toggleMembro = (id: number) => {
     setMembrosIds((prev) => {
       const next = new Set(prev);
-      next.has(id) ? next.delete(id) : next.add(id);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   };
@@ -144,8 +145,8 @@ export default function AreasPage() {
       });
       setShowModalMembros(false);
       fetchAreas();
-    } catch (err: any) {
-      setErrorMembros(err.response?.data?.message || 'Erro ao salvar membros');
+    } catch (err) {
+      setErrorMembros(getApiErrorMessage(err, 'Erro ao salvar membros'));
     } finally {
       setSavingMembros(false);
     }
@@ -163,8 +164,8 @@ export default function AreasPage() {
         api.get(`/v1/areas/${area.id}/listas`),
         api.get('/v1/listas'),
       ]);
-      setListasIds(new Set(listasAreaData.data.map((l: any) => l.id)));
-      setTodasListas(todasData.data.map((l: any) => ({ id: l.id, nome: l.nome })));
+      setListasIds(new Set(listasAreaData.data.map((l: ListaOpt) => l.id)));
+      setTodasListas(todasData.data.map((l: ListaOpt) => ({ id: l.id, nome: l.nome })));
     } catch {
       setErrorListas('Erro ao carregar listas');
     } finally {
@@ -175,7 +176,8 @@ export default function AreasPage() {
   const toggleLista = (id: number) => {
     setListasIds((prev) => {
       const next = new Set(prev);
-      next.has(id) ? next.delete(id) : next.add(id);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
       return next;
     });
   };
@@ -190,8 +192,8 @@ export default function AreasPage() {
       });
       setShowModalListas(false);
       fetchAreas();
-    } catch (err: any) {
-      setErrorListas(err.response?.data?.message || 'Erro ao salvar listas');
+    } catch (err) {
+      setErrorListas(getApiErrorMessage(err, 'Erro ao salvar listas'));
     } finally {
       setSavingListas(false);
     }

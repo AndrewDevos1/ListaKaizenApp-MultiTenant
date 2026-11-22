@@ -1,9 +1,10 @@
 'use client';
 
+import Image from 'next/image';
 import { useState, useEffect, useRef } from 'react';
 import { Container, Form, Button, Alert, Spinner, Card, Badge, Row, Col } from 'react-bootstrap';
 import { FaUser, FaEnvelope, FaIdCard, FaSignOutAlt, FaSave, FaLock, FaKey, FaCamera } from 'react-icons/fa';
-import api from '@/lib/api';
+import api, { getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import AvatarCropModal from '@/components/AvatarCropModal';
@@ -46,7 +47,7 @@ export default function PerfilColaborador() {
       })
       .catch(() => error('Erro ao carregar', 'Não foi possível carregar o perfil'))
       .finally(() => setLoading(false));
-  }, []);
+  }, [error]);
 
   const hasChanges = profile
     ? formData.nome !== profile.nome ||
@@ -66,8 +67,8 @@ export default function PerfilColaborador() {
       success('Perfil atualizado', 'Suas informações foram salvas com sucesso');
       const r = await api.get('/v1/auth/profile');
       setProfile(r.data);
-    } catch (err: any) {
-      error('Erro ao salvar', err.response?.data?.message ?? 'Não foi possível atualizar o perfil');
+    } catch (err) {
+      error('Erro ao salvar', getApiErrorMessage(err, 'Não foi possível atualizar o perfil'));
     } finally {
       setSaving(false);
     }
@@ -96,8 +97,8 @@ export default function PerfilColaborador() {
       });
       success('Senha alterada', 'Sua nova senha já está ativa');
       setSenhaData({ senhaAtual: '', novaSenha: '', confirmar: '' });
-    } catch (err: any) {
-      setSenhaError(err.response?.data?.message ?? 'Erro ao alterar senha');
+    } catch (err) {
+      setSenhaError(getApiErrorMessage(err, 'Erro ao alterar senha'));
     } finally {
       setSavingSenha(false);
     }
@@ -195,10 +196,13 @@ export default function PerfilColaborador() {
             {/* Avatar display + click to change */}
             <div style={{ position: 'relative', cursor: 'pointer' }} onClick={() => fileInputRef.current?.click()}>
               {avatarUrl ? (
-                <img
+                <Image
                   src={avatarUrl}
                   alt="Avatar"
-                  style={{ width: 80, height: 80, borderRadius: '50%', objectFit: 'cover', border: '2px solid #dee2e6' }}
+                  width={80}
+                  height={80}
+                  unoptimized
+                  style={{ borderRadius: '50%', objectFit: 'cover', border: '2px solid #dee2e6' }}
                 />
               ) : (
                 <div style={{
@@ -245,13 +249,15 @@ export default function PerfilColaborador() {
             <small className="text-muted d-block mb-2">Ou escolha um avatar:</small>
             <div className="d-flex flex-wrap gap-2">
               {PRESET_AVATARS.map((url) => (
-                <img
+                <Image
                   key={url}
                   src={url}
                   alt="Avatar predefinido"
+                  width={44}
+                  height={44}
                   onClick={() => !savingAvatar && handleSelectPreset(url)}
                   style={{
-                    width: 44, height: 44, borderRadius: '50%', cursor: 'pointer',
+                    borderRadius: '50%', cursor: 'pointer',
                     objectFit: 'cover',
                     border: avatarUrl === url ? '3px solid #0d6efd' : '2px solid #dee2e6',
                     opacity: savingAvatar ? 0.5 : 1,

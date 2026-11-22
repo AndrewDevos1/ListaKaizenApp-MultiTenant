@@ -8,10 +8,9 @@ import {
   Spinner,
   Table,
   Button,
-  Form,
   Modal,
 } from 'react-bootstrap';
-import api from '@/lib/api';
+import api, { getApiErrorMessage } from '@/lib/api';
 import styles from './EstoqueLista.module.css';
 
 // ─── Interfaces ───────────────────────────────────────────────────────────────
@@ -128,8 +127,8 @@ export default function CollaboratorListaDetailPage() {
       setQtdMap(numMap);
       setQtdRaw(rawMap);
       setBaseline(baseMap);
-    } catch (err: any) {
-      setError(err?.response?.data?.message || 'Erro ao carregar lista');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao carregar lista'));
     } finally {
       setLoading(false);
     }
@@ -296,8 +295,8 @@ export default function CollaboratorListaDetailPage() {
       });
       setBaseline(newBaseline);
       setError('');
-    } catch (err: any) {
-      setError(err?.response?.data?.message || 'Erro ao salvar rascunho');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao salvar rascunho'));
     }
   };
 
@@ -332,8 +331,8 @@ export default function CollaboratorListaDetailPage() {
           return c - 1;
         });
       }, 1000);
-    } catch (err: any) {
-      setError(err?.response?.data?.message || 'Erro ao submeter lista');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao submeter lista'));
     } finally {
       setSubmitting(false);
     }
@@ -379,7 +378,7 @@ export default function CollaboratorListaDetailPage() {
             <div>
               <h1 className={styles.title}>🛒 Preenchimento: {lista.nome}</h1>
               <p className={styles.subtitle}>
-                Atualize as quantidades atuais e clique em "Submeter Lista"
+                Atualize as quantidades atuais e clique em &quot;Submeter Lista&quot;
               </p>
             </div>
           </div>

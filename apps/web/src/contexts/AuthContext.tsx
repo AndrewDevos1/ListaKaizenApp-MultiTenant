@@ -108,7 +108,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const refreshUser = useCallback(async () => {
     try {
-      const { data } = await api.get<any>('/v1/auth/profile');
+      const { data } = await api.get<Partial<AuthUser>>('/v1/auth/profile');
       if (!data) return;
       setUser((prev) => {
         if (!prev) return prev;
@@ -117,7 +117,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           nome: data.nome ?? prev.nome,
           email: data.email ?? prev.email,
           role: data.role ?? prev.role,
-          restauranteId: data.restaurante?.id ?? prev.restauranteId,
+          restauranteId: data.restauranteId ?? prev.restauranteId,
           avatarUrl: data.avatarUrl ?? prev.avatarUrl,
           modulos: data.modulos ?? prev.modulos,
         };

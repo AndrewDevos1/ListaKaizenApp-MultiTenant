@@ -5,7 +5,7 @@ import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Alert, Badge, Button, Form, Spinner, Table } from 'react-bootstrap';
 import { FaCopy, FaWhatsapp } from 'react-icons/fa';
-import api from '@/lib/api';
+import api, { getApiErrorMessage, getApiErrorStatus } from '@/lib/api';
 import styles from '@/app/admin/listas/[id]/ListaDetail.module.css';
 
 type StatusSubmissao = 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'PARCIAL' | 'ARQUIVADO';
@@ -104,14 +104,14 @@ export default function ConfirmarRecebimentoPage() {
           `/v1/collaborator/submissoes/${submissaoId}/recebimento`,
         );
         setRecebimento(rec);
-      } catch (err: any) {
-        if (err?.response?.status !== 404) {
+      } catch (err) {
+        if (getApiErrorStatus(err) !== 404) {
           throw err;
         }
         setRecebimento(null);
       }
-    } catch (err: any) {
-      setError(err?.response?.data?.message || 'Erro ao carregar confirmação de recebimento');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao carregar confirmação de recebimento'));
     } finally {
       setLoading(false);
     }
@@ -183,8 +183,8 @@ export default function ConfirmarRecebimentoPage() {
       );
       setRecebimento(data);
       setSuccess('Recebimento confirmado com sucesso.');
-    } catch (err: any) {
-      setError(err?.response?.data?.message || 'Erro ao confirmar recebimento');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao confirmar recebimento'));
     } finally {
       setSaving(false);
     }

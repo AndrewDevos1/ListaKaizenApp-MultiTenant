@@ -29,7 +29,7 @@ import {
   FaWhatsapp,
 } from 'react-icons/fa';
 import { useRouter } from 'next/navigation';
-import api from '@/lib/api';
+import api, { getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import styles from './Restaurantes.module.css';
 
@@ -210,8 +210,8 @@ export default function AdminRestaurantesPage() {
       if (!selectedRestauranteConviteId && response.data.length > 0) {
         setSelectedRestauranteConviteId(String(response.data[0].id));
       }
-    } catch (err: any) {
-      setError(err?.response?.data?.message ?? 'Erro ao carregar restaurantes');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao carregar restaurantes'));
     } finally {
       setLoadingRestaurantes(false);
     }
@@ -250,10 +250,10 @@ export default function AdminRestaurantesPage() {
       const response = await api.get<LogsResponse>('/v1/admin/logs', { params });
       setLogs(response.data.data);
       setLogsTotal(response.data.total);
-    } catch (err: any) {
+    } catch (err) {
       setLogs([]);
       setLogsTotal(0);
-      setLogsError(err?.response?.data?.message ?? 'Erro ao carregar logs');
+      setLogsError(getApiErrorMessage(err, 'Erro ao carregar logs'));
     } finally {
       setLogsLoading(false);
     }
@@ -317,8 +317,8 @@ export default function AdminRestaurantesPage() {
       }
       setShowRestauranteModal(false);
       await loadRestaurantes();
-    } catch (err: any) {
-      setError(err?.response?.data?.message ?? 'Erro ao salvar restaurante');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao salvar restaurante'));
     } finally {
       setSavingRestaurante(false);
     }
@@ -338,8 +338,8 @@ export default function AdminRestaurantesPage() {
         current?.id === restaurante.id ? { ...current, ...changes } : current,
       );
       await loadRestaurantes();
-    } catch (err: any) {
-      setError(err?.response?.data?.message ?? 'Erro ao atualizar módulos');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao atualizar módulos'));
     } finally {
       setSavingRestaurante(false);
     }
@@ -363,8 +363,8 @@ export default function AdminRestaurantesPage() {
       await api.put(`/restaurantes/${restaurante.id}`, { ativo: true });
       setSuccess(`Restaurante "${restaurante.nome}" ativado.`);
       await loadRestaurantes();
-    } catch (err: any) {
-      setError(err?.response?.data?.message ?? 'Erro ao ativar restaurante');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao ativar restaurante'));
     } finally {
       setDeactivateLoading(null);
     }
@@ -382,8 +382,8 @@ export default function AdminRestaurantesPage() {
       setRestauranteToDeactivate(null);
       setConfirmationText('');
       await loadRestaurantes();
-    } catch (err: any) {
-      setError(err?.response?.data?.message ?? 'Erro ao desativar restaurante');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao desativar restaurante'));
     } finally {
       setDeactivateLoading(null);
     }
@@ -428,9 +428,9 @@ export default function AdminRestaurantesPage() {
     try {
       const response = await api.get<UsuarioRestaurante[]>(`/restaurantes/${restaurante.id}/usuarios`);
       setUsuarios(response.data);
-    } catch (err: any) {
+    } catch (err) {
       setUsuarios([]);
-      setError(err?.response?.data?.message ?? 'Erro ao carregar usuários do restaurante');
+      setError(getApiErrorMessage(err, 'Erro ao carregar usuários do restaurante'));
     } finally {
       setLoadingUsuarios(false);
     }
@@ -448,8 +448,8 @@ export default function AdminRestaurantesPage() {
         { restauranteId: usersRestaurante.id },
       );
       setSuccess(`Senha resetada para ${usuario.nome}: ${response.data.novaSenha}`);
-    } catch (err: any) {
-      setError(err?.response?.data?.message ?? 'Erro ao resetar senha');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao resetar senha'));
     } finally {
       setResetSenhaLoadingId(null);
     }
@@ -477,8 +477,8 @@ export default function AdminRestaurantesPage() {
       });
       setSuccess(`Senha alterada para ${usuarioAlterarSenha.nome}.`);
       setShowAlterarSenhaModal(false);
-    } catch (err: any) {
-      setError(err?.response?.data?.message ?? 'Erro ao alterar senha');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao alterar senha'));
     } finally {
       setSavingNovaSenha(false);
     }
@@ -514,8 +514,8 @@ export default function AdminRestaurantesPage() {
       setConviteDias(7);
       setSuccess('Convite gerado com sucesso.');
       await loadConvites();
-    } catch (err: any) {
-      setError(err?.response?.data?.message ?? 'Erro ao gerar convite');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao gerar convite'));
     } finally {
       setGerandoConvite(false);
     }
@@ -543,8 +543,8 @@ export default function AdminRestaurantesPage() {
       );
       setSuccess('Convite revogado com sucesso.');
       await loadConvites();
-    } catch (err: any) {
-      setError(err?.response?.data?.message ?? 'Erro ao revogar convite');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao revogar convite'));
     } finally {
       setRevogandoConviteId(null);
     }

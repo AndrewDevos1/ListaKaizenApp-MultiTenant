@@ -1,12 +1,12 @@
 'use client';
 
 import { useState, useEffect, useCallback } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { Table, Alert, Spinner, Badge, Button, Modal, Form } from 'react-bootstrap';
-import api from '@/lib/api';
+import api, { getApiErrorMessage } from '@/lib/api';
 import styles from '@/app/admin/listas/[id]/ListaDetail.module.css';
-import { FaClipboardCheck, FaClipboardList, FaWhatsapp, FaCopy } from 'react-icons/fa';
+import { FaClipboardCheck, FaWhatsapp, FaCopy } from 'react-icons/fa';
 
 type StatusSubmissao = 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'PARCIAL' | 'ARQUIVADO';
 type StatusPedido = 'PENDENTE' | 'APROVADO' | 'REJEITADO';
@@ -111,7 +111,6 @@ function gerarTextoCompartilhamento(submissao: SubmissaoDetail): string {
 
 export default function AdminSubmissaoDetailPage() {
   const params = useParams();
-  const router = useRouter();
   const submissaoId = params.id as string;
 
   const [submissao, setSubmissao] = useState<SubmissaoDetail | null>(null);
@@ -162,8 +161,8 @@ export default function AdminSubmissaoDetailPage() {
       await fn();
       setSuccess(msg);
       fetchSubmissao();
-    } catch (err: any) {
-      setError(err?.response?.data?.message || 'Erro ao executar ação');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao executar ação'));
     } finally {
       setActionLoading(null);
     }
@@ -241,8 +240,8 @@ export default function AdminSubmissaoDetailPage() {
       const { data } = await api.get<ListaItemRef[]>(`/v1/listas/${submissao.lista.id}/itens`);
       setItensEdicao(data);
       setShowEditar(true);
-    } catch (err: any) {
-      setError(err?.response?.data?.message || 'Erro ao carregar estoque da lista');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao carregar estoque da lista'));
     } finally {
       setCarregandoEdicao(false);
     }
@@ -407,7 +406,7 @@ export default function AdminSubmissaoDetailPage() {
               </>
             ) : (
               <span style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>
-                Não há itens pendentes. Use os botões "Desfazer" por item para reabrir.
+                Não há itens pendentes. Use os botões &quot;Desfazer&quot; por item para reabrir.
               </span>
             )}
 

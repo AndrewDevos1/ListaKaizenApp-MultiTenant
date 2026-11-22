@@ -13,7 +13,7 @@ import {
   InputGroup,
 } from 'react-bootstrap';
 import Link from 'next/link';
-import api from '@/lib/api';
+import api, { getApiErrorMessage } from '@/lib/api';
 import styles from '@/app/admin/listas/[id]/ListaDetail.module.css';
 import { FaClipboardCheck, FaWhatsapp, FaCopy, FaCheck } from 'react-icons/fa';
 
@@ -231,8 +231,8 @@ export default function AdminSubmissoesPage() {
       } else {
         await fetchSubmissoes(statusFilter, showArchived);
       }
-    } catch (err: any) {
-      setError(err?.response?.data?.message || fallbackError);
+    } catch (err) {
+      setError(getApiErrorMessage(err, fallbackError));
     } finally {
       setRowActionLoading(null);
     }
@@ -393,8 +393,8 @@ export default function AdminSubmissoesPage() {
       });
       setMergePreview(data);
       setMergeStep(2);
-    } catch (err: any) {
-      setMergeError(err?.response?.data?.message || 'Erro ao gerar preview');
+    } catch (err) {
+      setMergeError(getApiErrorMessage(err, 'Erro ao gerar preview'));
     } finally {
       setMergeLoading(false);
     }
@@ -411,8 +411,8 @@ export default function AdminSubmissoesPage() {
       const { data } = await api.post('/v1/admin/submissoes/merge-whatsapp', body);
       setMergeTexto(data.texto);
       setMergeStep(3);
-    } catch (err: any) {
-      setMergeError(err?.response?.data?.message || 'Erro ao gerar texto');
+    } catch (err) {
+      setMergeError(getApiErrorMessage(err, 'Erro ao gerar texto'));
     } finally {
       setMergeLoading(false);
     }

@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import { Table, Alert, Spinner, Badge } from 'react-bootstrap';
-import api from '@/lib/api';
+import api, { getApiErrorMessage } from '@/lib/api';
 import styles from '@/app/admin/listas/[id]/ListaDetail.module.css';
 import { FaClipboardList } from 'react-icons/fa';
 
@@ -73,8 +73,8 @@ export default function CollaboratorSubmissaoDetailPage() {
     try {
       const { data } = await api.get(`/v1/collaborator/submissoes/${submissaoId}`);
       setSubmissao(data);
-    } catch (err: any) {
-      setError(err?.response?.data?.message || 'Erro ao carregar submissão');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao carregar submissão'));
     } finally {
       setLoading(false);
     }

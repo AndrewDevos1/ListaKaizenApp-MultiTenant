@@ -1,5 +1,15 @@
 import axios from 'axios';
 
+export function getApiErrorMessage(error: unknown, fallback: string): string {
+  return axios.isAxiosError<{ message?: string }>(error)
+    ? error.response?.data?.message ?? fallback
+    : fallback;
+}
+
+export function getApiErrorStatus(error: unknown): number | undefined {
+  return axios.isAxiosError(error) ? error.response?.status : undefined;
+}
+
 // Token cacheado em memória — evita ler localStorage em cada request
 let _cachedToken: string | null | undefined = undefined;
 

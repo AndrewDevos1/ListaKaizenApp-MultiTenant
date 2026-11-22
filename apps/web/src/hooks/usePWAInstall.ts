@@ -13,6 +13,10 @@ interface PWAInstallResult {
 
 let deferredPrompt: BeforeInstallPromptEvent | null = null;
 
+interface NavigatorWithStandalone extends Navigator {
+  standalone?: boolean;
+}
+
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
@@ -32,7 +36,7 @@ export function usePWAInstall(): PWAInstallResult {
   const isStandalone =
     typeof window !== 'undefined' &&
     (window.matchMedia('(display-mode: standalone)').matches ||
-      (window.navigator as any).standalone === true);
+      (window.navigator as NavigatorWithStandalone).standalone === true);
 
   useEffect(() => {
     console.log('[PWA Install] Verificando ambiente:', {

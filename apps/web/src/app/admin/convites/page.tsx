@@ -10,7 +10,7 @@ import {
   Spinner,
   Badge,
 } from 'react-bootstrap';
-import api from '@/lib/api';
+import api, { getApiErrorMessage } from '@/lib/api';
 import { FaEnvelope, FaPlus, FaBan, FaCopy, FaCheck } from 'react-icons/fa';
 
 interface Convite {
@@ -87,7 +87,7 @@ export default function ConvitesPage() {
       setLoading(true);
       const { data } = await api.get('/v1/admin/convites');
       // Normalizar status
-      const normalized: Convite[] = data.map((c: any) => ({
+      const normalized: Convite[] = data.map((c: Omit<Convite, 'status'> & { revogado?: boolean; ativo?: boolean }) => ({
         ...c,
         status: calcularStatus(c),
       }));
@@ -135,8 +135,8 @@ export default function ConvitesPage() {
         setCopiado(false);
         setShowUrlModal(true);
       }
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Erro ao gerar convite');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao gerar convite'));
     } finally {
       setSaving(false);
     }

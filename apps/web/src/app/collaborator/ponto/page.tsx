@@ -4,7 +4,7 @@ import { rotuloPonto } from '@/lib/rotulos';
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Badge, Button, Card, Container, Spinner, Table } from 'react-bootstrap';
 import { FaClock, FaPause, FaPlay, FaSignOutAlt } from 'react-icons/fa';
-import api from '@/lib/api';
+import api, { getApiErrorMessage } from '@/lib/api';
 
 type TipoPonto = 'ENTRADA' | 'PAUSA' | 'RETORNO' | 'SAIDA';
 
@@ -53,8 +53,8 @@ export default function PontoPage() {
       setErro(null);
       const { data } = await api.get<StatusPonto>('/v1/collaborator/ponto/status');
       setStatus(data);
-    } catch (error: any) {
-      setErro(error?.response?.data?.message || 'Não foi possível carregar o ponto.');
+    } catch (error) {
+      setErro(getApiErrorMessage(error, 'Não foi possível carregar o ponto.'));
     } finally {
       setLoading(false);
     }
@@ -68,8 +68,8 @@ export default function PontoPage() {
       setErro(null);
       await api.post('/v1/collaborator/ponto/registrar', { tipo });
       await carregar();
-    } catch (error: any) {
-      setErro(error?.response?.data?.message || 'Não foi possível registrar a batida.');
+    } catch (error) {
+      setErro(getApiErrorMessage(error, 'Não foi possível registrar a batida.'));
     } finally {
       setRegistrando(false);
     }

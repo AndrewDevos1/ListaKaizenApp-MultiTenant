@@ -42,14 +42,13 @@ function buildCrumbs(pathname: string): Crumb[] {
     crumbs.push({ label: 'Admin', href: '/admin/listas' });
     const section = segments[1];
     const sub = segments[2];
-    const detail = segments[3];
 
     if (!section) return crumbs;
 
     const sectionLabel = ADMIN_SECTION_LABELS[section] || section;
     const sectionHref = `/admin/${section}`;
     const isNumericDetail = sub && !isNaN(Number(sub));
-    const hasDetail = sub && (isNumericDetail || detail);
+    const hasDetail = sub && isNumericDetail;
 
     if (hasDetail || (sub && sub !== section)) {
       crumbs.push({ label: sectionLabel, href: sectionHref });
@@ -66,7 +65,6 @@ function buildCrumbs(pathname: string): Crumb[] {
     crumbs.push({ label: 'Colaborador', href: '/collaborator/listas' });
     const section = segments[1];
     const sub = segments[2];
-    const detail = segments[3];
 
     if (!section) return crumbs;
 

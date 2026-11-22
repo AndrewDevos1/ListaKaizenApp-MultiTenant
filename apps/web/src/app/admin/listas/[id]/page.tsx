@@ -11,7 +11,7 @@ import {
   Spinner,
 } from 'react-bootstrap';
 import Link from 'next/link';
-import api from '@/lib/api';
+import api, { getApiErrorMessage } from '@/lib/api';
 import { Item } from 'shared';
 import styles from './ListaDetail.module.css';
 
@@ -155,8 +155,8 @@ export default function ListaDetailPage() {
       setSelectedItemId('');
       setQuantidadeMinima('0');
       fetchLista();
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Erro ao adicionar item');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao adicionar item'));
     }
   };
 

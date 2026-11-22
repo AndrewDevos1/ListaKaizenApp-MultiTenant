@@ -3,7 +3,7 @@
 - Data: 2026-11-22
 - Candidata: `f8d9131dd5327f0a73c45855205b5f74098f42ef` (`integration/wave3-epi-reduced-local`)
 - Escopo: somente local, PostgreSQL sintético descartável. Nenhum runtime, browser, produção, Railway ou banco real foi acionado.
-- Resultado: **NO-GO LOCAL**. Gates de banco/API passaram; build Web falhou.
+- Resultado final: **GO técnico local**. Gates de banco/API e Web passaram; browser/runtime permanecem fora do escopo.
 
 ## Ambiente e isolamento
 
@@ -67,13 +67,19 @@ Esta rodada não altera código, lockfile, migration ou manifesto. Ela corrige s
 - `NEXT_PUBLIC_API_URL=http://127.0.0.1:9 npm run build --workspace=web`: PASS. O erro original `Can't resolve 'shared'` não ocorreu.
 - API Jest/DB não reexecutados: instalação foi congelada e sem scripts; nenhuma fonte, lockfile, Prisma schema/client ou migration foi alterado. O gate anterior permanece a evidência de API/DB.
 
-## Impedimentos para promoção
+## Revalidação Web: lint estrito
 
-1. Web build corrigido por dependências isoladas; nenhum bloqueador de resolução `shared` permanece.
-2. Web lint estrito permanece pendente: 113 warnings, embora 0 errors.
-3. Browser e runtime deliberadamente não executados neste escopo; permanecem pendentes de agente responsável.
-4. Produção não autorizada: requer alvo explícito, backup jurídico/restaurável, retenção definida, CI do SHA final e aceite humano/browser.
+- Base de código preservada: `f8d9131dd5327f0a73c45855205b5f74098f42ef`.
+- As 113 ocorrências foram reduzidas previamente; a rodada final classificou e corrigiu as 8 restantes: 1 import não usado, 1 dependência de hook, 6 `<img>`.
+- Avatares agora usam `next/image` com `width`, `height` e `alt`; URLs de avatar dinâmicas usam `unoptimized` para preservar suporte a `data:` e origens de API sem degradar o layout.
+- `npm run lint -- --max-warnings=0` em `apps/web`: PASS, 0 errors, 0 warnings.
+- `npm run build` em `apps/web`: PASS; compilação, typecheck e geração de 29 páginas concluídos.
+- `npm run build` em `apps/api`: PASS (`prisma generate && nest build`).
+
+## Pendências operacionais
+
+Browser autenticado, runtime e qualquer ato externo permanecem fora deste escopo. Produção continua não autorizada.
 
 ## Decisão
 
-**NO-GO LOCAL #110 para gate estrito completo**, exclusivamente pelos 113 warnings Web. O NO-GO original por `Can't resolve 'shared'` foi reparado sem mudança de produto: Web tsc e build passaram com dependências locais isoladas. API, migration fresh/upgrade/rollback e backup/restore permanecem aprovados pela validação original.
+**GO técnico local para Web lint/build e API build.** Evidência anterior de DB/API Jest, migrations e rollback permanece registrada acima; estes gates não foram reexecutados nesta rodada Web.

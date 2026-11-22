@@ -3,7 +3,7 @@
 import { useState, useEffect, FormEvent, useRef } from 'react';
 import { Button, Modal, Form, Alert, Spinner, Dropdown } from 'react-bootstrap';
 import { useRouter } from 'next/navigation';
-import api from '@/lib/api';
+import api, { getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import styles from './Listas.module.css';
 import {
@@ -99,7 +99,6 @@ export default function ListasPage() {
   // Modal colaboradores
   const [showModalColabs, setShowModalColabs] = useState(false);
   const [listaColabs, setListaColabs] = useState<ListaSummary | null>(null);
-  const [colaboradoresAtuais, setColaboradoresAtuais] = useState<Usuario[]>([]);
   const [todosUsuarios, setTodosUsuarios] = useState<Usuario[]>([]);
   const [loadingColabs, setLoadingColabs] = useState(false);
   const [savingColabs, setSavingColabs] = useState(false);
@@ -236,8 +235,8 @@ export default function ListasPage() {
       setDescricao('');
       setAreaIdCriar('');
       fetchListas();
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Erro ao criar lista');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao criar lista'));
     }
   };
 
@@ -272,8 +271,8 @@ export default function ListasPage() {
       });
       setShowModalEditar(false);
       fetchListas();
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Erro ao editar lista');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao editar lista'));
     }
   };
 
@@ -287,8 +286,7 @@ export default function ListasPage() {
         api.get(`/v1/listas/${lista.id}`),
         api.get('/v1/admin/usuarios'),
       ]);
-      const atuais: Usuario[] = listaData.data.colaboradores.map((c: any) => c.usuario);
-      setColaboradoresAtuais(atuais);
+      const atuais: Usuario[] = listaData.data.colaboradores.map((c: { usuario: Usuario }) => c.usuario);
       setTodosUsuarios(usuariosData.data);
       setColabsSelected(new Set(atuais.map((u) => u.id)));
     } catch {
@@ -316,8 +314,8 @@ export default function ListasPage() {
       });
       setShowModalColabs(false);
       fetchListas();
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Erro ao salvar colaboradores');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao salvar colaboradores'));
     } finally {
       setSavingColabs(false);
     }
@@ -340,13 +338,13 @@ export default function ListasPage() {
       });
       if (syncColabs && areaIdVincular) {
         const { data: areaColabs } = await api.get(`/v1/areas/${areaIdVincular}/colaboradores`);
-        const ids = areaColabs.map((ac: any) => ac.usuario.id);
+        const ids = areaColabs.map((ac: { usuario: Usuario }) => ac.usuario.id);
         await api.post(`/v1/listas/${listaArea.id}/assign`, { colaboradorIds: ids });
       }
       setShowModalArea(false);
       fetchListas();
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Erro ao vincular área');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao vincular área'));
     } finally {
       setSavingArea(false);
     }
@@ -447,8 +445,8 @@ export default function ListasPage() {
       fetchListas();
       setError('');
       alert(`Importação concluída: ${data.adicionados} adicionados, ${data.ignorados} ignorados.`);
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Erro ao importar CSV');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao importar CSV'));
     } finally {
       setImporting(false);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -475,8 +473,8 @@ export default function ListasPage() {
       setNomeGrupo('');
       setListasGrupoSelecionadas(new Set());
       fetchListas();
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Erro ao criar grupo');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao criar grupo'));
     } finally {
       setSavingGrupo(false);
     }
@@ -527,8 +525,8 @@ export default function ListasPage() {
         nomeGrupo: nomeGrupoEdicao.trim(),
       });
       await fetchListas();
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Erro ao renomear grupo');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao renomear grupo'));
     } finally {
       setSavingGrupoEdicao(false);
     }
@@ -543,8 +541,8 @@ export default function ListasPage() {
       });
       setListaAdicionarGrupoId('');
       await fetchListas();
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Erro ao adicionar lista ao grupo');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao adicionar lista ao grupo'));
     } finally {
       setSavingGrupoEdicao(false);
     }
@@ -555,8 +553,8 @@ export default function ListasPage() {
     try {
       await api.delete(`/v1/admin/grupos-listas/${grupoId}/listas/${listaId}`);
       await fetchListas();
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Erro ao remover lista do grupo');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao remover lista do grupo'));
     } finally {
       setSavingGrupoEdicao(false);
     }
@@ -587,8 +585,8 @@ export default function ListasPage() {
         setGrupoEdicaoId('');
         setNomeGrupoEdicao('');
       }
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Erro ao deletar grupo');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao deletar grupo'));
     } finally {
       setSavingGrupoEdicao(false);
     }
@@ -609,8 +607,8 @@ export default function ListasPage() {
       });
       setShowModalVincularGrupo(false);
       fetchListas();
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Erro ao vincular lista ao grupo');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao vincular lista ao grupo'));
     } finally {
       setSavingVinculoGrupo(false);
     }
@@ -622,8 +620,8 @@ export default function ListasPage() {
     try {
       await api.delete(`/v1/admin/grupos-listas/${lista.grupo.id}/listas/${lista.id}`);
       fetchListas();
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Erro ao remover lista do grupo');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao remover lista do grupo'));
     }
   };
 

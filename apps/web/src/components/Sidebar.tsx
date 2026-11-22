@@ -1,14 +1,12 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import {
-  FaTachometerAlt,
-  FaBoxes,
   FaMapMarkerAlt,
-  FaClipboardList,
   FaSignOutAlt,
   FaMoon,
   FaSun,
@@ -25,19 +23,10 @@ import {
   FaChevronLeft,
   FaUsersCog,
   FaClipboardCheck,
-  FaTasks,
-  FaGlobeAmericas,
-  FaLightbulb,
-  FaBolt,
-  FaTruck,
-  FaFileInvoiceDollar,
   FaEnvelope,
   FaHistory,
   FaShoppingCart,
-  FaBook,
-  FaChartBar,
   FaStore,
-  FaGlobe,
   FaEye,
   FaEyeSlash,
   FaPencilAlt,
@@ -112,6 +101,7 @@ function normalizeNavbarCustomization(raw: unknown): NavbarCustomizationState {
 export default function Sidebar({ children }: { children: React.ReactNode }) {
   const { user, logout, isSuperAdmin, refreshUser } = useAuth();
   const pathname = usePathname();
+  const userId = user?.id;
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isToggled, setIsToggled] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
@@ -169,11 +159,11 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
   // Initialize navbar style from localStorage and keep it in sync
   useEffect(() => {
     const userStorageKey =
-      typeof user?.id === 'number'
-        ? `${NAVBAR_STYLE_STORAGE_KEY}:${user.id}`
+      typeof userId === 'number'
+        ? `${NAVBAR_STYLE_STORAGE_KEY}:${userId}`
         : NAVBAR_STYLE_STORAGE_KEY;
 
-    setNavbarStyle(getNavbarStyle(user?.id));
+    setNavbarStyle(getNavbarStyle(userId));
 
     const handleStorageChange = (event: StorageEvent) => {
       if (event.key !== NAVBAR_STYLE_STORAGE_KEY && event.key !== userStorageKey) return;
@@ -192,10 +182,10 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
       window.removeEventListener('storage', handleStorageChange);
       window.removeEventListener(NAVBAR_STYLE_CHANGE_EVENT, handleNavbarStyleChange);
     };
-  }, [user?.id]);
+  }, [userId]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!userId) return;
     let isMounted = true;
 
     const loadNavbarStyleFromServer = async () => {
@@ -204,7 +194,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
         const remoteStyle = normalizeNavbarStyle(response.data?.style);
         if (!isMounted) return;
         setNavbarStyle(remoteStyle);
-        persistNavbarStyle(remoteStyle, user.id);
+        persistNavbarStyle(remoteStyle, userId);
       } catch {
         // Fallback local já aplicado na inicialização.
       }
@@ -215,7 +205,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
     return () => {
       isMounted = false;
     };
-  }, [user?.id]);
+  }, [userId]);
 
   useEffect(() => {
     const stored = localStorage.getItem(NAVBAR_NEXT_LAYOUT_STORAGE_KEY);
@@ -658,7 +648,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
         },
       ],
     },
-  ], [user?.modulos?.moduloPonto]);
+  ], [user?.modulos?.moduloPonto, user?.modulos?.moduloAlmoxarifadoEpi]);
 
    
    
@@ -840,14 +830,28 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
             {isMenuCollapsed ? (
               <div className={styles.userAvatarIcon}>
                 {user.avatarUrl ? (
-                  <img src={user.avatarUrl} alt="Avatar" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }} />
+                  <Image
+                    src={user.avatarUrl}
+                    alt="Avatar"
+                    width={40}
+                    height={40}
+                    unoptimized
+                    style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }}
+                  />
                 ) : (
                   roleIsAdmin ? <FaUserShield /> : <FaUser />
                 )}
               </div>
             ) : (
               user.avatarUrl ? (
-                <img src={user.avatarUrl} alt="Avatar" style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }} />
+                <Image
+                  src={user.avatarUrl}
+                  alt="Avatar"
+                  width={40}
+                  height={40}
+                  unoptimized
+                  style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: '50%' }}
+                />
               ) : (
                 user.nome.charAt(0).toUpperCase()
               )

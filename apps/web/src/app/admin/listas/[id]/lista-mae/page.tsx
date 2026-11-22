@@ -6,11 +6,10 @@ import {
   useRef,
   useCallback,
   KeyboardEvent,
-  ChangeEvent,
 } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { Modal, Button, Form, Alert, Spinner } from 'react-bootstrap';
-import api from '@/lib/api';
+import api, { getApiErrorMessage } from '@/lib/api';
 import styles from './ListaMae.module.css';
 import {
   FaArrowLeft,
@@ -244,8 +243,8 @@ export default function ListaMaePage() {
       setAddNome('');
       setAddQtdMin('0');
       fetchLista();
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Erro ao adicionar item');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao adicionar item'));
     } finally {
       setAdding(false);
     }
@@ -268,8 +267,8 @@ export default function ListaMaePage() {
       await api.put(`/v1/listas/${listaId}/mae-itens/${ref.id}`, { nome: editNome.trim() });
       setEditingId(null);
       fetchLista();
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Erro ao salvar nome');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao salvar nome'));
       setEditingId(null);
     }
   };
@@ -371,8 +370,8 @@ export default function ListaMaePage() {
       });
       setShowConfig(false);
       fetchLista();
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Erro ao salvar configuração');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao salvar configuração'));
     } finally {
       setSavingConfig(false);
     }
@@ -391,8 +390,8 @@ export default function ListaMaePage() {
       const { data } = await api.post(`/v1/listas/${listaId}/items-import`, { nomes });
       setImportResult(data);
       fetchLista();
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Erro ao importar');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao importar'));
     } finally {
       setImporting(false);
     }
@@ -479,8 +478,8 @@ export default function ListaMaePage() {
       setShowCmResult(true);
       setSelected(new Set());
       fetchLista();
-    } catch (err: any) {
-      setError(err.response?.data?.message || 'Erro ao copiar/mover');
+    } catch (err) {
+      setError(getApiErrorMessage(err, 'Erro ao copiar/mover'));
     } finally {
       setCmSaving(false);
     }
