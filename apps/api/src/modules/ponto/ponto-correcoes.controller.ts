@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Param, ParseIntPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Modulo, Roles, TenantId } from '../../common/decorators';
@@ -16,14 +16,17 @@ export class PontoCorrecoesController {
   constructor(private readonly service: PontoCorrecoesService) {}
 
   @Get()
-  listar(@TenantId() restauranteId: number, @Query('usuarioId') usuarioId: string, @Query('data') data: string) { return this.service.listar(restauranteId, Number(usuarioId), data); }
+  listar(@TenantId() restauranteId: number, @Query('usuarioId', ParseIntPipe) usuarioId: number, @Query('data') data: string) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || Number.isNaN(new Date(`${data}T00:00:00.000Z`).valueOf())) throw new BadRequestException('Data inválida');
+    return this.service.listar(restauranteId, usuarioId, data);
+  }
 
   @Post()
   inserir(@TenantId() restauranteId: number, @CurrentUser('id') atorId: number, @Body() dto: InserirPontoDto) { return this.service.inserir(restauranteId, atorId, dto); }
 
   @Patch(':id')
-  corrigir(@TenantId() restauranteId: number, @CurrentUser('id') atorId: number, @Param('id') id: string, @Body() dto: CorrigirPontoDto) { return this.service.corrigir(restauranteId, atorId, Number(id), dto); }
+  corrigir(@TenantId() restauranteId: number, @CurrentUser('id') atorId: number, @Param('id', ParseIntPipe) id: number, @Body() dto: CorrigirPontoDto) { return this.service.corrigir(restauranteId, atorId, id, dto); }
 
   @Delete(':id')
-  remover(@TenantId() restauranteId: number, @CurrentUser('id') atorId: number, @Param('id') id: string, @Body() dto: CorrigirPontoDto) { return this.service.remover(restauranteId, atorId, Number(id), dto); }
+  remover(@TenantId() restauranteId: number, @CurrentUser('id') atorId: number, @Param('id', ParseIntPipe) id: number, @Body() dto: CorrigirPontoDto) { return this.service.remover(restauranteId, atorId, id, dto); }
 }

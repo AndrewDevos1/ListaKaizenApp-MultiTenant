@@ -15,6 +15,8 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
   let adminAId: number, superId: number;
   const post = (t: string, p: string, b: object = {}) => api(app).post(`/api/v1${p}`).set(bearer(t)).send(b);
   const put = (t: string, p: string, b: object = {}) => api(app).put(`/api/v1${p}`).set(bearer(t)).send(b);
+  const patch = (t: string, p: string, b: object = {}) => api(app).patch(`/api/v1${p}`).set(bearer(t)).send(b);
+  const del = (t: string, p: string, b: object = {}) => api(app).delete(`/api/v1${p}`).set(bearer(t)).send(b);
   const get = (t: string, p: string) => api(app).get(`/api/v1${p}`).set(bearer(t));
   const putSuper = (t: string, id: number, b: object) => api(app).put(`/api/restaurantes/${id}/modulos`).set(bearer(t)).send(b);
 
@@ -447,6 +449,19 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
       expect([s.status, l.status]).toEqual([403, 403]);
       return { http: '403/403', efeito: 'papéis respeitados' };
     });
+  });
+
+  it('J8 RH audita inserir, corrigir e remover', async () => {
+    const t = await mkTenant(prisma, 'E2E Correcoes'); const admin = await mkUser(prisma, 'Admin Correcoes', UserRole.ADMIN, t.id); const adminT = await login(app, admin.email); const colab = await colaborador('Colab Correcoes', t.id);
+    const inativo = await mkUser(prisma, 'Inativo Correcoes', UserRole.COLLABORATOR, t.id, { ativo: false }); const naoColab = await mkUser(prisma, 'Admin alvo Correcoes', UserRole.ADMIN, t.id); const externo = await colaborador('Externo Correcoes', B.id);
+    const corpo = { usuarioId: colab.u.id, tipo: 'ENTRADA', registradoEm: '2026-11-04T02:30:00.000Z', motivo: 'Batida esquecida' }; const criado = await post(adminT, '/admin/ponto/batidas', corpo);
+    expect(criado.status).toBe(201); expect(criado.body.dataOperacional).toContain('2026-11-03'); const id = criado.body.id;
+    expect(await prisma.correcaoPonto.findFirst({ where: { registroPontoId: id, acao: 'INSERIR', atorId: admin.id, motivo: 'Batida esquecida' } })).toBeTruthy();
+    expect((await post(adminT, '/admin/ponto/batidas', { ...corpo, usuarioId: inativo.id })).status).toBe(404); expect((await post(adminT, '/admin/ponto/batidas', { ...corpo, usuarioId: naoColab.id })).status).toBe(404); expect((await post(adminT, '/admin/ponto/batidas', { ...corpo, usuarioId: externo.u.id })).status).toBe(404); expect((await post(adminB, '/admin/ponto/batidas', corpo)).status).toBe(404);
+    const corrigida = await patch(adminT, `/admin/ponto/batidas/${id}`, { versao: 1, motivo: 'Virada conferida', registradoEm: '2026-11-04T03:30:00.000Z' }); expect(corrigida.status).toBe(200); expect(corrigida.body.dataOperacional).toContain('2026-11-04'); expect((await patch(adminT, `/admin/ponto/batidas/${id}`, { versao: 1, motivo: 'Obsoleta' })).status).toBe(409);
+    expect(await prisma.correcaoPonto.findFirst({ where: { registroPontoId: id, acao: 'CORRIGIR', atorId: admin.id, motivo: 'Virada conferida' } })).toBeTruthy(); expect((await del(adminT, `/admin/ponto/batidas/${id}`, { versao: 2, motivo: 'Duplicada' })).status).toBe(200);
+    const audit = await prisma.correcaoPonto.findFirst({ where: { registroPontoId: id, acao: 'REMOVER', atorId: admin.id, motivo: 'Duplicada' } }); expect(audit).toBeTruthy(); await expect(prisma.correcaoPonto.update({ where: { id: audit!.id }, data: { motivo: 'alterar' } })).rejects.toThrow(/imutável/);
+    const espelho = await get(adminT, `/admin/espelho-ponto?competencia=2026-11&usuarioId=${colab.u.id}`); expect(espelho.body.dias.flatMap((d: any) => d.batidas).some((b: any) => b.id === id)).toBe(false); expect((await get(adminT, '/admin/ponto/batidas?usuarioId=abc&data=2026-11-03')).status).toBe(400); expect((await patch(adminT, '/admin/ponto/batidas/abc', { versao: 1, motivo: 'x' })).status).toBe(400);
   });
 
   it('J7 RH consulta espelho individual e resumo do time sem mutar dados', async () => {

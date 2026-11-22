@@ -14,7 +14,7 @@ CREATE TABLE "correcoes_ponto" (
   CONSTRAINT "correcoes_ponto_pkey" PRIMARY KEY ("id")
 );
 CREATE INDEX "correcoes_ponto_restaurante_id_registro_ponto_id_idx" ON "correcoes_ponto"("restaurante_id", "registro_ponto_id");
-ALTER TABLE "correcoes_ponto" ADD CONSTRAINT "correcoes_ponto_registro_ponto_id_fkey" FOREIGN KEY ("registro_ponto_id") REFERENCES "registros_ponto"("id") ON DELETE SET NULL ON UPDATE CASCADE;
+ALTER TABLE "correcoes_ponto" ADD CONSTRAINT "correcoes_ponto_registro_ponto_id_fkey" FOREIGN KEY ("registro_ponto_id") REFERENCES "registros_ponto"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "correcoes_ponto" ADD CONSTRAINT "correcoes_ponto_restaurante_id_fkey" FOREIGN KEY ("restaurante_id") REFERENCES "restaurantes"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "correcoes_ponto" ADD CONSTRAINT "correcoes_ponto_ator_id_fkey" FOREIGN KEY ("ator_id") REFERENCES "usuarios"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 
