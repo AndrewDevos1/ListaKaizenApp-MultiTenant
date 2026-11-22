@@ -213,6 +213,22 @@ describe('ListasRapidasService', () => {
     expect(prisma.listaRapida.delete).toHaveBeenCalledWith({ where: { id: 1 } });
   });
 
+  it('preserva decisão e resposta ao arquivar e restaurar', async () => {
+    const { prisma, service } = makeService();
+    prisma.listaRapida.findFirst.mockResolvedValueOnce({ id: 1, restauranteId: 10, status: StatusListaRapida.APROVADO });
+    prisma.listaRapida.update.mockResolvedValue({ id: 1, status: StatusListaRapida.ARQUIVADO, statusAnteriorArquivamento: StatusListaRapida.APROVADO });
+    await service.arquivar(1, 10, 7);
+    expect(prisma.listaRapida.update).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ status: StatusListaRapida.ARQUIVADO, statusAnteriorArquivamento: StatusListaRapida.APROVADO, arquivadoPorId: 7 }) }));
+  });
+
+  it('recusa edição administrativa após decisão', async () => {
+    const { prisma, service } = makeService();
+    prisma.listaRapidaItem.findFirst.mockResolvedValue({ id: 9, listaRapidaId: 1 });
+    prisma.listaRapida.findFirst.mockResolvedValue({ id: 1, restauranteId: 10, status: StatusListaRapida.APROVADO });
+    await expect(service.updateItem(9, 10, { nome: 'X' })).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.listaRapidaItem.update).not.toHaveBeenCalled();
+  });
+
   it('deve submeter lista valida e atualizar status para PENDENTE', async () => {
     const { prisma, service } = makeService();
     prisma.listaRapida.findFirst

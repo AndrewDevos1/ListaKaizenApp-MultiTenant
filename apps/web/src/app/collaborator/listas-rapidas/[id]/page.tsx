@@ -7,7 +7,7 @@ import { useParams, useRouter } from 'next/navigation';
 import api, { getApiErrorMessage } from '@/lib/api';
 
 type Item = { id: number; nome: string; quantidade?: number; unidade?: string; prioridade: string; observacao?: string };
-type Lista = { id: number; nome: string; status: string; itens: Item[] };
+type Lista = { id: number; nome: string; status: string; mensagemAdmin?: string; respondidoEm?: string; itens: Item[] };
 const prioridades = ['baixa', 'prevencao', 'normal', 'alta', 'urgente'];
 
 export default function ListaRapidaDetailPage() {
@@ -23,7 +23,7 @@ export default function ListaRapidaDetailPage() {
   const excluir = async () => { try { await api.delete(`/v1/collaborator/listas-rapidas/${id}`); router.push('/collaborator/listas-rapidas'); } catch (e) { setErro(getApiErrorMessage(e, 'Erro ao excluir')); } };
   if (!lista) return <main className="container py-4">{erro ? <Alert variant="danger">{erro}</Alert> : <Spinner animation="border" />}</main>;
   const rascunho = lista.status === 'RASCUNHO';
-  return <main className="container py-4"><Link href="/collaborator/listas-rapidas">Voltar</Link><h1>{lista.nome}</h1><p>Status: {lista.status}</p>{erro && <Alert variant="danger">{erro}</Alert>}
+  return <main className="container py-4"><Link href="/collaborator/listas-rapidas">Voltar</Link><h1>{lista.nome}</h1><p>Status: {lista.status}</p>{lista.mensagemAdmin && <Alert variant="info">Resposta administrativa: {lista.mensagemAdmin}</Alert>}{erro && <Alert variant="danger">{erro}</Alert>}
     <ul className="list-group mb-3">{lista.itens.map((item) => <li key={item.id} className="list-group-item d-flex gap-2 align-items-center"><span className="flex-grow-1">{item.nome} · {item.quantidade ?? ''} {item.unidade ?? ''}</span>{rascunho && <><Form.Select aria-label={`Prioridade ${item.nome}`} value={item.prioridade} onChange={(e) => editar(item, e.target.value)}>{prioridades.map((p) => <option key={p}>{p}</option>)}</Form.Select><Button variant="outline-danger" onClick={() => remover(item)}>Remover</Button></>}</li>)}</ul>
     {rascunho && <Form className="d-flex gap-2 mb-3" onSubmit={adicionar}><Form.Control required value={nome} onChange={(e) => setNome(e.target.value)} placeholder="Item do catálogo ou temporário" /><Form.Control value={quantidade} onChange={(e) => setQuantidade(e.target.value)} type="number" min="0" placeholder="Quantidade" /><Button type="submit">Adicionar</Button></Form>}
     <div className="d-flex gap-2"><Button variant="outline-secondary" onClick={compartilhar}>Copiar texto / abrir WhatsApp</Button>{rascunho && <><Button onClick={submeter} disabled={!lista.itens.length}>Submeter</Button><Button variant="outline-danger" onClick={excluir}>Excluir rascunho</Button></>}</div><small className="d-block mt-2 text-muted">Texto gerado e copiado; nenhuma mensagem é enviada.</small>

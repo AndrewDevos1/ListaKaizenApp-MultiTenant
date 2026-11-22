@@ -184,6 +184,8 @@ model Usuario {
   submissoes                          Submissao[]                          @relation("SubmissaoUsuario")
   areas                               AreaColaborador[]
   listaRapidas                        ListaRapida[]
+  listasRapidasRespondidas             ListaRapida[] @relation("ListaRapidaAdmin")
+  listasRapidasArquivadas              ListaRapida[] @relation("ListaRapidaArquivadoPor")
   sugestoes                           SugestaoItem[]
   popExecucoes                        POPExecucao[]
   notificacoes                        Notificacao[]
@@ -873,12 +875,20 @@ model ListaRapida {
   usuarioId     Int               @map("usuario_id")
   nome          String
   status        StatusListaRapida @default(RASCUNHO)
-  criadoEm      DateTime          @default(now()) @map("criado_em")
-  atualizadoEm  DateTime          @updatedAt @map("atualizado_em")
+  criadoEm                  DateTime          @default(now()) @map("criado_em")
+  atualizadoEm              DateTime          @updatedAt @map("atualizado_em")
+  statusAnteriorArquivamento StatusListaRapida? @map("status_anterior_arquivamento")
+  adminId                   Int?               @map("admin_id")
+  mensagemAdmin             String?            @map("mensagem_admin")
+  respondidoEm              DateTime?          @map("respondido_em")
+  arquivadaEm               DateTime?          @map("arquivada_em")
+  arquivadoPorId            Int?               @map("arquivado_por_id")
 
-  restaurante Restaurante       @relation(fields: [restauranteId], references: [id])
-  usuario     Usuario           @relation(fields: [usuarioId], references: [id])
-  itens       ListaRapidaItem[]
+  restaurante  Restaurante       @relation(fields: [restauranteId], references: [id])
+  usuario      Usuario           @relation(fields: [usuarioId], references: [id])
+  admin        Usuario?          @relation("ListaRapidaAdmin", fields: [adminId], references: [id])
+  arquivadoPor Usuario?          @relation("ListaRapidaArquivadoPor", fields: [arquivadoPorId], references: [id])
+  itens        ListaRapidaItem[]
 
   @@map("listas_rapidas")
 }

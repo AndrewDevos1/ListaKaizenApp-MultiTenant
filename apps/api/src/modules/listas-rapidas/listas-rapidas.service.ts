@@ -148,7 +148,7 @@ export class ListasRapidasService {
       include: { itens: true },
     });
     if (!lista) throw new NotFoundException('Lista rápida não encontrada');
-    const itens = lista.itens.map((item) =>
+    const itens = lista.itens.filter((item) => !item.descartado).map((item) =>
       `• ${item.nome}${item.quantidade == null ? '' : ` — ${item.quantidade}${item.unidade ? ` ${item.unidade}` : ''}`}${item.prioridade ? ` — ${item.prioridade}` : ''}`,
     );
     return { texto: [`Lista rápida: ${lista.nome}`, ...itens].join('\n') };
@@ -243,54 +243,35 @@ export class ListasRapidasService {
     });
   }
 
-  async aprovar(id: number, restauranteId: number) {
-    const lista = await this.findListaOrFail(id, restauranteId);
-
-    if (lista.status !== StatusListaRapida.PENDENTE) {
-      throw new BadRequestException(
-        'Apenas listas PENDENTE podem ser aprovadas',
-      );
-    }
-
-    return this.prisma.listaRapida.update({
-      where: { id },
-      data: { status: StatusListaRapida.APROVADO },
-      include: { itens: true },
-    });
+  private async lockAdmin(tx: any, id: number, restauranteId: number) {
+    await tx.$queryRaw`SELECT id FROM listas_rapidas WHERE id = ${id} FOR UPDATE`;
+    const lista = await tx.listaRapida.findFirst({ where: { id, restauranteId } });
+    if (!lista) throw new NotFoundException('Lista rápida não encontrada');
+    return lista;
   }
 
-  async rejeitar(id: number, restauranteId: number) {
-    const lista = await this.findListaOrFail(id, restauranteId);
-
-    if (lista.status !== StatusListaRapida.PENDENTE) {
-      throw new BadRequestException(
-        'Apenas listas PENDENTE podem ser rejeitadas',
-      );
-    }
-
-    return this.prisma.listaRapida.update({
-      where: { id },
-      data: { status: StatusListaRapida.REJEITADO },
-      include: { itens: true },
+  async decidir(id: number, restauranteId: number, adminId: number, status: StatusListaRapida.APROVADO | StatusListaRapida.REJEITADO, mensagemAdmin?: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const lista = await this.lockAdmin(tx, id, restauranteId);
+      if (lista.status !== StatusListaRapida.PENDENTE) throw new ConflictException('Apenas listas PENDENTE podem ser decididas');
+      return tx.listaRapida.update({ where: { id }, data: { status, adminId, mensagemAdmin, respondidoEm: new Date() }, include: { itens: true } });
     });
   }
-
-  async arquivar(id: number, restauranteId: number) {
-    await this.findListaOrFail(id, restauranteId);
-
-    return this.prisma.listaRapida.update({
-      where: { id },
-      data: { status: StatusListaRapida.ARQUIVADO },
-      include: { itens: true },
-    });
-  }
+  async aprovar(id: number, restauranteId: number, adminId: number, mensagemAdmin?: string) { return this.decidir(id, restauranteId, adminId, StatusListaRapida.APROVADO, mensagemAdmin); }
+  async rejeitar(id: number, restauranteId: number, adminId: number, mensagemAdmin?: string) { return this.decidir(id, restauranteId, adminId, StatusListaRapida.REJEITADO, mensagemAdmin); }
+  async reverterDecisao(id: number, restauranteId: number) { return this.prisma.$transaction(async (tx) => { const lista = await this.lockAdmin(tx, id, restauranteId); if (![StatusListaRapida.APROVADO, StatusListaRapida.REJEITADO].includes(lista.status)) throw new ConflictException('Apenas decisões podem ser revertidas'); return tx.listaRapida.update({ where: { id }, data: { status: StatusListaRapida.PENDENTE } }); }); }
+  async arquivar(id: number, restauranteId: number, adminId: number) { return this.prisma.$transaction(async (tx) => { const lista = await this.lockAdmin(tx, id, restauranteId); if (![StatusListaRapida.APROVADO, StatusListaRapida.REJEITADO].includes(lista.status)) throw new ConflictException('Apenas listas decididas podem ser arquivadas'); return tx.listaRapida.update({ where: { id }, data: { status: StatusListaRapida.ARQUIVADO, statusAnteriorArquivamento: lista.status, arquivadaEm: new Date(), arquivadoPorId: adminId }, include: { itens: true } }); }); }
+  async desarquivar(id: number, restauranteId: number) { return this.prisma.$transaction(async (tx) => { const lista = await this.lockAdmin(tx, id, restauranteId); if (lista.status !== StatusListaRapida.ARQUIVADO || !lista.statusAnteriorArquivamento) throw new ConflictException('Lista não está arquivada'); return tx.listaRapida.update({ where: { id }, data: { status: lista.statusAnteriorArquivamento, statusAnteriorArquivamento: null } }); }); }
+  async excluirArquivada(id: number, restauranteId: number) { return this.prisma.$transaction(async (tx) => { const lista = await this.lockAdmin(tx, id, restauranteId); if (lista.status !== StatusListaRapida.ARQUIVADO) throw new ConflictException('Apenas listas arquivadas podem ser excluídas'); await tx.listaRapidaItem.deleteMany({ where: { listaRapidaId: id } }); return tx.listaRapida.delete({ where: { id } }); }); }
 
   async updateItem(
     itemId: number,
     restauranteId: number,
     dto: UpdateListaRapidaItemDto,
   ) {
-    await this.findItemOrFail(itemId, restauranteId);
+    const item = await this.findItemOrFail(itemId, restauranteId);
+    const lista = await this.findListaOrFail(item.listaRapidaId, restauranteId);
+    if (lista.status !== StatusListaRapida.PENDENTE) throw new ConflictException('Apenas itens de listas PENDENTE podem ser alterados');
 
     if (dto.itemId !== undefined) {
       await this.validarItensDoRestaurante([dto.itemId], restauranteId);
@@ -307,12 +288,11 @@ export class ListasRapidasService {
     });
   }
 
-  async descartar(itemId: number, restauranteId: number) {
+  async definirDescarte(itemId: number, restauranteId: number, descartado: boolean) {
     const item = await this.findItemOrFail(itemId, restauranteId);
-
-    return this.prisma.listaRapidaItem.update({
-      where: { id: itemId },
-      data: { descartado: !item.descartado },
-    });
+    const lista = await this.findListaOrFail(item.listaRapidaId, restauranteId);
+    if (lista.status !== StatusListaRapida.PENDENTE) throw new ConflictException('Apenas itens de listas PENDENTE podem ser alterados');
+    if (item.descartado === descartado) return item;
+    return this.prisma.listaRapidaItem.update({ where: { id: itemId }, data: { descartado } });
   }
 }

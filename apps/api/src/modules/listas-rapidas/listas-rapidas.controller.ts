@@ -20,6 +20,7 @@ import { RolesGuard, TenantGuard } from '../../common/guards';
 import { CreateListaRapidaDto } from './dto/create-lista-rapida.dto';
 import { AddItemListaRapidaDto } from './dto/add-item-lista-rapida.dto';
 import { UpdateListaRapidaItemDto } from './dto/update-lista-rapida-item.dto';
+import { DecidirListaRapidaDto } from './dto/decidir-lista-rapida.dto';
 import { ListasRapidasService } from './listas-rapidas.service';
 
 // ─── Colaborador Controller ──────────────────────────────────────────────────
@@ -136,28 +137,37 @@ export class AdminListasRapidasController {
   @ApiOperation({ summary: 'Aprovar lista rápida' })
   aprovar(
     @Param('id', ParseIntPipe) id: number,
-    @TenantId() restauranteId: number,
+    @TenantId() restauranteId: number, @CurrentUser('id') adminId: number, @Body() dto: DecidirListaRapidaDto,
   ) {
-    return this.service.aprovar(id, restauranteId);
+    return this.service.aprovar(id, restauranteId, adminId, dto.mensagemAdmin);
   }
 
   @Put(':id/rejeitar')
   @ApiOperation({ summary: 'Rejeitar lista rápida' })
   rejeitar(
     @Param('id', ParseIntPipe) id: number,
-    @TenantId() restauranteId: number,
+    @TenantId() restauranteId: number, @CurrentUser('id') adminId: number, @Body() dto: DecidirListaRapidaDto,
   ) {
-    return this.service.rejeitar(id, restauranteId);
+    return this.service.rejeitar(id, restauranteId, adminId, dto.mensagemAdmin);
   }
 
   @Put(':id/arquivar')
   @ApiOperation({ summary: 'Arquivar lista rápida' })
   arquivar(
     @Param('id', ParseIntPipe) id: number,
-    @TenantId() restauranteId: number,
+    @TenantId() restauranteId: number, @CurrentUser('id') adminId: number,
   ) {
-    return this.service.arquivar(id, restauranteId);
+    return this.service.arquivar(id, restauranteId, adminId);
   }
+
+  @Put(':id/reverter-decisao')
+  reverter(@Param('id', ParseIntPipe) id: number, @TenantId() restauranteId: number) { return this.service.reverterDecisao(id, restauranteId); }
+
+  @Put(':id/desarquivar')
+  desarquivar(@Param('id', ParseIntPipe) id: number, @TenantId() restauranteId: number) { return this.service.desarquivar(id, restauranteId); }
+
+  @Delete(':id')
+  excluirArquivada(@Param('id', ParseIntPipe) id: number, @TenantId() restauranteId: number) { return this.service.excluirArquivada(id, restauranteId); }
 
   @Put('itens/:itemId')
   @ApiOperation({ summary: 'Atualizar item da lista rápida' })
@@ -170,11 +180,7 @@ export class AdminListasRapidasController {
   }
 
   @Put('itens/:itemId/descartar')
-  @ApiOperation({ summary: 'Toggle descartado no item da lista rápida' })
-  descartar(
-    @Param('itemId', ParseIntPipe) itemId: number,
-    @TenantId() restauranteId: number,
-  ) {
-    return this.service.descartar(itemId, restauranteId);
-  }
+  descartar(@Param('itemId', ParseIntPipe) itemId: number, @TenantId() restauranteId: number) { return this.service.definirDescarte(itemId, restauranteId, true); }
+  @Put('itens/:itemId/restaurar')
+  restaurar(@Param('itemId', ParseIntPipe) itemId: number, @TenantId() restauranteId: number) { return this.service.definirDescarte(itemId, restauranteId, false); }
 }
