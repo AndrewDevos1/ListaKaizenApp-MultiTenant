@@ -441,8 +441,21 @@ export class SubmissoesService {
     return submissao;
   }
 
-  private async findLoteConsolidadoOrFail(id: number, restauranteId: number) {
-    const lote = await this.prisma.submissaoConsolidadaLote.findFirst({
+  private async lockLoteConsolidadoOrFail(prisma: any, id: number, restauranteId: number) {
+    const [lote] = await prisma.$queryRaw(Prisma.sql`
+      SELECT id FROM submissoes_consolidadas_lotes
+      WHERE id = ${id} AND restaurante_id = ${restauranteId} FOR UPDATE
+    `) as { id: number }[];
+    if (!lote) throw new NotFoundException('Lote consolidado não encontrado');
+    return lote;
+  }
+
+  private async findLoteConsolidadoOrFail(
+    id: number,
+    restauranteId: number,
+    prisma: any = this.prisma,
+  ) {
+    const lote = await prisma.submissaoConsolidadaLote.findFirst({
       where: { id, restauranteId },
       include: {
         participantes: {
@@ -479,98 +492,102 @@ export class SubmissoesService {
       throw new NotFoundException('Administrador não encontrado');
     }
 
-    const lote = await this.findLoteConsolidadoOrFail(id, restauranteId);
-    const faltantes = lote.participantes.filter((p) => !p.recebida);
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockLoteConsolidadoOrFail(tx, id, restauranteId);
+      const lote = await this.findLoteConsolidadoOrFail(id, restauranteId, tx);
+      const participantes = lote.participantes as {
+        recebida: boolean; submissaoAtualId: number | null; lista: { nome: string };
+      }[];
+      const faltantes = participantes.filter((p) => !p.recebida);
 
-    if (faltantes.length > 0 && !confirmarParcial) {
-      throw new ConflictException({
-        message: 'Ainda há sublistas faltantes para este lote',
-        confirmacaoNecessaria: true,
-        faltantes: faltantes.map((p) => p.lista.nome),
+      if (faltantes.length > 0 && !confirmarParcial) {
+        throw new ConflictException({
+          message: 'Ainda há sublistas faltantes para este lote',
+          confirmacaoNecessaria: true,
+          faltantes: faltantes.map((p) => p.lista.nome),
+        });
+      }
+
+      const submissaoIds = participantes
+        .map((p) => p.submissaoAtualId)
+        .filter((submissaoId): submissaoId is number => Boolean(submissaoId))
+        .sort((a, b) => a - b);
+      if (submissaoIds.length === 0) {
+        throw new BadRequestException('Não há submissões para aprovar neste lote');
+      }
+      for (const submissaoId of submissaoIds) {
+        await this.lockSubmissaoOrFail(tx, submissaoId, restauranteId);
+      }
+
+      await tx.pedido.updateMany({
+        where: { submissaoId: { in: submissaoIds }, status: StatusPedido.PENDENTE },
+        data: { status: StatusPedido.APROVADO },
       });
-    }
+      for (const submissaoId of submissaoIds) {
+        await this.recalcularStatusSubmissao(submissaoId, tx);
+      }
 
-    const submissaoIds = lote.participantes
-      .map((p) => p.submissaoAtualId)
-      .filter((submissaoId): submissaoId is number => Boolean(submissaoId));
-
-    if (submissaoIds.length === 0) {
-      throw new BadRequestException('Não há submissões para aprovar neste lote');
-    }
-
-    await this.prisma.pedido.updateMany({
-      where: {
-        submissaoId: { in: submissaoIds },
-        status: StatusPedido.PENDENTE,
-      },
-      data: { status: StatusPedido.APROVADO },
-    });
-
-    await Promise.all(
-      submissaoIds.map((submissaoId) => this.recalcularStatusSubmissao(submissaoId)),
-    );
-
-    const novoStatus =
-      faltantes.length > 0
-        ? StatusLoteConsolidado.APROVADO_PARCIAL
-        : StatusLoteConsolidado.APROVADO_COMPLETO;
-
-    const atualizado = await this.prisma.submissaoConsolidadaLote.update({
-      where: { id },
-      data: {
-        status: novoStatus,
-        aprovadoEm: new Date(),
-        aprovadoPorId: admin.id,
-      },
-      include: {
-        participantes: {
-          include: {
-            lista: { select: { id: true, nome: true } },
-            submissaoAtual: { select: { id: true, status: true } },
+      return tx.submissaoConsolidadaLote.update({
+        where: { id },
+        data: {
+          status: faltantes.length > 0
+            ? StatusLoteConsolidado.APROVADO_PARCIAL
+            : StatusLoteConsolidado.APROVADO_COMPLETO,
+          aprovadoEm: new Date(),
+          aprovadoPorId: admin.id,
+        },
+        include: {
+          participantes: {
+            include: {
+              lista: { select: { id: true, nome: true } },
+              submissaoAtual: { select: { id: true, status: true } },
+            },
           },
         },
-      },
+      });
     });
-
-    return atualizado;
   }
 
   async reverterLoteConsolidado(id: number, restauranteId: number) {
-    const lote = await this.findLoteConsolidadoOrFail(id, restauranteId);
-    const submissaoIds = lote.participantes
-      .map((p) => p.submissaoAtualId)
-      .filter((submissaoId): submissaoId is number => Boolean(submissaoId));
+    await this.prisma.$transaction(async (tx) => {
+      await this.lockLoteConsolidadoOrFail(tx, id, restauranteId);
+      const lote = await this.findLoteConsolidadoOrFail(id, restauranteId, tx);
+      const participantes = lote.participantes as {
+        recebida: boolean; submissaoAtualId: number | null;
+      }[];
+      const submissaoIds = participantes
+        .map((p) => p.submissaoAtualId)
+        .filter((submissaoId): submissaoId is number => Boolean(submissaoId))
+        .sort((a, b) => a - b);
+      if (submissaoIds.length === 0) {
+        throw new BadRequestException('Não há submissões para reverter neste lote');
+      }
+      for (const submissaoId of submissaoIds) {
+        await this.lockSubmissaoOrFail(tx, submissaoId, restauranteId);
+      }
 
-    if (submissaoIds.length === 0) {
-      throw new BadRequestException('Não há submissões para reverter neste lote');
-    }
-
-    await this.prisma.pedido.updateMany({
-      where: { submissaoId: { in: submissaoIds } },
-      data: { status: StatusPedido.PENDENTE },
-    });
-
-    await Promise.all(
-      submissaoIds.map((submissaoId) =>
-        this.prisma.submissao.update({
+      await tx.pedido.updateMany({
+        where: { submissaoId: { in: submissaoIds } },
+        data: { status: StatusPedido.PENDENTE },
+      });
+      for (const submissaoId of submissaoIds) {
+        await tx.submissao.update({
           where: { id: submissaoId },
           data: { status: StatusSubmissao.PENDENTE },
-        }),
-      ),
-    );
+        });
+      }
 
-    const possuiFaltantes = lote.participantes.some((p) => !p.recebida);
-    await this.prisma.submissaoConsolidadaLote.update({
-      where: { id },
-      data: {
-        status: possuiFaltantes
-          ? StatusLoteConsolidado.AGUARDANDO_SUBLISTAS
-          : StatusLoteConsolidado.PRONTO_PARA_APROVAR,
-        aprovadoEm: null,
-        aprovadoPorId: null,
-      },
+      await tx.submissaoConsolidadaLote.update({
+        where: { id },
+        data: {
+          status: participantes.some((p) => !p.recebida)
+            ? StatusLoteConsolidado.AGUARDANDO_SUBLISTAS
+            : StatusLoteConsolidado.PRONTO_PARA_APROVAR,
+          aprovadoEm: null,
+          aprovadoPorId: null,
+        },
+      });
     });
-
     return { message: 'Lote consolidado revertido para pendente' };
   }
 
@@ -720,27 +737,23 @@ export class SubmissoesService {
   }
 
   async arquivarSubmissao(id: number, restauranteId: number) {
-    await this.findSubmissaoOrFail(id, restauranteId);
-
-    await this.prisma.submissao.update({
-      where: { id },
-      data: { arquivada: true, status: StatusSubmissao.ARQUIVADO },
+    await this.prisma.$transaction(async (tx) => {
+      await this.lockSubmissaoOrFail(tx, id, restauranteId);
+      await tx.submissao.update({
+        where: { id },
+        data: { arquivada: true, status: StatusSubmissao.ARQUIVADO },
+      });
     });
-
     return this.findOneAdmin(id, restauranteId);
   }
 
   async desarquivarSubmissao(id: number, restauranteId: number) {
-    await this.findSubmissaoOrFail(id, restauranteId);
-
-    await this.prisma.submissao.update({
-      where: { id },
-      data: { arquivada: false },
+    await this.prisma.$transaction(async (tx) => {
+      await this.lockSubmissaoOrFail(tx, id, restauranteId);
+      await tx.submissao.update({ where: { id }, data: { arquivada: false } });
+      await this.recalcularStatusSubmissao(id, tx);
     });
-
-    await this.recalcularStatusSubmissao(id);
     await recalcularLotesPorSubmissao(this.prisma, id);
-
     return this.findOneAdmin(id, restauranteId);
   }
 

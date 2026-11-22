@@ -94,7 +94,7 @@ d("SubmissoesService.editarSubmissao (PostgreSQL real)", () => {
               const value = Reflect.get(transaction, key, txReceiver);
               if (key !== "$queryRaw") return typeof value === "function" ? value.bind(transaction) : value;
               return async (...args: any[]) => {
-                if (!String(args[0]?.strings?.join(" ") ?? "").includes("FROM submissoes")) {
+                if (!/FROM submissoes\s+WHERE/.test(String(args[0]?.strings?.join(" ") ?? ""))) {
                   return value.call(transaction, ...args);
                 }
                 hook.antes?.();
@@ -234,6 +234,103 @@ d("SubmissoesService.editarSubmissao (PostgreSQL real)", () => {
       },
     );
     expect(resultado.status).toBe("fulfilled");
+  });
+
+  async function criarLote(c: Awaited<ReturnType<typeof criarCenario>>) {
+    const lote = await prisma.submissaoConsolidadaLote.create({
+      data: {
+        restauranteId: c.restauranteId,
+        janelaInicio: new Date(),
+        janelaFim: new Date(Date.now() + 60_000),
+        participantes: {
+          create: {
+            listaId: (await prisma.submissao.findUniqueOrThrow({ where: { id: c.submissaoId } })).listaId,
+            recebida: true,
+            submissaoAtualId: c.submissaoId,
+          },
+        },
+      },
+    });
+    return lote.id;
+  }
+
+  async function corridaComA(
+    iniciarA: (serviceA: SubmissoesService, c: Awaited<ReturnType<typeof criarCenario>>) => Promise<unknown>,
+    iniciarB: (serviceB: SubmissoesService, c: Awaited<ReturnType<typeof criarCenario>>) => Promise<unknown>,
+    verificar: (c: Awaited<ReturnType<typeof criarCenario>>) => Promise<void>,
+  ) {
+    const c = await criarCenario();
+    const prismaA = new PrismaClient({ datasources: { db: { url } } });
+    const prismaB = new PrismaClient({ datasources: { db: { url } } });
+    await Promise.all([prismaA.$connect(), prismaB.$connect()]);
+    const aAdquiriu = adiar();
+    const liberarA = adiar();
+    const bTentou = adiar();
+    let bFinalizou = false;
+    try {
+      const a = iniciarA(serviceComHookDeLock(prismaA, {
+        depois: aAdquiriu.resolver,
+        segurar: liberarA.promessa,
+      }), c);
+      await aAdquiriu.promessa;
+      const b = iniciarB(serviceComHookDeLock(prismaB, { antes: bTentou.resolver }), c);
+      void b.then(
+        () => { bFinalizou = true; },
+        () => { bFinalizou = true; },
+      );
+      await bTentou.promessa;
+      await Promise.resolve();
+      expect(bFinalizou).toBe(false);
+      liberarA.resolver();
+      await a;
+      const resultado = (await Promise.allSettled([b]))[0];
+      await verificar(c);
+      return resultado;
+    } finally {
+      liberarA.resolver();
+      await Promise.all([prismaA.$disconnect(), prismaB.$disconnect()]);
+    }
+  }
+
+  it("lote×edição: lote bloqueia submissão antes de decidir pedidos", async () => {
+    const resultado = await corridaComA(
+      async (serviceA, c) => serviceA.aprovarLoteConsolidado(
+        await criarLote(c), c.restauranteId,
+        (await prisma.submissao.findUniqueOrThrow({ where: { id: c.submissaoId } })).usuarioId,
+      ),
+      (serviceB, c) => serviceB.editarSubmissao(c.submissaoId, c.restauranteId, {
+        itens: [{ itemId: c.itemId, quantidadeAtual: 3 }],
+      }),
+      async (c) => {
+        const [submissao, pedidos] = await Promise.all([
+          prisma.submissao.findUniqueOrThrow({ where: { id: c.submissaoId } }),
+          prisma.pedido.findMany({ where: { submissaoId: c.submissaoId } }),
+        ]);
+        expect(submissao.status).toBe(StatusSubmissao.APROVADO);
+        expect(pedidos).toHaveLength(1);
+        expect(pedidos[0].status).toBe(StatusPedido.APROVADO);
+      },
+    );
+    expect(resultado).toMatchObject({ status: "rejected", reason: expect.any(BadRequestException) });
+  });
+
+  it("arquivar×edição: arquivar bloqueia submissão antes de mudar status", async () => {
+    const resultado = await corridaComA(
+      (serviceA, c) => serviceA.arquivarSubmissao(c.submissaoId, c.restauranteId),
+      (serviceB, c) => serviceB.editarSubmissao(c.submissaoId, c.restauranteId, {
+        itens: [{ itemId: c.itemId, quantidadeAtual: 3 }],
+      }),
+      async (c) => {
+        const [submissao, pedidos] = await Promise.all([
+          prisma.submissao.findUniqueOrThrow({ where: { id: c.submissaoId } }),
+          prisma.pedido.findMany({ where: { submissaoId: c.submissaoId } }),
+        ]);
+        expect(submissao).toMatchObject({ arquivada: true, status: StatusSubmissao.ARQUIVADO });
+        expect(pedidos).toHaveLength(1);
+        expect(pedidos[0].status).toBe(StatusPedido.PENDENTE);
+      },
+    );
+    expect(resultado).toMatchObject({ status: "rejected", reason: expect.any(BadRequestException) });
   });
 
   it("tenant A não edita submissão do tenant B", async () => {
