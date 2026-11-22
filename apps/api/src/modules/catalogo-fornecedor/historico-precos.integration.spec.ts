@@ -26,6 +26,7 @@ d('histórico de preços (HTTP + PostgreSQL real)', () => {
     app = mod.createNestApplication(); app.setGlobalPrefix('api');
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
     await app.init();
+    await app.listen(0, '127.0.0.1');
     prisma = app.get(PrismaService); jwt = app.get(JwtService); service = app.get(CatalogoFornecedorService);
     const s = Date.now();
     A = (await prisma.restaurante.create({ data: { nome: `HA${s}`, moduloCatalogoFornecedor: true } })).id;
