@@ -7,6 +7,8 @@ import {
   ParseIntPipe,
   Post,
   Put,
+  Patch,
+  Delete,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -50,12 +52,33 @@ export class CollaboratorListasRapidasController {
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Detalhe de uma lista rápida' })
+  @ApiOperation({ summary: 'Detalhe da própria lista rápida' })
   findOne(
     @Param('id', ParseIntPipe) id: number,
     @TenantId() restauranteId: number,
+    @CurrentUser('id') userId: number,
   ) {
-    return this.service.findOne(id, restauranteId);
+    return this.service.findOneByColaborador(id, userId, restauranteId);
+  }
+
+  @Get(':id/compartilhar')
+  compartilhar(@Param('id', ParseIntPipe) id: number, @TenantId() restauranteId: number, @CurrentUser('id') userId: number) {
+    return this.service.share(id, userId, restauranteId);
+  }
+
+  @Patch('itens/:itemId')
+  updateItem(@Param('itemId', ParseIntPipe) itemId: number, @TenantId() restauranteId: number, @CurrentUser('id') userId: number, @Body() dto: UpdateListaRapidaItemDto) {
+    return this.service.updateItemByColaborador(itemId, restauranteId, userId, dto);
+  }
+
+  @Delete('itens/:itemId')
+  removeItem(@Param('itemId', ParseIntPipe) itemId: number, @TenantId() restauranteId: number, @CurrentUser('id') userId: number) {
+    return this.service.removeItemByColaborador(itemId, restauranteId, userId);
+  }
+
+  @Delete(':id')
+  remove(@Param('id', ParseIntPipe) id: number, @TenantId() restauranteId: number, @CurrentUser('id') userId: number) {
+    return this.service.deleteByColaborador(id, userId, restauranteId);
   }
 
   @Post(':id/submeter')
@@ -73,9 +96,10 @@ export class CollaboratorListasRapidasController {
   addItem(
     @Param('id', ParseIntPipe) listaRapidaId: number,
     @TenantId() restauranteId: number,
+    @CurrentUser('id') userId: number,
     @Body() dto: AddItemListaRapidaDto,
   ) {
-    return this.service.addItem(listaRapidaId, restauranteId, dto);
+    return this.service.addItem(listaRapidaId, restauranteId, userId, dto);
   }
 }
 

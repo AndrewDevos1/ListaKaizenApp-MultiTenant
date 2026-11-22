@@ -1,4 +1,6 @@
-import { IsInt, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { IsIn, IsInt, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+
+export const PRIORIDADES_LISTA_RAPIDA = ['baixa', 'prevencao', 'normal', 'alta', 'urgente'] as const;
 
 export class UpdateListaRapidaItemDto {
   @IsOptional()
@@ -17,4 +19,12 @@ export class UpdateListaRapidaItemDto {
   @IsOptional()
   @IsInt()
   itemId?: number;
+
+  @IsOptional()
+  @IsIn(PRIORIDADES_LISTA_RAPIDA)
+  prioridade?: (typeof PRIORIDADES_LISTA_RAPIDA)[number];
+
+  @IsOptional()
+  @IsString()
+  observacao?: string;
 }

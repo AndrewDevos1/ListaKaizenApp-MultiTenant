@@ -104,15 +104,75 @@ export class ListasRapidasService {
   async findOne(id: number, restauranteId: number) {
     const lista = await this.prisma.listaRapida.findFirst({
       where: { id, restauranteId },
-      include: {
-        itens: true,
-        usuario: { select: { id: true, nome: true, email: true } },
-      },
+      include: { itens: true, usuario: { select: { id: true, nome: true, email: true } } },
     });
-    if (!lista) {
-      throw new NotFoundException('Lista rápida não encontrada');
+    if (!lista) throw new NotFoundException('Lista rápida não encontrada');
+    return lista;
+  }
+
+  async findOneByColaborador(id: number, usuarioId: number, restauranteId: number) {
+    const lista = await this.prisma.listaRapida.findFirst({
+      where: { id, restauranteId, usuarioId },
+      include: { itens: true },
+    });
+    if (!lista) throw new NotFoundException('Lista rápida não encontrada');
+    return lista;
+  }
+
+  private async findOwnDraftOrFail(id: number, usuarioId: number, restauranteId: number) {
+    const lista = await this.prisma.listaRapida.findFirst({
+      where: { id, restauranteId, usuarioId },
+    });
+    if (!lista) throw new NotFoundException('Lista rápida não encontrada');
+    if (lista.status !== StatusListaRapida.RASCUNHO) {
+      throw new BadRequestException('Apenas listas em RASCUNHO podem ser alteradas');
     }
     return lista;
+  }
+
+  private async findOwnDraftItemOrFail(itemId: number, usuarioId: number, restauranteId: number) {
+    const item = await this.prisma.listaRapidaItem.findFirst({
+      where: { id: itemId, listaRapida: { restauranteId, usuarioId } },
+      include: { listaRapida: { select: { usuarioId: true, status: true } } },
+    });
+    if (!item) throw new NotFoundException('Item não encontrado');
+    if (item.listaRapida.status !== StatusListaRapida.RASCUNHO) {
+      throw new BadRequestException('Apenas itens de listas em RASCUNHO podem ser alterados');
+    }
+    return item;
+  }
+
+  async share(id: number, usuarioId: number, restauranteId: number) {
+    const lista = await this.prisma.listaRapida.findFirst({
+      where: { id, restauranteId, usuarioId },
+      include: { itens: true },
+    });
+    if (!lista) throw new NotFoundException('Lista rápida não encontrada');
+    const itens = lista.itens.map((item) =>
+      `• ${item.nome}${item.quantidade == null ? '' : ` — ${item.quantidade}${item.unidade ? ` ${item.unidade}` : ''}`}${item.prioridade ? ` — ${item.prioridade}` : ''}`,
+    );
+    return { texto: [`Lista rápida: ${lista.nome}`, ...itens].join('\n') };
+  }
+
+  async updateItemByColaborador(itemId: number, restauranteId: number, usuarioId: number, dto: UpdateListaRapidaItemDto) {
+    await this.findOwnDraftItemOrFail(itemId, usuarioId, restauranteId);
+    return this.prisma.listaRapidaItem.update({
+      where: { id: itemId },
+      data: {
+        ...(dto.prioridade !== undefined ? { prioridade: dto.prioridade } : {}),
+        ...(dto.observacao !== undefined ? { observacao: dto.observacao } : {}),
+      },
+    });
+  }
+
+  async removeItemByColaborador(itemId: number, restauranteId: number, usuarioId: number) {
+    await this.findOwnDraftItemOrFail(itemId, usuarioId, restauranteId);
+    return this.prisma.listaRapidaItem.delete({ where: { id: itemId } });
+  }
+
+  async deleteByColaborador(id: number, usuarioId: number, restauranteId: number) {
+    await this.findOwnDraftOrFail(id, usuarioId, restauranteId);
+    return this.prisma.listaRapida.delete({ where: { id } });
   }
 
   async submeter(id: number, usuarioId: number, restauranteId: number) {
@@ -138,25 +198,23 @@ export class ListasRapidasService {
       );
     }
 
-    return this.prisma.listaRapida.update({
-      where: { id },
+    const transitioned = await this.prisma.listaRapida.updateMany({
+      where: { id, restauranteId, usuarioId, status: StatusListaRapida.RASCUNHO },
       data: { status: StatusListaRapida.PENDENTE },
-      include: { itens: true },
     });
+    if (transitioned.count !== 1) {
+      throw new BadRequestException('Lista rápida já foi submetida');
+    }
+    return this.findOneByColaborador(id, usuarioId, restauranteId);
   }
 
   async addItem(
     listaRapidaId: number,
     restauranteId: number,
+    usuarioId: number,
     dto: AddItemListaRapidaDto,
   ) {
-    const lista = await this.findListaOrFail(listaRapidaId, restauranteId);
-
-    if (lista.status !== StatusListaRapida.RASCUNHO) {
-      throw new BadRequestException(
-        'Itens só podem ser adicionados a listas em RASCUNHO',
-      );
-    }
+    await this.findOwnDraftOrFail(listaRapidaId, usuarioId, restauranteId);
 
     if (dto.itemId !== undefined) {
       await this.validarItensDoRestaurante([dto.itemId], restauranteId);
