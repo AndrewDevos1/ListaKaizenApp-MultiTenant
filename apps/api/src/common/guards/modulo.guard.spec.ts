@@ -26,9 +26,9 @@ describe('ModuloGuard', () => {
       .rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it('preserva SUPER_ADMIN sem tenant em rotas sem SuperAdminTenantGuard', async () => {
+  it('bloqueia SUPER_ADMIN sem tenant antes do decorator retornar 400', async () => {
     const { guard, restaurantes } = guardFor('moduloPonto', { moduloPonto: false });
-    await expect(guard.canActivate(context({ role: 'SUPER_ADMIN' }))).resolves.toBe(true);
+    await expect(guard.canActivate(context({ role: 'SUPER_ADMIN' }))).rejects.toBeInstanceOf(ForbiddenException);
     expect(restaurantes.findEnabled).not.toHaveBeenCalled();
   });
 

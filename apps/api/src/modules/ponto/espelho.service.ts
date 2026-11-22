@@ -3,7 +3,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 
 type UsuarioIdFiltro = number | Prisma.IntFilter;
-type RegistroEspelho = Pick<Prisma.RegistroPontoGetPayload<Record<string, never>>, 'usuarioId' | 'tipo' | 'registradoEm' | 'dataOperacional'>;
+type RegistroEspelho = Pick<Prisma.RegistroPontoGetPayload<Record<string, never>>, 'usuarioId' | 'restauranteId' | 'tipo' | 'registradoEm' | 'dataOperacional'>;
 type AtestadoEspelho = Pick<Prisma.AtestadoGetPayload<Record<string, never>>, 'usuarioId' | 'inicio' | 'fim' | 'horaInicio' | 'horaFim'>;
 type AusenciaEspelho = Pick<Prisma.ClassificacaoAusenciaGetPayload<Record<string, never>>, 'usuarioId' | 'data' | 'tipo' | 'motivo'>;
 type BancoHorasEspelho = Pick<Prisma.LancamentoBancoHorasGetPayload<Record<string, never>>, 'usuarioId' | 'dataReferencia' | 'tipo' | 'minutosDelta' | 'motivo'>;
@@ -51,7 +51,7 @@ export class EspelhoService {
 
   private consultarDados(restauranteId: number, usuarioId: UsuarioIdFiltro, inicio: Date, fim: Date): Promise<[RegistroEspelho[], EscalaComDias[], AtestadoEspelho[], AusenciaEspelho[], BancoHorasEspelho[]]> {
     return Promise.all([
-      this.prisma.registroPonto.findMany({ where: { restauranteId, usuarioId, dataOperacional: { gte: inicio, lte: fim } }, select: { usuarioId: true, tipo: true, registradoEm: true, dataOperacional: true }, orderBy: [{ dataOperacional: 'asc' }, { registradoEm: 'asc' }, { id: 'asc' }] }),
+      this.prisma.registroPonto.findMany({ where: { restauranteId, usuarioId, dataOperacional: { gte: inicio, lte: fim } }, select: { usuarioId: true, restauranteId: true, tipo: true, registradoEm: true, dataOperacional: true }, orderBy: [{ dataOperacional: 'asc' }, { registradoEm: 'asc' }, { id: 'asc' }] }),
       this.prisma.escalaTrabalho.findMany({ where: { restauranteId, usuarioId, vigenciaInicio: { lte: fim }, OR: [{ vigenciaFim: null }, { vigenciaFim: { gte: inicio } }] }, select: { usuarioId: true, vigenciaInicio: true, vigenciaFim: true, dias: { select: { diaSemana: true, trabalha: true, entradaPrevista: true, saidaPrevista: true, toleranciaMinutos: true } } }, orderBy: { vigenciaInicio: 'desc' } }),
       this.prisma.atestado.findMany({ where: { restauranteId, usuarioId, situacao: 'APROVADO', inicio: { lte: fim }, fim: { gte: inicio } }, select: { usuarioId: true, inicio: true, fim: true, horaInicio: true, horaFim: true } }),
       this.prisma.classificacaoAusencia.findMany({ where: { restauranteId, usuarioId, data: { gte: inicio, lte: fim } }, select: { usuarioId: true, data: true, tipo: true, motivo: true } }),

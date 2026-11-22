@@ -26,6 +26,20 @@ describe('EspelhoService', () => {
     expect(prisma.registroPonto.findMany).toHaveBeenCalledTimes(1);
   });
 
+  it('preserva usuarioId e restauranteId nas batidas do espelho', async () => {
+    prisma.registroPonto.findMany.mockResolvedValue([{ usuarioId: 7, restauranteId: 3, tipo: 'ENTRADA', registradoEm: new Date('2026-11-03T11:00:00Z'), dataOperacional: new Date('2026-11-03T00:00:00Z') }]);
+    prisma.escalaTrabalho.findMany.mockResolvedValue([]);
+
+    const espelho = await service.consultar(3, 7, '2026-11');
+
+    expect(espelho.dias.find((dia) => dia.data === '2026-11-03')?.batidas).toEqual([
+      expect.objectContaining({ usuarioId: 7, restauranteId: 3 }),
+    ]);
+    expect(prisma.registroPonto.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      select: expect.objectContaining({ usuarioId: true, restauranteId: true }),
+    }));
+  });
+
   it('zera saldo operacional dentro da tolerância da escala', async () => {
     prisma.registroPonto.findMany.mockResolvedValue([
       { tipo: 'ENTRADA', registradoEm: new Date('2026-11-03T11:00:00Z'), dataOperacional: new Date('2026-11-03T00:00:00Z') },

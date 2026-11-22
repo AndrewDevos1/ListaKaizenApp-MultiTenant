@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { realpath, readFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { execFile } from 'node:child_process';
@@ -10,8 +12,12 @@ const execFileAsync = promisify(execFile);
 const webDir = dirname(fileURLToPath(import.meta.url));
 const appDir = resolve(webDir, '../../../..');
 const repoDir = resolve(appDir, '../..');
-const launcher = resolve(process.env.BROWSER_ISOLADO_LAUNCHER || '/home/devos/.hermes/skills/desktop/browser-isolado/scripts/browser-isolado.ps1');
-const pwsh = process.env.BROWSER_ISOLADO_PWSH || '/mnt/c/Program Files/PowerShell/7/pwsh.exe';
+const canonicalLauncher = '/mnt/c/Projetos/AROS-Skills-Library/scripts/browser-isolado.ps1';
+const canonicalLauncherSha256 = 'c119b5a7b5eb2fa5d89dc9c493571f3082419c15e3284ddc588bab02f911933b';
+const pwsh = '/mnt/c/Program Files/PowerShell/7/pwsh.exe';
+const launcher = await realpath(canonicalLauncher);
+assert.equal(launcher, canonicalLauncher);
+assert.equal(createHash('sha256').update(await readFile(launcher)).digest('hex'), canonicalLauncherSha256);
 const launcherWin = process.platform === 'linux' ? (await execFileAsync('wslpath', ['-w', launcher])).stdout.trim() : launcher;
 const nextBin = resolve(repoDir, 'node_modules/next/dist/bin/next');
 import { after, before, test } from 'node:test';
@@ -64,6 +70,9 @@ async function executarLauncher(operation, sessionId) {
   const { stdout } = await execFileAsync(pwsh, args, { timeout: 90_000 });
   const result = JSON.parse(stdout.trim());
   if (operation === 'doctor') {
+    assert.match(doctorPath(result.browserExecutable), /\\chrome-win64\\chrome\.exe$/i);
+    assert.equal(result.chromeForTesting, true);
+    assert.equal(result.personalBrowserAutomation, 'DENIED');
     lifecycle.push('doctor');
   } else {
     assert.equal(result.browserIsolation, 'PASS');
@@ -72,10 +81,29 @@ async function executarLauncher(operation, sessionId) {
   return result;
 }
 
+function doctorPath(path) {
+  return String(path).replaceAll('/', '\\');
+}
+
+async function windowsProbe(script) {
+  return execFileAsync(pwsh, ['-NoProfile', '-Command', script], { timeout: 30_000 });
+}
+
+async function assertStopped(session) {
+  const pidAlive = await windowsProbe(`if (Get-Process -Id ${session.pid} -ErrorAction SilentlyContinue) { 'ALIVE'; exit 1 }; 'ABSENT'`);
+  assert.equal(pidAlive.stdout.trim(), 'ABSENT');
+  const listener = await windowsProbe(`if (Get-NetTCPConnection -LocalPort ${session.cdpPort} -ErrorAction SilentlyContinue | Where-Object { $_.State -eq 'Listen' }) { 'LISTENING'; exit 1 }; 'ABSENT'`);
+  assert.equal(listener.stdout.trim(), 'ABSENT');
+  await assert.rejects(executarLauncher('status', session.sessionId), /session|sessão|not found|não encontrada/i);
+  lifecycle.push('status:ABSENT');
+  lifecycle.push('teardown:PASS');
+}
+
 async function iniciarChrome() {
   const doctor = await executarLauncher('doctor');
   assert.equal(doctor.chromeForTesting, true);
   assert.equal(doctor.personalBrowserAutomation, 'DENIED');
+  assert.match(doctorPath(doctor.browserExecutable), /\\chrome-win64\\chrome\.exe$/i);
   cftSession = await executarLauncher('start');
   assert.equal(cftSession.state, 'RUNNING');
   const status = await executarLauncher('status', cftSession.sessionId);
@@ -153,8 +181,9 @@ after(async () => {
   if (cftSession) {
     const stopped = await executarLauncher('stop', cftSession.sessionId);
     assert.equal(stopped.state, 'STOPPED');
+    await assertStopped(cftSession);
   }
-  assert.deepEqual(lifecycle, ['doctor', 'start:RUNNING', 'status:RUNNING', 'stop:STOPPED']);
+  assert.deepEqual(lifecycle, ['doctor', 'start:RUNNING', 'status:RUNNING', 'stop:STOPPED', 'status:ABSENT', 'teardown:PASS']);
   console.log(`CFT_LIFECYCLE=${lifecycle.join(',')}; browserIsolation=PASS`);
 });
 

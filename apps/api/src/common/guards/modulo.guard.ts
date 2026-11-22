@@ -24,8 +24,6 @@ export class ModuloGuard implements CanActivate {
 
     const request = context.switchToHttp().getRequest();
     const { user } = request;
-    // SUPER_ADMIN sem seleção preserva #44 nas rotas sem SuperAdminTenantGuard.
-    if (user?.role === 'SUPER_ADMIN' && !request.query?.restauranteId) return true;
     const selected = ['CONTADOR', 'SUPER_ADMIN'].includes(user?.role)
       ? request.query?.restauranteId
       : user?.restauranteId;
