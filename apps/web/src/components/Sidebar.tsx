@@ -43,6 +43,7 @@ import {
   FaPencilAlt,
   FaSave,
   FaClock,
+  FaArchive,
 } from 'react-icons/fa';
 import { UserRole } from 'shared';
 import styles from './Sidebar.module.css';
@@ -140,6 +141,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
   const roleIsSuperAdmin = effectiveRole === UserRole.SUPER_ADMIN;
   const funcionariosEnabled = isSuperAdmin || user?.modulos?.moduloFuncionarios === true;
   const pontoEnabled = isSuperAdmin || user?.modulos?.moduloPonto === true;
+  const almoxarifadoEnabled = isSuperAdmin || user?.modulos?.moduloAlmoxarifadoEpi === true;
 
   const expandSidebarForSearch = useCallback(() => {
     if (isLegacyStyle && isMobile) {
@@ -569,6 +571,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
       id: 'listas-estoque',
       label: 'LISTAS & ESTOQUE',
       items: [
+        ...(almoxarifadoEnabled ? [{ label: 'Entregas EPI', href: '/admin/entregas-epi', icon: <FaArchive />, status: 'available' as const }] : []),
         {
           label: 'Listas de Compras',
           href: '/admin/listas',
@@ -617,10 +620,11 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
       ],
     },
    
-  ], [roleIsSuperAdmin, funcionariosEnabled, pontoEnabled]);
+  ], [roleIsSuperAdmin, funcionariosEnabled, pontoEnabled, almoxarifadoEnabled]);
 
    
   const collaboratorMenuGroups = useMemo<MenuGroup[]>(() => [
+    ...(user?.modulos?.moduloAlmoxarifadoEpi ? [{ id: 'entregas-epi', label: 'ENTREGAS EPI', items: [{ label: 'Minhas entregas', href: '/collaborator/entregas-epi', icon: <FaArchive />, status: 'available' as const }] }] : []),
     ...(user?.modulos?.moduloPonto ? [{
       id: 'ponto',
       label: 'PONTO',

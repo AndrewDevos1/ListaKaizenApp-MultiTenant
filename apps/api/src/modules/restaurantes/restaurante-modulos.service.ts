@@ -12,6 +12,7 @@ export class RestauranteModulosService {
         moduloPonto: true,
         moduloFuncionarios: true,
         moduloCatalogoFornecedor: true,
+        moduloAlmoxarifadoEpi: true,
       },
     });
     if (!restaurante) throw new NotFoundException('Restaurante não encontrado');

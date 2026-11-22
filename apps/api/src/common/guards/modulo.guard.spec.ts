@@ -20,6 +20,12 @@ describe('ModuloGuard', () => {
       .rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('bloqueia EPI quando o tenant o desabilita', async () => {
+    const { guard } = guardFor('moduloAlmoxarifadoEpi', { moduloAlmoxarifadoEpi: false });
+    await expect(guard.canActivate(context({ restauranteId: 4, role: 'ADMIN' })))
+      .rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('preserva SUPER_ADMIN sem tenant em rotas sem SuperAdminTenantGuard', async () => {
     const { guard, restaurantes } = guardFor('moduloPonto', { moduloPonto: false });
     await expect(guard.canActivate(context({ role: 'SUPER_ADMIN' }))).resolves.toBe(true);

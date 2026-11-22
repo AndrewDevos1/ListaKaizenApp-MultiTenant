@@ -14,6 +14,7 @@ export interface RestauranteModulos {
   moduloPonto: boolean;
   moduloFuncionarios: boolean;
   moduloCatalogoFornecedor: boolean;
+  moduloAlmoxarifadoEpi: boolean;
 }
 
 export interface LoginResponse {
