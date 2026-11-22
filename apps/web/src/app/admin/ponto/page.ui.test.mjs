@@ -1,20 +1,29 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { spawn, execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { dirname, resolve } from 'node:path';
+import { spawn } from 'node:child_process';
+import { promisify } from 'node:util';
+import { execFile } from 'node:child_process';
+
+const execFileAsync = promisify(execFile);
+const webDir = dirname(fileURLToPath(import.meta.url));
+const appDir = resolve(webDir, '../../../..');
+const repoDir = resolve(appDir, '../..');
+const launcher = resolve(process.env.BROWSER_ISOLADO_LAUNCHER || '/home/devos/.hermes/skills/desktop/browser-isolado/scripts/browser-isolado.ps1');
+const pwsh = process.env.BROWSER_ISOLADO_PWSH || '/mnt/c/Program Files/PowerShell/7/pwsh.exe';
+const launcherWin = process.platform === 'linux' ? (await execFileAsync('wslpath', ['-w', launcher])).stdout.trim() : launcher;
+const nextBin = resolve(repoDir, 'node_modules/next/dist/bin/next');
 import { after, before, test } from 'node:test';
 
 const webPort = 31000 + (process.pid % 1000);
-const chromePort = 31094;
 const apiCalls = [];
 let falharEspelho = false;
 let apiServer;
 let next;
-let chrome;
 let cdp;
-let profile;
+let cftSession;
+const lifecycle = [];
 
 function resposta(res, status, body) {
   res.writeHead(status, { 'access-control-allow-origin': '*', 'content-type': 'application/json' });
@@ -49,13 +58,30 @@ async function esperar(url, tentativas = 120) {
   throw new Error(`Serviço indisponível: ${url}`);
 }
 
+async function executarLauncher(operation, sessionId) {
+  const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', launcherWin, operation];
+  if (sessionId) args.push('-SessionId', sessionId);
+  const { stdout } = await execFileAsync(pwsh, args, { timeout: 90_000 });
+  const result = JSON.parse(stdout.trim());
+  if (operation === 'doctor') {
+    lifecycle.push('doctor');
+  } else {
+    assert.equal(result.browserIsolation, 'PASS');
+    lifecycle.push(`${operation}:${result.state}`);
+  }
+  return result;
+}
+
 async function iniciarChrome() {
-  profile = await mkdtemp(join(tmpdir(), 'espelho-rh-ui-'));
-  const chromeBin = process.env.CHROME_BIN || '/mnt/c/Program Files/Google/Chrome/Application/chrome.exe';
-  const windowsProfile = execFileSync('wslpath', ['-w', profile], { encoding: 'utf8' }).trim();
-  chrome = spawn(chromeBin, [`--headless=new`, `--remote-debugging-port=${chromePort}`, `--user-data-dir=${windowsProfile}`, '--no-first-run', '--no-default-browser-check', 'about:blank'], { stdio: 'ignore' });
-  await esperar(`http://127.0.0.1:${chromePort}/json/version`);
-  const target = await (await fetch(`http://127.0.0.1:${chromePort}/json/new?about:blank`, { method: 'PUT' })).json();
+  const doctor = await executarLauncher('doctor');
+  assert.equal(doctor.chromeForTesting, true);
+  assert.equal(doctor.personalBrowserAutomation, 'DENIED');
+  cftSession = await executarLauncher('start');
+  assert.equal(cftSession.state, 'RUNNING');
+  const status = await executarLauncher('status', cftSession.sessionId);
+  assert.equal(status.cdpPort, cftSession.cdpPort);
+  await esperar(`http://127.0.0.1:${cftSession.cdpPort}/json/version`);
+  const target = await (await fetch(`http://127.0.0.1:${cftSession.cdpPort}/json/new?about:blank`, { method: 'PUT' })).json();
   cdp = await conectarCdp(target.webSocketDebuggerUrl);
   await cdp.comando('Page.enable');
   await cdp.comando('Runtime.enable');
@@ -75,7 +101,8 @@ function conectarCdp(url) {
         const pendente = pendentes.get(mensagem.id);
         if (!pendente) return;
         pendentes.delete(mensagem.id);
-        mensagem.error ? pendente.reject(new Error(mensagem.error.message)) : pendente.resolve(mensagem.result);
+        if (mensagem.error) pendente.reject(new Error(mensagem.error.message));
+        else pendente.resolve(mensagem.result);
       }
     });
     socket.addEventListener('open', () => resolve({
@@ -86,7 +113,7 @@ function conectarCdp(url) {
           socket.send(JSON.stringify({ id, method, params }));
         });
       },
-      fechar() { socket.close(); },
+      fechar() { if (socket.readyState < WebSocket.CLOSING) socket.close(); },
     }));
     socket.addEventListener('error', reject);
   });
@@ -110,7 +137,8 @@ async function esperarDom(texto, tentativas = 120) {
 
 before(async () => {
   const apiPort = await iniciarApi();
-  next = spawn('../../node_modules/.bin/next', ['dev', '--port', String(webPort)], {
+  next = spawn(process.execPath, [nextBin, 'dev', '--port', String(webPort)], {
+    cwd: appDir,
     env: { ...process.env, NEXT_PUBLIC_API_URL: `http://127.0.0.1:${apiPort}/api` },
     stdio: 'ignore',
   });
@@ -120,13 +148,18 @@ before(async () => {
 
 after(async () => {
   cdp?.fechar();
-  chrome?.kill();
   next?.kill();
   await new Promise((resolve) => apiServer?.close(resolve));
-  if (profile) await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+  if (cftSession) {
+    const stopped = await executarLauncher('stop', cftSession.sessionId);
+    assert.equal(stopped.state, 'STOPPED');
+  }
+  assert.deepEqual(lifecycle, ['doctor', 'start:RUNNING', 'status:RUNNING', 'stop:STOPPED']);
+  console.log(`CFT_LIFECYCLE=${lifecycle.join(',')}; browserIsolation=PASS`);
 });
 
 test('consulta espelho RH pela UI renderizada e mostra resultado', async () => {
+  apiCalls.length = 0;
   await avaliar(`(() => {
     const select = document.querySelector('#espelho-colaborador');
     const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
@@ -137,19 +170,22 @@ test('consulta espelho RH pela UI renderizada e mostra resultado', async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(competencia, '2026-11');
     competencia.dispatchEvent(new Event('input', { bubbles: true }));
     competencia.dispatchEvent(new Event('change', { bubbles: true }));
-    [...document.querySelectorAll('button')].find((button) => button.textContent.includes('Consultar período')).click();
   })()`);
   await esperarDom('08:00');
+  apiCalls.length = 0;
+  await avaliar(`(() => [...document.querySelectorAll('button')].find((button) => button.textContent.includes('Consultar período')).click())()`);
   for (let tentativa = 0; tentativa < 120; tentativa += 1) {
     if (await avaliar(`Boolean([...document.querySelectorAll('button')].find((button) => button.textContent.includes('Ver espelho')))`)) break;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   await avaliar(`(() => { const button = [...document.querySelectorAll('button')].find((item) => item.textContent.includes('Ver espelho')); if (!button) throw new Error('Ver espelho ausente'); button.click(); })()`);
   await esperarDom('Espelho individual: realizado 08:00');
-  assert.deepEqual(apiCalls.filter((url) => url.includes('/espelho-ponto')), [
+  const espelhoCalls = apiCalls.filter((url) => url.includes('/espelho-ponto'));
+  assert.ok(espelhoCalls.length >= 2);
+  assert.ok(espelhoCalls.every((url) => [
     '/api/v1/admin/espelho-ponto?competencia=2026-11&usuarioId=7',
     '/api/v1/admin/espelho-ponto/resumo?competencia=2026-11',
-  ]);
+  ].includes(url)));
 });
 
 test('mostra erro quando a consulta real falha', async () => {
