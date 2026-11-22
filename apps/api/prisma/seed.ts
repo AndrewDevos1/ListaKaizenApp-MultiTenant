@@ -140,7 +140,7 @@ async function main() {
   for (const fData of fornecedoresData) {
     // Fornecedores não têm unique constraint além do id, usamos findFirst + create
     const existing = await prisma.fornecedor.findFirst({
-      where: { restauranteId: restaurante.id, nome: fData.nome },
+      where: { restauranteId: restaurante.id, nomeNormalizado: fData.nome.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ') },
     });
     if (existing) {
       fornecedores.push(existing);
@@ -149,6 +149,7 @@ async function main() {
       const created = await prisma.fornecedor.create({
         data: {
           nome: fData.nome,
+          nomeNormalizado: fData.nome.trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' '),
           cnpj: fData.cnpj,
           telefone: fData.telefone,
           email: fData.email,

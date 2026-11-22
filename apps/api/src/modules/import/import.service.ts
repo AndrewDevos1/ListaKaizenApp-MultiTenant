@@ -1,6 +1,7 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import * as AdmZip from 'adm-zip';
+import { normalizarNomeFornecedor } from '../fornecedores/fornecedores-csv';
 
 export interface ZipImportResult {
   fornecedores: { criados: number; ignorados: number };
@@ -94,7 +95,7 @@ export class ImportService {
         if (!nome) continue;
         try {
           const existing = await this.prisma.fornecedor.findFirst({
-            where: { nome, restauranteId },
+            where: { nomeNormalizado: normalizarNomeFornecedor(nome), restauranteId },
           });
           if (existing) {
             fornecedorMap[nome] = existing.id;
@@ -103,6 +104,7 @@ export class ImportService {
             const created = await this.prisma.fornecedor.create({
               data: {
                 nome,
+                nomeNormalizado: normalizarNomeFornecedor(nome),
                 telefone: row[3]?.trim() || null,
                 email: row[4]?.trim() || null,
                 restauranteId,

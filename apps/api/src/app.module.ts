@@ -17,6 +17,7 @@ import { PontoModule } from './modules/ponto/ponto.module';
 import { AusenciasModule } from './modules/ausencias/ausencias.module';
 import { AtestadosModule } from './modules/atestados/atestados.module';
 import { CatalogoFornecedorModule } from './modules/catalogo-fornecedor/catalogo-fornecedor.module';
+import { FornecedoresModule } from './modules/fornecedores/fornecedores.module';
 import { EntregasEpiModule } from './modules/entregas-epi/entregas-epi.module';
 
 @Module({
@@ -30,6 +31,7 @@ import { EntregasEpiModule } from './modules/entregas-epi/entregas-epi.module';
     ListasModule,
     SubmissoesModule,
     UsuariosModule,
+    FornecedoresModule,
     CatalogoFornecedorModule,
     EntregasEpiModule,
     NotificacoesModule,

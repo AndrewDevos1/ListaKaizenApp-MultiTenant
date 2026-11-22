@@ -7,6 +7,7 @@ import { usePathname } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   FaMapMarkerAlt,
+  FaTruck,
   FaSignOutAlt,
   FaMoon,
   FaSun,
@@ -584,6 +585,12 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
           label: 'Áreas',
           href: '/admin/areas',
           icon: <FaMapMarkerAlt />,
+          status: 'available',
+        },
+        {
+          label: 'Fornecedores',
+          href: '/admin/fornecedores',
+          icon: <FaTruck />,
           status: 'available',
         },
         ...(roleIsSuperAdmin

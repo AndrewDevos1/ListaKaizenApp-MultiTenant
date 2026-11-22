@@ -30,7 +30,7 @@ d('histórico de preços (HTTP + PostgreSQL real)', () => {
     const s = Date.now();
     A = (await prisma.restaurante.create({ data: { nome: `HA${s}`, moduloCatalogoFornecedor: true } })).id;
     B = (await prisma.restaurante.create({ data: { nome: `HB${s}`, moduloCatalogoFornecedor: false } })).id;
-    fA = (await prisma.fornecedor.create({ data: { nome: 'FA', restauranteId: A } })).id;
+    fA = (await prisma.fornecedor.create({ data: { nome: 'FA', nomeNormalizado: 'fa', restauranteId: A } })).id;
     const mk = async (n: string, role: any, rid: number) => (await prisma.usuario.create({ data: { nome: n, email: `${n}${s}@t.io`, senha: 'x', role, aprovado: true, restauranteId: rid } })).id;
     uA = await mk('hadmA', 'ADMIN', A); uB = await mk('hadmB', 'ADMIN', B); uC = await mk('hcolab', 'COLLABORATOR', A);
     item = (await prisma.item.create({ data: { nome: 'Arroz', unidadeMedida: 'kg', restauranteId: A, fornecedorId: fA } })).id;

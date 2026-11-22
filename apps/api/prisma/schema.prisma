@@ -134,6 +134,7 @@ model Restaurante {
   cotacoes                            Cotacao[]
   checklists                          Checklist[]
   catalogoImportacoes                 CatalogoImportacao[]
+  fornecedorImportacoes               FornecedorImportacao[]
   historicoPrecos                     HistoricoPrecoItem[]
   recebimentos                        Recebimento[]
   listaRapidas                        ListaRapida[]
@@ -196,6 +197,7 @@ model Usuario {
   termosResponsabilidadeCriados       TermoResponsabilidade[]              @relation("TermoCriadoPor")
   aceitesTermosEpi                    AceiteTermoEpi[]
   mesclagensCriadas                   MesclagemSubmissao[]                 @relation("MesclagemCriadaPor")
+  fornecedorImportacoes               FornecedorImportacao[]               @relation("FornecedorImportacaoCriadoPor")
   aceiteTermoEpiReautenticacaoLimites AceiteTermoEpiReautenticacaoLimite[]
   pushSubscriptions                   PushSubscription[]
   navbarStyle                         UsuarioNavbarEstilo?
@@ -470,6 +472,7 @@ model Lista {
   sublistas                 Lista[]                            @relation("ListaPaiSublistas")
   colaboradores             ListaColaborador[]
   itensRef                  ListaItemRef[]
+  fornecedores              FornecedorLista[]
   submissoes                Submissao[]
   participacoesConsolidadas SubmissaoConsolidadaParticipante[]
   lotesComoPai              SubmissaoConsolidadaLote[]         @relation("LoteListaPai")
@@ -521,23 +524,71 @@ model ListaItemRef {
 }
 
 model Fornecedor {
-  id            Int      @id @default(autoincrement())
-  nome          String
-  cnpj          String?
-  telefone      String?
-  email         String?
-  ativo         Boolean  @default(true)
-  restauranteId Int      @map("restaurante_id")
-  criadoEm      DateTime @default(now()) @map("criado_em")
-  atualizadoEm  DateTime @updatedAt @map("atualizado_em")
+  id              Int      @id @default(autoincrement())
+  nome            String
+  cnpj            String?
+  telefone        String?
+  email           String?
+  contato         String?
+  meioEnvio       String?  @map("meio_envio")
+  responsavel     String?
+  observacao      String?
+  // Chave de unicidade por restaurante (nome sem acento, minúsculo, espaços colapsados). Issue #88.
+  nomeNormalizado String   @map("nome_normalizado")
+  ativo           Boolean  @default(true)
+  restauranteId   Int      @map("restaurante_id")
+  criadoEm        DateTime @default(now()) @map("criado_em")
+  atualizadoEm    DateTime @updatedAt @map("atualizado_em")
 
   restaurante         Restaurante          @relation(fields: [restauranteId], references: [id])
   itens               Item[]
   cotacaoItens        CotacaoItem[]
   importacoesCatalogo CatalogoImportacao[]
   historicoPrecos     HistoricoPrecoItem[]
+  listas              FornecedorLista[]
 
+  @@unique([restauranteId, nomeNormalizado])
   @@map("fornecedores")
+}
+
+// Associação fornecedor <-> lista (issue #88).
+model FornecedorLista {
+  id           Int @id @default(autoincrement())
+  fornecedorId Int @map("fornecedor_id")
+  listaId      Int @map("lista_id")
+
+  fornecedor Fornecedor @relation(fields: [fornecedorId], references: [id], onDelete: Cascade)
+  lista      Lista      @relation(fields: [listaId], references: [id], onDelete: Cascade)
+
+  @@unique([fornecedorId, listaId])
+  @@index([listaId])
+  @@map("fornecedor_listas")
+}
+
+enum StatusFornecedorImportacao {
+  PENDENTE
+  CONFIRMADA
+}
+
+// Pré-visualização persistida da importação de fornecedores (issue #88), escopo tenant + ator.
+model FornecedorImportacao {
+  id            Int                        @id @default(autoincrement())
+  token         String                     @unique @db.Uuid
+  restauranteId Int                        @map("restaurante_id")
+  criadoPorId   Int                        @map("criado_por_id")
+  hash          String                     @db.VarChar(64)
+  status        StatusFornecedorImportacao @default(PENDENTE)
+  linhas        Json
+  resultado     Json?
+  expiraEm      DateTime                   @map("expira_em")
+  confirmadoEm  DateTime?                  @map("confirmado_em")
+  criadoEm      DateTime                   @default(now()) @map("criado_em")
+
+  restaurante Restaurante @relation(fields: [restauranteId], references: [id])
+  criadoPor   Usuario     @relation("FornecedorImportacaoCriadoPor", fields: [criadoPorId], references: [id])
+
+  @@index([restauranteId, criadoPorId, status])
+  @@map("fornecedor_importacoes")
 }
 
 enum StatusCatalogoImportacao {

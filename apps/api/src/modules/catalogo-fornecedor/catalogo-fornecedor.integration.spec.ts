@@ -36,8 +36,8 @@ d('catálogo por fornecedor (HTTP + PostgreSQL real)', () => {
     const sfx = Date.now();
     A = (await prisma.restaurante.create({ data: { nome: `A${sfx}`, moduloCatalogoFornecedor: true } })).id;
     B = (await prisma.restaurante.create({ data: { nome: `B${sfx}`, moduloCatalogoFornecedor: false } })).id;
-    fA = (await prisma.fornecedor.create({ data: { nome: 'FA', restauranteId: A } })).id;
-    fB = (await prisma.fornecedor.create({ data: { nome: 'FB', restauranteId: B } })).id;
+    fA = (await prisma.fornecedor.create({ data: { nome: 'FA', nomeNormalizado: 'fa', restauranteId: A } })).id;
+    fB = (await prisma.fornecedor.create({ data: { nome: 'FB', nomeNormalizado: 'fb', restauranteId: B } })).id;
     const mk = async (k: string, role: any, rid: number | null) => {
       ids[k] = (await prisma.usuario.create({ data: { nome: k, email: `${k}${sfx}@t.io`, senha: 'x', role, aprovado: true, restauranteId: rid } })).id;
     };
