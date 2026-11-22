@@ -92,26 +92,20 @@ d('listas rápidas #115 (HTTP + PostgreSQL real)', () => {
           request(app.getHttpServer()).put(`/api/v1/admin/listas-rapidas/${lista.id}/aprovar`).set('Authorization', `Bearer ${adminToken}`).send({ mensagemAdmin: 'Aprovada' }),
           mutate,
         ]);
-        expect([[200, 409], [409, 200]]).toContainEqual([decide.status, changed.status]);
+        const statuses = [decide.status, changed.status].sort((a, b) => a - b);
+        expect(statuses).toHaveLength(2);
+        expect([[200, 200], [200, 409]]).toContainEqual(statuses);
 
         const persisted = await prisma.listaRapida.findUniqueOrThrow({ where: { id: lista.id }, include: { itens: true } });
-        if (decide.status === 200) {
-          expect(persisted.status).toBe('APROVADO');
-          if (operation === 'editar') expect(persisted.itens[0].nome).toBe('Original');
-          else expect(persisted.itens[0].descartado).toBe(false);
-          const notificacoes = await request(app.getHttpServer()).get('/api/v1/notificacoes').set('Authorization', `Bearer ${token}`).expect(200);
-          expect(notificacoes.body).toEqual(expect.arrayContaining([
-            expect.objectContaining({ referenciaId: lista.id, tipo: 'LISTA_RAPIDA_APROVADA', deepLink: `/collaborator/listas-rapidas/${lista.id}` }),
-          ]));
-        } else {
-          expect(persisted.status).toBe('PENDENTE');
-          if (operation === 'editar') expect(persisted.itens[0].nome).toBe('Alterado');
-          else expect(persisted.itens[0].descartado).toBe(true);
-          const notificacoes = await request(app.getHttpServer()).get('/api/v1/notificacoes').set('Authorization', `Bearer ${token}`).expect(200);
-          expect(notificacoes.body).not.toEqual(expect.arrayContaining([
-            expect.objectContaining({ referenciaId: lista.id, tipo: 'LISTA_RAPIDA_APROVADA' }),
-          ]));
-        }
+        expect(persisted.itens).toHaveLength(1);
+        expect(persisted.status).toBe(decide.status === 200 ? 'APROVADO' : 'PENDENTE');
+        if (operation === 'editar') expect(persisted.itens[0].nome).toBe(changed.status === 200 ? 'Alterado' : 'Original');
+        else expect(persisted.itens[0].descartado).toBe(changed.status === 200);
+
+        const notificacoes = await request(app.getHttpServer()).get('/api/v1/notificacoes').set('Authorization', `Bearer ${token}`).expect(200);
+        const aprovacao = expect.objectContaining({ referenciaId: lista.id, tipo: 'LISTA_RAPIDA_APROVADA', deepLink: `/collaborator/listas-rapidas/${lista.id}` });
+        if (decide.status === 200) expect(notificacoes.body).toEqual(expect.arrayContaining([aprovacao]));
+        else expect(notificacoes.body).not.toEqual(expect.arrayContaining([aprovacao]));
       }
     }
   });
