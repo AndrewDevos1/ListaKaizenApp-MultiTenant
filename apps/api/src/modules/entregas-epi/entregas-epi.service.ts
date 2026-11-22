@@ -28,7 +28,9 @@ export class EntregasEpiService {
         const posicao = await tx.posicaoMaterialAlmoxarifado.findFirst({ where: { id: item.posicaoId, restauranteId, ativo: true }, include: { material: true, variante: true } });
         if (!posicao) throw new NotFoundException('Posição não encontrada');
         if (posicao.material.categoria !== 'EPI') throw new BadRequestException('Posição não é material EPI');
-        itens.push({ posicaoId: posicao.id, materialId: posicao.materialId, varianteId: posicao.varianteId, quantidade: item.quantidade, materialNomeSnapshot: posicao.material.nome, categoriaSnapshot: posicao.material.categoria, valorReferenciaSnapshot: posicao.material.valorReferencia, condicaoSnapshot: 'Conforme entregue', retornavelSnapshot: posicao.material.retornavel, varianteSnapshot: posicao.variante ? JSON.stringify(posicao.variante) : null });
+        const valorReferencia = posicao.material.valorReferencia;
+        if (valorReferencia === null || new Prisma.Decimal(valorReferencia).lessThanOrEqualTo(0)) throw new BadRequestException('Material EPI exige valor de referência positivo');
+        itens.push({ posicaoId: posicao.id, materialId: posicao.materialId, varianteId: posicao.varianteId, quantidade: item.quantidade, materialNomeSnapshot: posicao.material.nome, categoriaSnapshot: posicao.material.categoria, valorReferenciaSnapshot: valorReferencia, condicaoSnapshot: 'Conforme entregue', retornavelSnapshot: posicao.material.retornavel, varianteSnapshot: posicao.variante ? JSON.stringify(posicao.variante) : null });
       }
       const entrega = await tx.entregaEpi.create({ data: { restauranteId, funcionarioId: dto.funcionarioId, criadoPorId: criador.id, chaveIdempotencia: dto.chaveIdempotencia, hashCriacao, observacoes: this.normalized(dto.observacoes) || null, itens: { create: itens } } });
       await tx.entregaEpiEvento.create({ data: { restauranteId, entregaId: entrega.id, tipo: 'CRIADA', atorId: criador.id, metadados: { chave: dto.chaveIdempotencia } } });

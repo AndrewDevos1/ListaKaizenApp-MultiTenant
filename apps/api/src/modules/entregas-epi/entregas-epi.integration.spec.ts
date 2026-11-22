@@ -116,6 +116,32 @@ d('entrega física + custódia + aceite eletrônico (HTTP + PostgreSQL real)', (
     expect(await prisma.entregaEpi.count({ where: { restauranteId: A, itens: { some: { posicaoId: p.id } } } })).toBe(0);
   });
 
+  it.each([0, -0.01])('constraint SQL rejeita insert direto de material com valor de referência %s', async (valorReferencia: number) => {
+    await expect(prisma.$executeRawUnsafe(
+      'INSERT INTO materiais_almoxarifado (restaurante_id, nome, categoria, retornavel, valor_referencia, ativo, criado_em, atualizado_em) VALUES ($1, $2, \'EPI\', false, $3, true, NOW(), NOW())',
+      A,
+      `Valor inválido ${Date.now()}-${++seq}`,
+      valorReferencia,
+    )).rejects.toThrow();
+  });
+
+  it.each([0, -0.01])('criação rejeita material EPI com valor de referência %s sem efeitos', async (valorReferencia: number) => {
+    const p = await posicao(A, 3);
+    await prisma.$executeRawUnsafe('ALTER TABLE materiais_almoxarifado DROP CONSTRAINT materiais_almoxarifado_valor_referencia_positivo');
+    await prisma.$executeRawUnsafe('ALTER TABLE materiais_almoxarifado DROP CONSTRAINT materiais_almoxarifado_valor_referencia_check');
+    try {
+      await prisma.materialAlmoxarifado.update({ where: { id: p.materialId }, data: { valorReferencia } });
+      await criarRaw({ funcionarioId: ids.colabA, chaveIdempotencia: key(), itens: [{ posicaoId: p.id, quantidade: 1 }] }).expect(400);
+      expect(await prisma.entregaEpi.count({ where: { restauranteId: A, itens: { some: { posicaoId: p.id } } } })).toBe(0);
+      expect(await movs(p.id)).toBe(0);
+      expect(await prisma.custodiaEpiItem.count({ where: { materialId: p.materialId } })).toBe(0);
+    } finally {
+      await prisma.materialAlmoxarifado.update({ where: { id: p.materialId }, data: { valorReferencia: 1 } });
+      await prisma.$executeRawUnsafe('ALTER TABLE materiais_almoxarifado ADD CONSTRAINT materiais_almoxarifado_valor_referencia_check CHECK (valor_referencia >= 0)');
+      await prisma.$executeRawUnsafe('ALTER TABLE materiais_almoxarifado ADD CONSTRAINT materiais_almoxarifado_valor_referencia_positivo CHECK (valor_referencia > 0)');
+    }
+  });
+
   it('entrega física baixa saldo, cria movimento SAIDA, custódia e evento; criação não baixa saldo', async () => {
     const p = await posicao(A, 10, true);
     const id = await entrega([{ id: p.id, q: 3 }]);

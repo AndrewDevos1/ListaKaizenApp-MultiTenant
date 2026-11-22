@@ -27,8 +27,8 @@ describe('EntregasEpiService', () => {
   it('cria entrega multi-item com snapshots e notificação no mesmo tenant', async () => {
     prisma.usuario.findFirst.mockResolvedValue({ id: 7, role: 'COLLABORATOR', restauranteId: 3, ativo: true });
     prisma.posicaoMaterialAlmoxarifado.findFirst
-      .mockResolvedValueOnce({ id: 10, restauranteId: 3, ativo: true, material: { id: 2, nome: 'Capacete', categoria: 'EPI' }, variante: { id: 4, tamanho: 'M' } })
-      .mockResolvedValueOnce({ id: 11, restauranteId: 3, ativo: true, material: { id: 5, nome: 'Luva', categoria: 'EPI' }, variante: null });
+      .mockResolvedValueOnce({ id: 10, restauranteId: 3, ativo: true, material: { id: 2, nome: 'Capacete', categoria: 'EPI', retornavel: true, valorReferencia: '37.00' }, variante: { id: 4, tamanho: 'M' } })
+      .mockResolvedValueOnce({ id: 11, restauranteId: 3, ativo: true, material: { id: 5, nome: 'Luva', categoria: 'EPI', retornavel: false, valorReferencia: '12.00' }, variante: null });
     prisma.entregaEpi.create.mockResolvedValue({ id: 99, status: 'PENDENTE' });
 
     await expect(service.criar(3, { id: 8, role: 'ADMIN' }, {
@@ -38,6 +38,18 @@ describe('EntregasEpiService', () => {
 
     expect(prisma.entregaEpi.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ restauranteId: 3, funcionarioId: 7, criadoPorId: 8, itens: { create: expect.arrayContaining([expect.objectContaining({ materialNomeSnapshot: 'Capacete' })]) } }) }));
     expect(notifications.criarNaTransacao).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ usuarioId: 7, referenciaId: 99 }));
+  });
+
+  it.each([['zero', '0'], ['negativo', '-0.01']])('rejeita entrega EPI com valor de referência %s sem efeitos', async (_caso, valorReferencia) => {
+    prisma.usuario.findFirst.mockResolvedValue({ id: 7, role: 'COLLABORATOR', restauranteId: 3, ativo: true });
+    prisma.posicaoMaterialAlmoxarifado.findFirst.mockResolvedValue({ id: 10, restauranteId: 3, ativo: true, materialId: 2, varianteId: null, material: { id: 2, nome: 'Capacete', categoria: 'EPI', retornavel: false, valorReferencia }, variante: null });
+
+    await expect(service.criar(3, { id: 8, role: 'ADMIN' }, { funcionarioId: 7, chaveIdempotencia: `invalid-${valorReferencia}`, itens: [{ posicaoId: 10, quantidade: 1 }] })).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(prisma.entregaEpi.create).not.toHaveBeenCalled();
+    expect(prisma.movimentoMaterialAlmoxarifado.create).not.toHaveBeenCalled();
+    expect(prisma.custodiaEpiItem.create).not.toHaveBeenCalled();
+    expect(prisma.entregaEpiEvento.create).not.toHaveBeenCalled();
   });
 
   it('rejeita chave de criação repetida com payload diferente', async () => {
