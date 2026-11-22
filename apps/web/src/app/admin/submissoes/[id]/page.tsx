@@ -421,22 +421,26 @@ export default function AdminSubmissaoDetailPage() {
                 {carregandoEdicao ? <Spinner animation="border" size="sm" /> : 'Editar estoque e recalcular'}
               </Button>
             )}
-            <Button
-              variant="outline-warning"
-              size="sm"
-              onClick={handleReverter}
-              disabled={!!actionLoading || submissao.status === 'PENDENTE' || submissao.status === 'CANCELADO'}
-            >
-              {isLoading('reverter') ? <Spinner animation="border" size="sm" /> : 'Reverter Submissão'}
-            </Button>
-            <Button
-              variant="outline-secondary"
-              size="sm"
-              onClick={handleArquivar}
-              disabled={!!actionLoading || submissao.arquivada || submissao.status === 'CANCELADO'}
-            >
-              {isLoading('arquivar') ? <Spinner animation="border" size="sm" /> : 'Arquivar Submissão'}
-            </Button>
+            {submissao.status !== 'CANCELADO' && (
+              <>
+                <Button
+                  variant="outline-warning"
+                  size="sm"
+                  onClick={handleReverter}
+                  disabled={!!actionLoading || submissao.status === 'PENDENTE'}
+                >
+                  {isLoading('reverter') ? <Spinner animation="border" size="sm" /> : 'Reverter Submissão'}
+                </Button>
+                <Button
+                  variant="outline-secondary"
+                  size="sm"
+                  onClick={handleArquivar}
+                  disabled={!!actionLoading || submissao.arquivada}
+                >
+                  {isLoading('arquivar') ? <Spinner animation="border" size="sm" /> : 'Arquivar Submissão'}
+                </Button>
+              </>
+            )}
             {(submissao.status === 'APROVADO' || submissao.status === 'PARCIAL') && !submissao.arquivada && (
               <Link href={`/admin/submissoes/${submissao.id}/recebimento`}>
                 <Button variant="outline-success" size="sm" disabled={!!actionLoading}>
