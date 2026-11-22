@@ -1,11 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Alert, Badge, Button, Form, Spinner, Table } from 'react-bootstrap';
 import { FaCopy, FaWhatsapp } from 'react-icons/fa';
 import api, { getApiErrorMessage, getApiErrorStatus } from '@/lib/api';
+import { falhaDefinitiva, useIdempotencyKey } from '@/lib/useIdempotencyKey';
 import styles from '@/app/admin/listas/[id]/ListaDetail.module.css';
 
 type StatusSubmissao = 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'PARCIAL' | 'ARQUIVADO' | 'CANCELADO';
@@ -33,9 +34,14 @@ interface RecebimentoDetail {
   confirmadoAdminEm?: string | null;
   confirmadoPor?: { id: number; nome: string; email: string } | null;
   confirmadoAdmin?: { id: number; nome: string; email: string } | null;
+  desfeitoEm?: string | null;
+  replay?: boolean;
   itens: Array<{
     pedidoId: number;
     confirmado: boolean;
+    qtdDelta?: number | null;
+    saldoAnterior?: number | null;
+    saldoPosterior?: number | null;
     pedido: Pedido;
   }>;
 }
@@ -87,6 +93,8 @@ export default function ConfirmarRecebimentoPage() {
   const [recebimento, setRecebimento] = useState<RecebimentoDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const chave = useIdempotencyKey();
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [observacoes, setObservacoes] = useState('');
@@ -170,6 +178,8 @@ export default function ConfirmarRecebimentoPage() {
       return;
     }
 
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     setError('');
     setSuccess('');
@@ -180,12 +190,20 @@ export default function ConfirmarRecebimentoPage() {
           itensConfirmados: selectedIds,
           observacoes,
         },
+        { headers: { 'Idempotency-Key': chave.obter() } },
       );
+      chave.descartar();
       setRecebimento(data);
-      setSuccess('Recebimento confirmado com sucesso.');
+      setSuccess(
+        data.replay
+          ? 'Recebimento já estava confirmado; nenhuma alteração de saldo foi repetida.'
+          : 'Recebimento confirmado e saldo atualizado.',
+      );
     } catch (err) {
+      if (falhaDefinitiva(getApiErrorStatus(err))) chave.descartar();
       setError(getApiErrorMessage(err, 'Erro ao confirmar recebimento'));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -265,6 +283,8 @@ export default function ConfirmarRecebimentoPage() {
                   <th className={styles.tableHeaderCell}>Item</th>
                   <th className={styles.tableHeaderCell}>Qtd</th>
                   <th className={styles.tableHeaderCell}>Recebido</th>
+                  <th className={styles.tableHeaderCell}>Delta</th>
+                  <th className={styles.tableHeaderCell}>Saldo</th>
                 </tr>
               </thead>
               <tbody>
@@ -280,6 +300,14 @@ export default function ConfirmarRecebimentoPage() {
                       <Badge bg={item.confirmado ? 'success' : 'danger'}>
                         {item.confirmado ? 'Recebido' : 'Não recebido'}
                       </Badge>
+                    </td>
+                    <td className={styles.tableCell}>
+                      {item.qtdDelta != null ? `+${item.qtdDelta}` : '—'}
+                    </td>
+                    <td className={styles.tableCell}>
+                      {item.saldoAnterior != null && item.saldoPosterior != null
+                        ? `${item.saldoAnterior} → ${item.saldoPosterior}`
+                        : '—'}
                     </td>
                   </tr>
                 ))}

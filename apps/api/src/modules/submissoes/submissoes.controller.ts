@@ -9,6 +9,7 @@ import {
   Query,
   ParseIntPipe,
   UseGuards,
+  Headers,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -198,12 +199,14 @@ export class AdminSubmissoesController {
     @TenantId() restauranteId: number,
     @CurrentUser('id') adminId: number,
     @Body() dto: ConfirmarRecebimentoDto,
+    @Headers('idempotency-key') chaveIdempotencia: string,
   ) {
     return this.submissoesService.confirmarRecebimentoAdmin(
       id,
       restauranteId,
       adminId,
       dto,
+      chaveIdempotencia,
     );
   }
 
@@ -213,8 +216,9 @@ export class AdminSubmissoesController {
   desfazerRecebimento(
     @Param('id', ParseIntPipe) id: number,
     @TenantId() restauranteId: number,
+    @CurrentUser('id') adminId: number,
   ) {
-    return this.submissoesService.desfazerRecebimentoAdmin(id, restauranteId);
+    return this.submissoesService.desfazerRecebimentoAdmin(id, restauranteId, adminId);
   }
 }
 
@@ -280,12 +284,14 @@ export class CollaboratorSubmissoesController {
     @CurrentUser('id') userId: number,
     @TenantId() restauranteId: number,
     @Body() dto: ConfirmarRecebimentoDto,
+    @Headers('idempotency-key') chaveIdempotencia: string,
   ) {
     return this.submissoesService.confirmarRecebimentoColaborador(
       id,
       userId,
       restauranteId,
       dto,
+      chaveIdempotencia,
     );
   }
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { Test, TestingModule } from '@nestjs/testing';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { PrismaClient, StatusPedido, StatusSubmissao, UserRole } from '@prisma/client';
@@ -402,6 +403,7 @@ describe('Fluxo E2E — colaborador -> submissao -> admin', () => {
     const confirmacaoColab = await request(app.getHttpServer())
       .post(`/api/v1/collaborator/submissoes/${submissaoId}/recebimento`)
       .set('Authorization', `Bearer ${collabToken}`)
+      .set('Idempotency-Key', randomUUID())
       .send({
         itensConfirmados: [collabView.body.pedidos[0].id],
         observacoes: 'Recebido integralmente',
@@ -424,19 +426,24 @@ describe('Fluxo E2E — colaborador -> submissao -> admin', () => {
     const confirmacaoAdmin = await request(app.getHttpServer())
       .post(`/api/v1/admin/submissoes/${submissaoId}/recebimento`)
       .set('Authorization', `Bearer ${adminToken}`)
+      .set('Idempotency-Key', randomUUID())
       .send({ itensConfirmados: [collabView.body.pedidos[0].id] })
       .expect(201);
 
-    expect(confirmacaoAdmin.body.confirmadoAdminId).toBeTruthy();
+    // Mesma seleção: replay semântico, sem reaplicar saldo.
+    expect(confirmacaoAdmin.body.replay).toBe(true);
+    expect(confirmacaoAdmin.body.id).toBe(confirmacaoColab.body.id);
 
     await request(app.getHttpServer())
       .delete(`/api/v1/admin/submissoes/${submissaoId}/recebimento`)
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
 
-    await request(app.getHttpServer())
+    // Desfazer preserva o recebimento (marcado como desfeito).
+    const preservado = await request(app.getHttpServer())
       .get(`/api/v1/admin/submissoes/${submissaoId}/recebimento`)
       .set('Authorization', `Bearer ${adminToken}`)
-      .expect(404);
+      .expect(200);
+    expect(preservado.body.desfeitoEm).toBeTruthy();
   });
 });

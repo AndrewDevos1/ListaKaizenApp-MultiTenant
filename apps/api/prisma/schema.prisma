@@ -199,6 +199,7 @@ model Usuario {
   navbarStyle       UsuarioNavbarEstilo?
   recebimentosConfirmados      Recebimento[] @relation("RecebimentoConfirmadoPor")
   recebimentosAdministrativos  Recebimento[] @relation("RecebimentoConfirmadoAdmin")
+  recebimentosDesfeitos        Recebimento[] @relation("RecebimentoDesfeitoPor")
   lotesConsolidadosAprovados   SubmissaoConsolidadaLote[] @relation("LoteConsolidadoAprovadoPor")
   submissoesCanceladas          Submissao[] @relation("SubmissaoCanceladaPor")
   registrosPonto               RegistroPonto[]
@@ -509,6 +510,7 @@ model ListaItemRef {
 
   lista Lista @relation(fields: [listaId], references: [id])
   item  Item  @relation(fields: [itemId], references: [id])
+  recebimentoItens RecebimentoItem[]
 
   @@unique([listaId, itemId])
   @@map("lista_item_ref")
@@ -678,6 +680,11 @@ model Recebimento {
   confirmadoAdminId Int?     @map("confirmado_admin_id")
   confirmadoAdminEm DateTime? @map("confirmado_admin_em")
   observacoes      String?
+  chaveIdempotencia String?  @map("chave_idempotencia")
+  hashConfirmacao  String?   @map("hash_confirmacao")
+  saldoAplicadoEm  DateTime? @map("saldo_aplicado_em")
+  desfeitoEm       DateTime? @map("desfeito_em")
+  desfeitoPorId    Int?      @map("desfeito_por_id")
   criadoEm         DateTime  @default(now()) @map("criado_em")
   atualizadoEm     DateTime  @updatedAt @map("atualizado_em")
 
@@ -685,8 +692,10 @@ model Recebimento {
   restaurante      Restaurante @relation(fields: [restauranteId], references: [id])
   confirmadoPor    Usuario?    @relation("RecebimentoConfirmadoPor", fields: [confirmadoPorId], references: [id])
   confirmadoAdmin  Usuario?    @relation("RecebimentoConfirmadoAdmin", fields: [confirmadoAdminId], references: [id])
+  desfeitoPor      Usuario?    @relation("RecebimentoDesfeitoPor", fields: [desfeitoPorId], references: [id], onDelete: SetNull)
   itens            RecebimentoItem[]
 
+  @@unique([restauranteId, chaveIdempotencia])
   @@map("recebimentos")
 }
 
@@ -695,12 +704,18 @@ model RecebimentoItem {
   recebimentoId Int      @map("recebimento_id")
   pedidoId      Int      @unique @map("pedido_id")
   confirmado    Boolean  @default(false)
+  listaItemRefId Int?    @map("lista_item_ref_id")
+  qtdDelta      Float?   @map("qtd_delta")
+  saldoAnterior Float?   @map("saldo_anterior")
+  saldoPosterior Float?  @map("saldo_posterior")
   criadoEm      DateTime @default(now()) @map("criado_em")
 
   recebimento   Recebimento @relation(fields: [recebimentoId], references: [id], onDelete: Cascade)
   pedido        Pedido      @relation(fields: [pedidoId], references: [id], onDelete: Cascade)
+  listaItemRef  ListaItemRef? @relation(fields: [listaItemRefId], references: [id], onDelete: SetNull)
 
   @@unique([recebimentoId, pedidoId])
+  @@unique([recebimentoId, listaItemRefId])
   @@map("recebimento_itens")
 }
 

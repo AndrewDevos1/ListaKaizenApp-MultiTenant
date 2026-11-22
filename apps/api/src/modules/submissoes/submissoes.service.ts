@@ -12,6 +12,7 @@ import {
   UserRole,
   Prisma,
 } from '@prisma/client';
+import { createHash } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import {
   FilterSubmissoesDto,
@@ -26,6 +27,8 @@ import {
   recalcularLotesPorSubmissao,
   removerSubmissaoDeLoteConsolidado,
 } from './lote-consolidado.helper';
+
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 type StatusConsolidado =
   | 'AGUARDANDO_SUBLISTAS'
@@ -129,6 +132,7 @@ export class SubmissoesService {
       include: {
         confirmadoPor: { select: { id: true, nome: true, email: true } },
         confirmadoAdmin: { select: { id: true, nome: true, email: true } },
+        desfeitoPor: { select: { id: true, nome: true, email: true } },
         itens: {
           include: {
             pedido: {
@@ -817,93 +821,179 @@ export class SubmissoesService {
     return recebimento;
   }
 
+  private validarChaveIdempotencia(chave?: string) {
+    const valor = typeof chave === 'string' ? chave.trim() : '';
+    if (!UUID_REGEX.test(valor)) {
+      throw new BadRequestException('Header Idempotency-Key (UUID) é obrigatório');
+    }
+    return valor.toLowerCase();
+  }
+
+  private hashSelecao(ids: number[]) {
+    const ordenados = Array.from(new Set(ids.map(Number))).sort((a, b) => a - b);
+    return createHash('sha256').update(ordenados.join(',')).digest('hex');
+  }
+
+  private arredondar(valor: number) {
+    return Math.round(valor * 1e6) / 1e6;
+  }
+
+  private async confirmarRecebimento(
+    ator: { id: number; nome: string; papel: 'colaborador' | 'admin' },
+    submissaoId: number,
+    restauranteId: number,
+    dto: ConfirmarRecebimentoDto,
+    chaveBruta?: string,
+  ) {
+    const chave = this.validarChaveIdempotencia(chaveBruta);
+    const selecionados = Array.from(new Set((dto.itensConfirmados ?? []).map(Number)));
+    const hash = this.hashSelecao(selecionados);
+
+    const { aplicado } = await this.prisma.$transaction(async (tx) => {
+      // Ordem de locks: submissão -> recebimento -> refs (por id).
+      const submissao = await this.lockSubmissaoOrFail(tx, submissaoId, restauranteId);
+      if (ator.papel === 'colaborador' && submissao.usuario_id !== ator.id) {
+        throw new NotFoundException('Submissão não encontrada');
+      }
+      this.garantirNaoCancelada(submissao);
+
+      const existente = await tx.recebimento.findFirst({
+        where: { submissaoId, restauranteId },
+        include: { itens: true },
+      });
+      if (existente) {
+        await tx.$queryRaw(Prisma.sql`SELECT id FROM recebimentos WHERE id = ${existente.id} FOR UPDATE`);
+        if (existente.desfeitoEm) {
+          throw new ConflictException('Recebimento já foi desfeito e não pode ser reconfirmado');
+        }
+        const hashExistente =
+          existente.hashConfirmacao ??
+          this.hashSelecao(existente.itens.filter((i) => i.confirmado).map((i) => i.pedidoId));
+        if (hashExistente !== hash) {
+          throw new ConflictException(
+            existente.chaveIdempotencia === chave
+              ? 'Idempotency-Key já usada com outra seleção de itens'
+              : 'Recebimento já confirmado com outra seleção de itens',
+          );
+        }
+        return { aplicado: false };
+      }
+
+      const chaveEmUso = await tx.recebimento.findFirst({
+        where: { restauranteId, chaveIdempotencia: chave },
+        select: { id: true },
+      });
+      if (chaveEmUso) {
+        throw new ConflictException('Idempotency-Key já usada em outro recebimento');
+      }
+
+      const pedidos = await tx.pedido.findMany({
+        where: { submissaoId, status: StatusPedido.APROVADO },
+        orderBy: { id: 'asc' },
+      });
+      if (pedidos.length === 0) {
+        throw new BadRequestException('Não há pedidos aprovados para confirmar recebimento');
+      }
+      this.validarItensConfirmados(selecionados, pedidos.map((p) => p.id));
+
+      const escolhidos = pedidos.filter((p) => selecionados.includes(p.id));
+      const refs = new Map<number, { id: number; quantidade_atual: number }>();
+      if (escolhidos.length > 0) {
+        const rows = (await tx.$queryRaw(Prisma.sql`
+          SELECT id, item_id, quantidade_atual FROM lista_item_ref
+          WHERE lista_id = ${submissao.lista_id}
+            AND item_id IN (${Prisma.join(escolhidos.map((p) => p.itemId))})
+          ORDER BY id FOR UPDATE
+        `)) as { id: number; item_id: number; quantidade_atual: number }[];
+        for (const row of rows) refs.set(row.item_id, row);
+      }
+
+      const itensData: Prisma.RecebimentoItemCreateManyRecebimentoInput[] = [];
+      const atualizacoes: { id: number; saldo: number }[] = [];
+      for (const pedido of pedidos) {
+        if (!selecionados.includes(pedido.id)) {
+          itensData.push({ pedidoId: pedido.id, confirmado: false });
+          continue;
+        }
+        const ref = refs.get(pedido.itemId);
+        if (!ref) {
+          throw new ConflictException(`Item do pedido ${pedido.id} não pertence mais à lista da submissão`);
+        }
+        const anterior = Number(ref.quantidade_atual);
+        const posterior = this.arredondar(anterior + pedido.qtdSolicitada);
+        ref.quantidade_atual = posterior;
+        atualizacoes.push({ id: ref.id, saldo: posterior });
+        itensData.push({
+          pedidoId: pedido.id,
+          confirmado: true,
+          listaItemRefId: ref.id,
+          qtdDelta: pedido.qtdSolicitada,
+          saldoAnterior: anterior,
+          saldoPosterior: posterior,
+        });
+      }
+
+      const agora = new Date();
+      await tx.recebimento.create({
+        data: {
+          submissaoId,
+          restauranteId,
+          ...(ator.papel === 'colaborador'
+            ? { confirmadoPorId: ator.id, confirmadoEm: agora }
+            : { confirmadoAdminId: ator.id, confirmadoAdminEm: agora }),
+          observacoes: dto.observacoes?.trim() || null,
+          chaveIdempotencia: chave,
+          hashConfirmacao: hash,
+          saldoAplicadoEm: agora,
+          itens: { createMany: { data: itensData } },
+        },
+      });
+      for (const { id, saldo } of atualizacoes) {
+        await tx.listaItemRef.update({ where: { id }, data: { quantidadeAtual: saldo } });
+      }
+      await tx.appLog.create({
+        data: {
+          acao: 'CONFIRMAR_RECEBIMENTO',
+          entidade: 'Submissao',
+          entidadeId: submissaoId,
+          restauranteId,
+          usuarioId: ator.id,
+          detalhes: { pedidosConfirmados: selecionados, chave },
+        },
+      });
+      return { aplicado: true };
+    });
+
+    // Notifica somente quem de fato aplicou o recebimento (replays não renotificam).
+    if (aplicado) {
+      await this.notificarRecebimentoConfirmado(submissaoId, restauranteId, ator.nome);
+    }
+    const recebimento =
+      ator.papel === 'colaborador'
+        ? await this.getRecebimentoColaborador(submissaoId, ator.id, restauranteId)
+        : await this.getRecebimentoAdmin(submissaoId, restauranteId);
+    return { ...recebimento, replay: !aplicado };
+  }
+
   async confirmarRecebimentoColaborador(
     submissaoId: number,
     usuarioId: number,
     restauranteId: number,
     dto: ConfirmarRecebimentoDto,
+    chaveIdempotencia?: string,
   ) {
-    await this.findSubmissaoColaboradorOrFail(submissaoId, usuarioId, restauranteId);
-    const { pedidosAprovados } = await this.validarContextoRecebimento(
-      submissaoId,
-      restauranteId,
-    );
-    const itensConfirmados = this.validarItensConfirmados(
-      dto.itensConfirmados ?? [],
-      pedidosAprovados,
-    );
-
-    const recebimentoExistente = await this.getRecebimentoBySubmissaoId(
-      submissaoId,
-      restauranteId,
-    );
-    if (recebimentoExistente?.confirmadoPorId) {
-      throw new BadRequestException('Recebimento já confirmado pelo colaborador');
-    }
-
-    const agora = new Date();
-    const itensConfirmadosSet = new Set(itensConfirmados);
-
-    if (!recebimentoExistente) {
-      await this.prisma.recebimento.create({
-        data: {
-          submissaoId,
-          restauranteId,
-          confirmadoPorId: usuarioId,
-          confirmadoEm: agora,
-          observacoes: dto.observacoes?.trim() || null,
-          itens: {
-            createMany: {
-              data: pedidosAprovados.map((pedidoId) => ({
-                pedidoId,
-                confirmado: itensConfirmadosSet.has(pedidoId),
-              })),
-            },
-          },
-        },
-      });
-    } else {
-      await this.prisma.recebimento.update({
-        where: { id: recebimentoExistente.id },
-        data: {
-          confirmadoPorId: usuarioId,
-          confirmadoEm: agora,
-          observacoes: dto.observacoes?.trim() || recebimentoExistente.observacoes,
-        },
-      });
-
-      if (recebimentoExistente.itens.length === 0) {
-        await this.prisma.recebimentoItem.createMany({
-          data: pedidosAprovados.map((pedidoId) => ({
-            recebimentoId: recebimentoExistente.id,
-            pedidoId,
-            confirmado: itensConfirmadosSet.has(pedidoId),
-          })),
-          skipDuplicates: true,
-        });
-      } else if (!recebimentoExistente.confirmadoAdminId) {
-        await Promise.all(
-          pedidosAprovados.map((pedidoId) =>
-            this.prisma.recebimentoItem.updateMany({
-              where: { recebimentoId: recebimentoExistente.id, pedidoId },
-              data: { confirmado: itensConfirmadosSet.has(pedidoId) },
-            }),
-          ),
-        );
-      }
-    }
-
+    this.validarChaveIdempotencia(chaveIdempotencia);
     const colaborador = await this.prisma.usuario.findUnique({
       where: { id: usuarioId },
       select: { nome: true },
     });
-    await this.notificarRecebimentoConfirmado(
+    return this.confirmarRecebimento(
+      { id: usuarioId, nome: colaborador?.nome ?? 'colaborador', papel: 'colaborador' },
       submissaoId,
       restauranteId,
-      colaborador?.nome ?? 'colaborador',
+      dto,
+      chaveIdempotencia,
     );
-
-    return this.getRecebimentoColaborador(submissaoId, usuarioId, restauranteId);
   }
 
   async confirmarRecebimentoAdmin(
@@ -911,17 +1001,9 @@ export class SubmissoesService {
     restauranteId: number,
     adminId: number,
     dto: ConfirmarRecebimentoDto,
+    chaveIdempotencia?: string,
   ) {
-    await this.findSubmissaoOrFail(submissaoId, restauranteId);
-    const { pedidosAprovados } = await this.validarContextoRecebimento(
-      submissaoId,
-      restauranteId,
-    );
-    const itensConfirmados = this.validarItensConfirmados(
-      dto.itensConfirmados ?? [],
-      pedidosAprovados,
-    );
-
+    this.validarChaveIdempotencia(chaveIdempotencia);
     const admin = await this.prisma.usuario.findFirst({
       where: {
         id: adminId,
@@ -933,92 +1015,90 @@ export class SubmissoesService {
     if (!admin) {
       throw new NotFoundException('Administrador não encontrado');
     }
-
-    const recebimentoExistente = await this.getRecebimentoBySubmissaoId(
+    return this.confirmarRecebimento(
+      { id: admin.id, nome: admin.nome, papel: 'admin' },
       submissaoId,
       restauranteId,
+      dto,
+      chaveIdempotencia,
     );
-    if (recebimentoExistente?.confirmadoAdminId) {
-      throw new BadRequestException('Recebimento já confirmado administrativamente');
-    }
-
-    const agora = new Date();
-    const itensConfirmadosSet = new Set(itensConfirmados);
-
-    if (!recebimentoExistente) {
-      await this.prisma.recebimento.create({
-        data: {
-          submissaoId,
-          restauranteId,
-          confirmadoAdminId: admin.id,
-          confirmadoAdminEm: agora,
-          observacoes: dto.observacoes?.trim() || null,
-          itens: {
-            createMany: {
-              data: pedidosAprovados.map((pedidoId) => ({
-                pedidoId,
-                confirmado: itensConfirmadosSet.has(pedidoId),
-              })),
-            },
-          },
-        },
-      });
-    } else {
-      await this.prisma.recebimento.update({
-        where: { id: recebimentoExistente.id },
-        data: {
-          confirmadoAdminId: admin.id,
-          confirmadoAdminEm: agora,
-          observacoes: dto.observacoes?.trim() || recebimentoExistente.observacoes,
-        },
-      });
-
-      if (recebimentoExistente.itens.length === 0) {
-        await this.prisma.recebimentoItem.createMany({
-          data: pedidosAprovados.map((pedidoId) => ({
-            recebimentoId: recebimentoExistente.id,
-            pedidoId,
-            confirmado: itensConfirmadosSet.has(pedidoId),
-          })),
-          skipDuplicates: true,
-        });
-      } else if (!recebimentoExistente.confirmadoPorId) {
-        await Promise.all(
-          pedidosAprovados.map((pedidoId) =>
-            this.prisma.recebimentoItem.updateMany({
-              where: { recebimentoId: recebimentoExistente.id, pedidoId },
-              data: { confirmado: itensConfirmadosSet.has(pedidoId) },
-            }),
-          ),
-        );
-      }
-    }
-
-    await this.notificarRecebimentoConfirmado(submissaoId, restauranteId, admin.nome);
-
-    return this.getRecebimentoAdmin(submissaoId, restauranteId);
   }
 
-  async desfazerRecebimentoAdmin(submissaoId: number, restauranteId: number) {
-    await this.findSubmissaoOrFail(submissaoId, restauranteId);
-    const recebimento = await this.getRecebimentoBySubmissaoId(
-      submissaoId,
-      restauranteId,
-    );
-    if (!recebimento) {
-      throw new NotFoundException('Recebimento não encontrado');
-    }
+  async desfazerRecebimentoAdmin(submissaoId: number, restauranteId: number, adminId?: number) {
+    const replay = await this.prisma.$transaction(async (tx) => {
+      // Ordem de locks: submissão -> recebimento -> refs (por id).
+      const submissao = await this.lockSubmissaoOrFail(tx, submissaoId, restauranteId);
+      this.garantirNaoCancelada(submissao);
+      const recebimento = await tx.recebimento.findFirst({
+        where: { submissaoId, restauranteId },
+        include: { itens: true },
+      });
+      if (!recebimento) {
+        throw new NotFoundException('Recebimento não encontrado');
+      }
+      await tx.$queryRaw(Prisma.sql`SELECT id FROM recebimentos WHERE id = ${recebimento.id} FOR UPDATE`);
+      if (recebimento.desfeitoEm) {
+        return true;
+      }
 
-    await this.prisma.$transaction([
-      this.prisma.recebimentoItem.deleteMany({
-        where: { recebimentoId: recebimento.id },
-      }),
-      this.prisma.recebimento.delete({
+      // Somente os deltas persistidos são revertidos (recebimentos legados não têm delta).
+      const comDelta = recebimento.itens.filter((i) => i.qtdDelta !== null);
+      if (comDelta.some((i) => i.listaItemRefId === null)) {
+        throw new ConflictException(
+          'Não é possível desfazer: item recebido foi removido da lista e o saldo não pode ser revertido',
+        );
+      }
+      const totais = new Map<number, number>();
+      for (const item of comDelta) {
+        totais.set(item.listaItemRefId!, (totais.get(item.listaItemRefId!) ?? 0) + item.qtdDelta!);
+      }
+      const refIds = Array.from(totais.keys()).sort((a, b) => a - b);
+      const atuais = new Map<number, number>();
+      if (refIds.length > 0) {
+        const rows = (await tx.$queryRaw(Prisma.sql`
+          SELECT id, quantidade_atual FROM lista_item_ref
+          WHERE id IN (${Prisma.join(refIds)})
+          ORDER BY id FOR UPDATE
+        `)) as { id: number; quantidade_atual: number }[];
+        for (const row of rows) atuais.set(row.id, Number(row.quantidade_atual));
+      }
+      for (const refId of refIds) {
+        const atual = atuais.get(refId);
+        if (atual === undefined || this.arredondar(atual - totais.get(refId)!) < 0) {
+          throw new ConflictException(
+            'Não é possível desfazer: o saldo atual é menor que a quantidade recebida (estoque já consumido ou ajustado)',
+          );
+        }
+      }
+      for (const refId of refIds) {
+        await tx.listaItemRef.update({
+          where: { id: refId },
+          data: { quantidadeAtual: this.arredondar(atuais.get(refId)! - totais.get(refId)!) },
+        });
+      }
+      await tx.recebimento.update({
         where: { id: recebimento.id },
-      }),
-    ]);
+        data: { desfeitoEm: new Date(), desfeitoPorId: adminId ?? null },
+      });
+      await tx.appLog.create({
+        data: {
+          acao: 'DESFAZER_RECEBIMENTO',
+          entidade: 'Submissao',
+          entidadeId: submissaoId,
+          restauranteId,
+          usuarioId: adminId ?? null,
+          detalhes: { recebimentoId: recebimento.id },
+        },
+      });
+      return false;
+    });
 
-    return { message: 'Recebimento desfeito com sucesso' };
+    const recebimento = await this.getRecebimentoAdmin(submissaoId, restauranteId);
+    return {
+      message: replay ? 'Recebimento já havia sido desfeito' : 'Recebimento desfeito com sucesso',
+      replay,
+      recebimento,
+    };
   }
 
   // ─── Merge endpoints ───────────────────────────────────────────────────────

@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Alert, Badge, Button, Form, Spinner, Table } from 'react-bootstrap';
 import api, { getApiErrorMessage, getApiErrorStatus } from '@/lib/api';
+import { falhaDefinitiva, useIdempotencyKey } from '@/lib/useIdempotencyKey';
 import styles from '@/app/admin/listas/[id]/ListaDetail.module.css';
 
 type StatusSubmissao = 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'PARCIAL' | 'ARQUIVADO' | 'CANCELADO';
@@ -33,9 +34,14 @@ interface RecebimentoDetail {
   confirmadoAdminEm?: string | null;
   confirmadoPor?: { id: number; nome: string; email: string } | null;
   confirmadoAdmin?: { id: number; nome: string; email: string } | null;
+  desfeitoEm?: string | null;
+  replay?: boolean;
   itens: Array<{
     pedidoId: number;
     confirmado: boolean;
+    qtdDelta?: number | null;
+    saldoAnterior?: number | null;
+    saldoPosterior?: number | null;
     pedido: Pedido;
   }>;
 }
@@ -59,6 +65,8 @@ export default function ConfirmarRecebimentoAdminPage() {
   const [recebimento, setRecebimento] = useState<RecebimentoDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const chave = useIdempotencyKey();
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [observacoes, setObservacoes] = useState('');
@@ -140,35 +148,50 @@ export default function ConfirmarRecebimentoAdminPage() {
       return;
     }
 
+    if (savingRef.current) return;
+    savingRef.current = true;
     setSaving(true);
     setError('');
     setSuccess('');
     try {
-      const { data } = await api.post(`/v1/admin/submissoes/${submissaoId}/recebimento`, {
-        itensConfirmados: selectedIds,
-        observacoes,
-      });
+      const { data } = await api.post(
+        `/v1/admin/submissoes/${submissaoId}/recebimento`,
+        { itensConfirmados: selectedIds, observacoes },
+        { headers: { 'Idempotency-Key': chave.obter() } },
+      );
+      chave.descartar();
       setRecebimento(data);
-      setSuccess('Recebimento confirmado administrativamente.');
+      setSuccess(
+        data.replay
+          ? 'Recebimento já estava confirmado; nenhuma alteração de saldo foi repetida.'
+          : 'Recebimento confirmado e saldo atualizado.',
+      );
     } catch (err) {
+      if (falhaDefinitiva(getApiErrorStatus(err))) chave.descartar();
       setError(getApiErrorMessage(err, 'Erro ao confirmar recebimento'));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
 
   const handleDesfazer = async () => {
-    if (!confirm('Desfazer este recebimento?')) return;
+    if (savingRef.current) return;
+    if (!confirm('Desfazer este recebimento? O saldo recebido será revertido.')) return;
+    savingRef.current = true;
     setSaving(true);
     setError('');
     setSuccess('');
     try {
-      await api.delete(`/v1/admin/submissoes/${submissaoId}/recebimento`);
-      setRecebimento(null);
-      setSuccess('Recebimento desfeito com sucesso.');
+      const { data } = await api.delete(`/v1/admin/submissoes/${submissaoId}/recebimento`);
+      // O recebimento é preservado (marcado como desfeito) e exibido com seus deltas.
+      if (data?.recebimento) setRecebimento(data.recebimento);
+      setSuccess(data?.message ?? 'Recebimento desfeito com sucesso.');
     } catch (err) {
+      // Negado (ex.: saldo insuficiente): mantém a tela, seleção e recebimento intactos.
       setError(getApiErrorMessage(err, 'Erro ao desfazer recebimento'));
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   };
@@ -185,7 +208,7 @@ export default function ConfirmarRecebimentoAdminPage() {
     return <Alert variant="danger">Submissão não encontrada</Alert>;
   }
 
-  const adminJaConfirmou = Boolean(recebimento?.confirmadoAdminEm);
+  const adminJaConfirmou = Boolean(recebimento);
 
   return (
     <div className={styles.pageWrapper}>
@@ -228,7 +251,11 @@ export default function ConfirmarRecebimentoAdminPage() {
             <>
               {recebimento && (
                 <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', marginBottom: '1rem' }}>
-                  <Badge bg="success">Recebimento registrado</Badge>
+                  <Badge bg={recebimento.desfeitoEm ? 'secondary' : 'success'}>
+                    {recebimento.desfeitoEm
+                      ? `Recebimento desfeito em ${formatDate(recebimento.desfeitoEm)}`
+                      : 'Recebimento registrado'}
+                  </Badge>
                   {recebimento.confirmadoEm && (
                     <Badge bg="primary">
                       Colaborador: {recebimento.confirmadoPor?.nome ?? 'N/A'} em{' '}
@@ -273,6 +300,8 @@ export default function ConfirmarRecebimentoAdminPage() {
                     <th className={styles.tableHeaderCell}>Item</th>
                     <th className={styles.tableHeaderCell}>Qtd</th>
                     <th className={styles.tableHeaderCell}>Recebido</th>
+                    {recebimento && <th className={styles.tableHeaderCell}>Delta</th>}
+                    {recebimento && <th className={styles.tableHeaderCell}>Saldo</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -310,6 +339,19 @@ export default function ConfirmarRecebimentoAdminPage() {
                             {confirmado ? 'Recebido' : 'Não recebido'}
                           </Badge>
                         </td>
+                        {recebimento && (
+                          <td className={styles.tableCell}>
+                            {recebidoExistente?.qtdDelta != null ? `+${recebidoExistente.qtdDelta}` : '—'}
+                          </td>
+                        )}
+                        {recebimento && (
+                          <td className={styles.tableCell}>
+                            {recebidoExistente?.saldoAnterior != null &&
+                            recebidoExistente?.saldoPosterior != null
+                              ? `${recebidoExistente.saldoAnterior} → ${recebidoExistente.saldoPosterior}`
+                              : '—'}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -343,7 +385,7 @@ export default function ConfirmarRecebimentoAdminPage() {
                 </>
               )}
 
-              {recebimento && (
+              {recebimento && !recebimento.desfeitoEm && (
                 <div className={styles.actionButtons} style={{ marginTop: '1rem' }}>
                   <Button
                     variant="outline-danger"
