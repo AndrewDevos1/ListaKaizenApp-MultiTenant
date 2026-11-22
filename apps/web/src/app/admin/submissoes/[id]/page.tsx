@@ -169,6 +169,14 @@ export default function AdminSubmissaoDetailPage() {
     }
   };
 
+  const handleCriarChecklist = () => {
+    execAction(
+      'criar-checklist',
+      async () => { await api.post('/v1/admin/checklists', { submissaoId: Number(submissaoId) }); },
+      'Checklist criado com sucesso',
+    );
+  };
+
   const handlePedidoStatus = (pedidoId: number, status: 'PENDENTE' | 'APROVADO' | 'REJEITADO') => {
     const actionLabel =
       status === 'PENDENTE'
@@ -440,6 +448,11 @@ export default function AdminSubmissaoDetailPage() {
                   {isLoading('arquivar') ? <Spinner animation="border" size="sm" /> : 'Arquivar Submissão'}
                 </Button>
               </>
+            )}
+            {(submissao.status === 'APROVADO' || submissao.status === 'PARCIAL') && !submissao.arquivada && (
+              <Button variant="outline-primary" size="sm" onClick={handleCriarChecklist} disabled={!!actionLoading}>
+                {isLoading('criar-checklist') ? <Spinner animation="border" size="sm" /> : 'Criar Checklist'}
+              </Button>
             )}
             {(submissao.status === 'APROVADO' || submissao.status === 'PARCIAL') && !submissao.arquivada && (
               <Link href={`/admin/submissoes/${submissao.id}/recebimento`}>

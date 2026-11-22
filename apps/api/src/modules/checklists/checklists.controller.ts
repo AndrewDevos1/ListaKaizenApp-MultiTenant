@@ -12,6 +12,7 @@ import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { ChecklistsService } from './checklists.service';
 import { CreateChecklistDto } from './dto/create-checklist.dto';
+import { ConverterChecklistDto } from './dto/converter-checklist.dto';
 import { Roles, TenantId } from '../../common/decorators';
 import { RolesGuard, TenantGuard } from '../../common/guards';
 
@@ -39,6 +40,17 @@ export class ChecklistsController {
     return this.checklistsService.findOne(id, restauranteId);
   }
 
+  @Post('listas-rapidas/:id/converter-checklist')
+  @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
+  @ApiOperation({ summary: 'Converter lista rápida aprovada em checklist' })
+  converterListaRapida(
+    @Param('id', ParseIntPipe) id: number,
+    @TenantId() restauranteId: number,
+    @Body() dto: ConverterChecklistDto,
+  ) {
+    return this.checklistsService.converterListaRapida(id, restauranteId, dto);
+  }
+
   @Post('checklists')
   @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
   @ApiOperation({ summary: 'Criar checklist a partir de uma submissão aprovada' })
@@ -47,6 +59,16 @@ export class ChecklistsController {
     @Body() dto: CreateChecklistDto,
   ) {
     return this.checklistsService.create(dto, restauranteId);
+  }
+
+  @Get('checklists/:id/whatsapp')
+  @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
+  @ApiOperation({ summary: 'Gerar texto de checklist para WhatsApp' })
+  whatsApp(
+    @Param('id', ParseIntPipe) id: number,
+    @TenantId() restauranteId: number,
+  ) {
+    return this.checklistsService.whatsApp(id, restauranteId);
   }
 
   @Put('checklist-itens/:id/marcar')

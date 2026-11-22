@@ -21,6 +21,7 @@ import { FornecedoresModule } from './modules/fornecedores/fornecedores.module';
 import { EntregasEpiModule } from './modules/entregas-epi/entregas-epi.module';
 import { CotacoesModule } from './modules/cotacoes/cotacoes.module';
 import { ListasRapidasModule } from './modules/listas-rapidas/listas-rapidas.module';
+import { ChecklistsModule } from './modules/checklists/checklists.module';
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { ListasRapidasModule } from './modules/listas-rapidas/listas-rapidas.mod
     EntregasEpiModule,
     CotacoesModule,
     ListasRapidasModule,
+    ChecklistsModule,
     NotificacoesModule,
     ConvitesModule,
     LogsModule,

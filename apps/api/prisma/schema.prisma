@@ -664,7 +664,7 @@ model Submissao {
   canceladaPor                 Usuario?                          @relation("SubmissaoCanceladaPor", fields: [canceladaPorId], references: [id])
   restaurante                  Restaurante                       @relation(fields: [restauranteId], references: [id])
   pedidos                      Pedido[]
-  checklist                    Checklist?
+  checklists                   Checklist[] @relation("ChecklistSubmissao")
   recebimento                  Recebimento?
   mesclagemParticipacoes       MesclagemSubmissaoParticipante[]
   participacaoConsolidadaAtual SubmissaoConsolidadaParticipante? @relation("ParticipanteSubmissaoAtual")
@@ -837,30 +837,37 @@ model CotacaoItem {
 }
 
 model Checklist {
-  id            Int             @id @default(autoincrement())
-  submissaoId   Int             @unique @map("submissao_id")
-  status        StatusChecklist @default(ABERTO)
-  restauranteId Int             @map("restaurante_id")
-  criadoEm      DateTime        @default(now()) @map("criado_em")
-  atualizadoEm  DateTime        @updatedAt @map("atualizado_em")
+  id                  Int             @id @default(autoincrement())
+  submissaoId         Int?            @map("submissao_id")
+  listaRapidaId       Int?            @map("lista_rapida_id")
+  nomeSnapshot        String?         @map("nome_snapshot")
+  observacoesSnapshot String?         @map("observacoes_snapshot")
+  status              StatusChecklist @default(ABERTO)
+  restauranteId       Int             @map("restaurante_id")
+  criadoEm            DateTime        @default(now()) @map("criado_em")
+  atualizadoEm        DateTime        @updatedAt @map("atualizado_em")
 
-  submissao   Submissao       @relation(fields: [submissaoId], references: [id])
-  restaurante Restaurante     @relation(fields: [restauranteId], references: [id])
+  submissao   Submissao?   @relation("ChecklistSubmissao", fields: [submissaoId], references: [id], onDelete: Restrict)
+  listaRapida ListaRapida? @relation("ChecklistListaRapida", fields: [listaRapidaId], references: [id], onDelete: Restrict)
+  restaurante Restaurante   @relation(fields: [restauranteId], references: [id])
   itens       ChecklistItem[]
 
   @@map("checklists")
 }
 
 model ChecklistItem {
-  id          Int      @id @default(autoincrement())
-  checklistId Int      @map("checklist_id")
-  itemId      Int      @map("item_id")
-  qtdPedida   Float    @map("qtd_pedida")
-  marcado     Boolean  @default(false)
-  criadoEm    DateTime @default(now()) @map("criado_em")
+  id                  Int      @id @default(autoincrement())
+  checklistId         Int      @map("checklist_id")
+  itemId              Int?     @map("item_id")
+  qtdPedida           Float    @map("qtd_pedida")
+  nomeSnapshot        String?  @map("nome_snapshot")
+  unidadeSnapshot     String?  @map("unidade_snapshot")
+  observacoesSnapshot String?  @map("observacoes_snapshot")
+  marcado             Boolean  @default(false)
+  criadoEm            DateTime @default(now()) @map("criado_em")
 
   checklist Checklist @relation(fields: [checklistId], references: [id])
-  item      Item      @relation(fields: [itemId], references: [id])
+  item      Item?     @relation(fields: [itemId], references: [id], onDelete: Restrict)
 
   @@map("checklist_itens")
 }
@@ -889,6 +896,7 @@ model ListaRapida {
   admin        Usuario?          @relation("ListaRapidaAdmin", fields: [adminId], references: [id])
   arquivadoPor Usuario?          @relation("ListaRapidaArquivadoPor", fields: [arquivadoPorId], references: [id])
   itens        ListaRapidaItem[]
+  checklists   Checklist[] @relation("ChecklistListaRapida")
 
   @@map("listas_rapidas")
 }
