@@ -1135,21 +1135,33 @@ export class SubmissoesService {
     const ids = Array.from(new Set(submissaoIds)).sort((a, b) => a - b);
     const tituloNormalizado = titulo?.trim().replace(/\s+/g, ' ') ?? '';
     const hashPayload = createHash('sha256').update(JSON.stringify({ submissaoIds: ids, titulo: tituloNormalizado })).digest('hex');
-    return this.prisma.$transaction(async (tx) => {
-      for (const id of ids) await this.lockSubmissaoOrFail(tx, id, restauranteId);
-      const existente = await tx.mesclagemSubmissao.findFirst({ where: { restauranteId, chaveIdempotencia: chave } });
-      if (existente) {
-        if (existente.hashPayload !== hashPayload) throw new ConflictException('Idempotency-Key já usada com payload diferente');
-        return { id: existente.id, texto: existente.texto, replay: true };
-      }
-      const itens = await this.validarEAgruparMesclagem(tx, submissaoIds, restauranteId);
-      let texto = `*Pedido — ${new Date().toLocaleDateString('pt-BR')}*\n`;
-      if (tituloNormalizado) texto += `${tituloNormalizado}\n`;
-      texto += '\n' + itens.map((g) => `• *${g.nome}*: ${g.qtdTotal} ${g.unidade}`).join('\n');
-      const mesclagem = await tx.mesclagemSubmissao.create({ data: { restauranteId, criadoPorId, chaveIdempotencia: chave, hashPayload, texto, snapshot: { itens }, participantes: { create: ids.map((submissaoId) => ({ submissaoId })) } } });
-      await tx.appLog.create({ data: { acao: 'GERAR_MESCLAGEM_SUBMISSOES', entidade: 'MesclagemSubmissao', entidadeId: mesclagem.id, restauranteId, usuarioId: criadoPorId, detalhes: { submissaoIds: ids } } });
-      return { id: mesclagem.id, texto, replay: false };
-    });
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw(Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`mesclagem:${restauranteId}:${chave}`}, 0))`);
+        for (const id of ids) await this.lockSubmissaoOrFail(tx, id, restauranteId);
+        const existente = await tx.mesclagemSubmissao.findFirst({ where: { restauranteId, chaveIdempotencia: chave } });
+        if (existente) {
+          if (existente.hashPayload !== hashPayload) throw new ConflictException('Idempotency-Key já usada com payload diferente');
+          return { id: existente.id, texto: existente.texto, replay: true };
+        }
+        const itens = await this.validarEAgruparMesclagem(tx, submissaoIds, restauranteId);
+        let texto = `*Pedido — ${new Date().toLocaleDateString('pt-BR')}*\n`;
+        if (tituloNormalizado) texto += `${tituloNormalizado}\n`;
+        texto += '\n' + itens.map((g) => `• *${g.nome}*: ${g.qtdTotal} ${g.unidade}`).join('\n');
+        const mesclagem = await tx.mesclagemSubmissao.create({ data: { restauranteId, criadoPorId, chaveIdempotencia: chave, hashPayload, texto, snapshot: { itens }, participantes: { create: ids.map((submissaoId) => ({ submissaoId })) } } });
+        await tx.appLog.create({ data: { acao: 'GERAR_MESCLAGEM_SUBMISSOES', entidade: 'MesclagemSubmissao', entidadeId: mesclagem.id, restauranteId, usuarioId: criadoPorId, detalhes: { submissaoIds: ids } } });
+        return { id: mesclagem.id, texto, replay: false };
+      });
+    } catch (error) {
+      const uniqueIdempotencyViolation = error instanceof Prisma.PrismaClientKnownRequestError
+        && error.code === 'P2002'
+        && Array.isArray(error.meta?.target)
+        && error.meta.target.includes('chave_idempotencia');
+      if (!uniqueIdempotencyViolation) throw error;
+      const existente = await this.prisma.mesclagemSubmissao.findFirst({ where: { restauranteId, chaveIdempotencia: chave } });
+      if (existente?.hashPayload === hashPayload) return { id: existente.id, texto: existente.texto, replay: true };
+      throw new ConflictException('Idempotency-Key já usada com payload diferente');
+    }
   }
 
   // ─── Colaborador endpoints ─────────────────────────────────────────────────

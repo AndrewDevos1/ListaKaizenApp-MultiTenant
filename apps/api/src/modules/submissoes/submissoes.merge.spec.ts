@@ -17,6 +17,7 @@ describe('SubmissoesService merge WhatsApp', () => {
     }));
     const tx: any = {
       $queryRaw: jest.fn().mockImplementation(() => Promise.resolve([{ id: 1 }])),
+      $executeRaw: jest.fn().mockResolvedValue(1),
       submissao: { findMany: jest.fn().mockImplementation(({ where }: any) => Promise.resolve(submissions.filter((s) => where.id.in.includes(s.id)))) },
       mesclagemSubmissao: {
         findFirst: jest.fn().mockImplementation(() => Promise.resolve(mesclagem)),
