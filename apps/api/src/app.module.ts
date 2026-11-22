@@ -20,6 +20,7 @@ import { CatalogoFornecedorModule } from './modules/catalogo-fornecedor/catalogo
 import { FornecedoresModule } from './modules/fornecedores/fornecedores.module';
 import { EntregasEpiModule } from './modules/entregas-epi/entregas-epi.module';
 import { CotacoesModule } from './modules/cotacoes/cotacoes.module';
+import { ListasRapidasModule } from './modules/listas-rapidas/listas-rapidas.module';
 
 @Module({
   imports: [
@@ -36,6 +37,7 @@ import { CotacoesModule } from './modules/cotacoes/cotacoes.module';
     CatalogoFornecedorModule,
     EntregasEpiModule,
     CotacoesModule,
+    ListasRapidasModule,
     NotificacoesModule,
     ConvitesModule,
     LogsModule,

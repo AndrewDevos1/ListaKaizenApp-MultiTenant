@@ -171,8 +171,17 @@ export class ListasRapidasService {
   }
 
   async deleteByColaborador(id: number, usuarioId: number, restauranteId: number) {
-    await this.findOwnDraftOrFail(id, usuarioId, restauranteId);
-    return this.prisma.listaRapida.delete({ where: { id } });
+    const where = {
+      id,
+      restauranteId,
+      usuarioId,
+      status: StatusListaRapida.RASCUNHO,
+    };
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.listaRapidaItem.deleteMany({ where: { listaRapida: where } });
+      return tx.listaRapida.deleteMany({ where });
+    }, { isolationLevel: 'Serializable' });
   }
 
   async submeter(id: number, usuarioId: number, restauranteId: number) {

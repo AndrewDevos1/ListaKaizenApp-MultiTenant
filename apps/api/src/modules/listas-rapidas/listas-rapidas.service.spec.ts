@@ -26,8 +26,10 @@ describe('ListasRapidasService', () => {
         create: jest.fn(),
         update: jest.fn(),
         delete: jest.fn(),
+        deleteMany: jest.fn(),
       },
     } as any;
+    prisma.$transaction = jest.fn((callback) => callback(prisma));
 
     return { prisma, service: new ListasRapidasService(prisma) };
   };
@@ -189,6 +191,37 @@ describe('ListasRapidasService', () => {
     const result = await service.share(1, 123, 10);
     expect(result.texto).toContain('Compra');
     expect(result.texto).toContain('Tomate — 2 kg — urgente');
+  });
+
+  it('exclui itens e rascunho próprio atomicamente', async () => {
+    const { prisma, service } = makeService();
+    prisma.listaRapida.findFirst.mockResolvedValue({
+      id: 1, restauranteId: 10, usuarioId: 123, status: StatusListaRapida.RASCUNHO,
+    });
+    prisma.listaRapidaItem.deleteMany.mockResolvedValue({ count: 2 });
+    prisma.listaRapida.deleteMany = jest.fn().mockResolvedValue({ count: 1 });
+
+    await service.deleteByColaborador(1, 123, 10);
+
+    expect(prisma.$transaction).toHaveBeenCalled();
+    expect(prisma.listaRapidaItem.deleteMany).toHaveBeenCalledWith({
+      where: {
+        listaRapida: {
+          id: 1,
+          restauranteId: 10,
+          usuarioId: 123,
+          status: StatusListaRapida.RASCUNHO,
+        },
+      },
+    });
+    expect(prisma.listaRapida.deleteMany).toHaveBeenCalledWith({
+      where: {
+        id: 1,
+        restauranteId: 10,
+        usuarioId: 123,
+        status: StatusListaRapida.RASCUNHO,
+      },
+    });
   });
 
   it('deve submeter lista valida e atualizar status para PENDENTE', async () => {
