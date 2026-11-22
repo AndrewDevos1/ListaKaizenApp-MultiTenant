@@ -570,6 +570,12 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
           status: 'available',
         },
         {
+          label: 'Listas rápidas',
+          href: '/admin/listas-rapidas',
+          icon: <FaClipboardCheck />,
+          status: 'available',
+        },
+        {
           label: 'Submissões',
           href: '/admin/submissoes',
           icon: <FaClipboardCheck />,

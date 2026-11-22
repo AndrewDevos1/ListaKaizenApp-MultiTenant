@@ -6,13 +6,21 @@ import {
 } from '@nestjs/common';
 import { StatusListaRapida } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { NotificacoesService } from '../notificacoes/notificacoes.service';
 import { CreateListaRapidaDto } from './dto/create-lista-rapida.dto';
 import { AddItemListaRapidaDto } from './dto/add-item-lista-rapida.dto';
 import { UpdateListaRapidaItemDto } from './dto/update-lista-rapida-item.dto';
 
+type StatusDecisaoListaRapida =
+  | typeof StatusListaRapida.APROVADO
+  | typeof StatusListaRapida.REJEITADO;
+
 @Injectable()
 export class ListasRapidasService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private notificacoes: NotificacoesService,
+  ) {}
 
   // ─── Helpers ──────────────────────────────────────────────────────────────
 
@@ -250,11 +258,20 @@ export class ListasRapidasService {
     return lista;
   }
 
-  async decidir(id: number, restauranteId: number, adminId: number, status: StatusListaRapida.APROVADO | StatusListaRapida.REJEITADO, mensagemAdmin?: string) {
+  async decidir(id: number, restauranteId: number, adminId: number, status: StatusDecisaoListaRapida, mensagemAdmin?: string) {
     return this.prisma.$transaction(async (tx) => {
       const lista = await this.lockAdmin(tx, id, restauranteId);
       if (lista.status !== StatusListaRapida.PENDENTE) throw new ConflictException('Apenas listas PENDENTE podem ser decididas');
-      return tx.listaRapida.update({ where: { id }, data: { status, adminId, mensagemAdmin, respondidoEm: new Date() }, include: { itens: true } });
+      const decidida = await tx.listaRapida.update({ where: { id }, data: { status, adminId, mensagemAdmin, respondidoEm: new Date() }, include: { itens: true } });
+      await this.notificacoes.criarNaTransacao(tx, {
+        usuarioId: lista.usuarioId,
+        restauranteId,
+        tipo: status === StatusListaRapida.APROVADO ? 'LISTA_RAPIDA_APROVADA' : 'LISTA_RAPIDA_REJEITADA',
+        mensagem: mensagemAdmin ? `Sua lista rápida foi ${status.toLowerCase()}: ${mensagemAdmin}` : `Sua lista rápida foi ${status.toLowerCase()}`,
+        referenciaId: id,
+        deepLink: `/collaborator/listas-rapidas/${id}`,
+      });
+      return decidida;
     });
   }
   async aprovar(id: number, restauranteId: number, adminId: number, mensagemAdmin?: string) { return this.decidir(id, restauranteId, adminId, StatusListaRapida.APROVADO, mensagemAdmin); }
@@ -269,30 +286,29 @@ export class ListasRapidasService {
     restauranteId: number,
     dto: UpdateListaRapidaItemDto,
   ) {
-    const item = await this.findItemOrFail(itemId, restauranteId);
-    const lista = await this.findListaOrFail(item.listaRapidaId, restauranteId);
-    if (lista.status !== StatusListaRapida.PENDENTE) throw new ConflictException('Apenas itens de listas PENDENTE podem ser alterados');
-
-    if (dto.itemId !== undefined) {
-      await this.validarItensDoRestaurante([dto.itemId], restauranteId);
-    }
-
-    return this.prisma.listaRapidaItem.update({
-      where: { id: itemId },
-      data: {
+    if (dto.itemId !== undefined) await this.validarItensDoRestaurante([dto.itemId], restauranteId);
+    return this.prisma.$transaction(async (tx) => {
+      const item = await tx.listaRapidaItem.findFirst({ where: { id: itemId, listaRapida: { restauranteId } } });
+      if (!item) throw new NotFoundException('Item não encontrado');
+      const lista = await this.lockAdmin(tx, item.listaRapidaId, restauranteId);
+      if (lista.status !== StatusListaRapida.PENDENTE) throw new ConflictException('Apenas itens de listas PENDENTE podem ser alterados');
+      return tx.listaRapidaItem.update({ where: { id: itemId }, data: {
         ...(dto.nome !== undefined ? { nome: dto.nome } : {}),
         ...(dto.quantidade !== undefined ? { quantidade: dto.quantidade } : {}),
         ...(dto.unidade !== undefined ? { unidade: dto.unidade } : {}),
         ...(dto.itemId !== undefined ? { itemId: dto.itemId } : {}),
-      },
+      } });
     });
   }
 
   async definirDescarte(itemId: number, restauranteId: number, descartado: boolean) {
-    const item = await this.findItemOrFail(itemId, restauranteId);
-    const lista = await this.findListaOrFail(item.listaRapidaId, restauranteId);
-    if (lista.status !== StatusListaRapida.PENDENTE) throw new ConflictException('Apenas itens de listas PENDENTE podem ser alterados');
-    if (item.descartado === descartado) return item;
-    return this.prisma.listaRapidaItem.update({ where: { id: itemId }, data: { descartado } });
+    return this.prisma.$transaction(async (tx) => {
+      const item = await tx.listaRapidaItem.findFirst({ where: { id: itemId, listaRapida: { restauranteId } } });
+      if (!item) throw new NotFoundException('Item não encontrado');
+      const lista = await this.lockAdmin(tx, item.listaRapidaId, restauranteId);
+      if (lista.status !== StatusListaRapida.PENDENTE) throw new ConflictException('Apenas itens de listas PENDENTE podem ser alterados');
+      if (item.descartado === descartado) return item;
+      return tx.listaRapidaItem.update({ where: { id: itemId }, data: { descartado } });
+    });
   }
 }

@@ -36,7 +36,8 @@ describe('ListasRapidasService', () => {
     }));
     prisma.$transaction = jest.fn((callback) => callback(prisma));
 
-    return { prisma, service: new ListasRapidasService(prisma) };
+    const notificacoes = { criarNaTransacao: jest.fn() };
+    return { prisma, notificacoes, service: new ListasRapidasService(prisma, notificacoes as any) };
   };
 
   it('deve bloquear create de lista rapida com item de outro restaurante', async () => {
@@ -211,6 +212,19 @@ describe('ListasRapidasService', () => {
     expect(prisma.$transaction).toHaveBeenCalled();
     expect(prisma.listaRapidaItem.deleteMany).toHaveBeenCalledWith({ where: { listaRapidaId: 1 } });
     expect(prisma.listaRapida.delete).toHaveBeenCalledWith({ where: { id: 1 } });
+  });
+
+  it('persiste notificação ao autor na mesma transação da decisão', async () => {
+    const { prisma, notificacoes, service } = makeService();
+    prisma.listaRapida.findFirst.mockResolvedValue({ id: 1, restauranteId: 10, usuarioId: 123, status: StatusListaRapida.PENDENTE });
+    prisma.listaRapida.update.mockResolvedValue({ id: 1, status: StatusListaRapida.APROVADO, itens: [] });
+
+    await service.aprovar(1, 10, 7, 'Ok');
+
+    expect(notificacoes.criarNaTransacao).toHaveBeenCalledWith(prisma, expect.objectContaining({
+      usuarioId: 123, restauranteId: 10, tipo: 'LISTA_RAPIDA_APROVADA', referenciaId: 1,
+      deepLink: '/collaborator/listas-rapidas/1',
+    }));
   });
 
   it('preserva decisão e resposta ao arquivar e restaurar', async () => {

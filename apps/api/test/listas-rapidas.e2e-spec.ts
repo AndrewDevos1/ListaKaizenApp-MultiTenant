@@ -11,17 +11,19 @@ const d = isDisposableTestDatabaseUrl(url) ? describe : describe.skip;
 
 jest.setTimeout(120000);
 
-d('listas rápidas #90 (HTTP + PostgreSQL real)', () => {
+d('listas rápidas #115 (HTTP + PostgreSQL real)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let jwt: JwtService;
   let restauranteId: number;
   let ownerId: number;
   let otherId: number;
+  let adminId: number;
   let ownerDraftId: number;
   let otherDraftId: number;
   let pendingId: number;
   let token: string;
+  let adminToken: string;
 
   beforeAll(async () => {
     process.env.DATABASE_URL = url;
@@ -39,6 +41,8 @@ d('listas rápidas #90 (HTTP + PostgreSQL real)', () => {
     restauranteId = (await prisma.restaurante.create({ data: { nome: `LR${suffix}` } })).id;
     ownerId = (await prisma.usuario.create({ data: { nome: 'Owner', email: `owner-${suffix}@test.local`, senha: 'x', role: 'COLLABORATOR', aprovado: true, restauranteId } })).id;
     otherId = (await prisma.usuario.create({ data: { nome: 'Other', email: `other-${suffix}@test.local`, senha: 'x', role: 'COLLABORATOR', aprovado: true, restauranteId } })).id;
+    adminId = (await prisma.usuario.create({ data: { nome: 'Admin', email: `admin-${suffix}@test.local`, senha: 'x', role: 'ADMIN', aprovado: true, restauranteId } })).id;
+    adminToken = jwt.sign({ sub: adminId, email: `admin-${suffix}@test.local`, role: 'ADMIN', restauranteId });
     ownerDraftId = (await prisma.listaRapida.create({ data: { restauranteId, usuarioId: ownerId, nome: 'Excluir', itens: { create: [{ nome: 'Tomate' }, { nome: 'Cebola' }] } } })).id;
     otherDraftId = (await prisma.listaRapida.create({ data: { restauranteId, usuarioId: otherId, nome: 'Outro', itens: { create: [{ nome: 'Preservar' }] } } })).id;
     pendingId = (await prisma.listaRapida.create({ data: { restauranteId, usuarioId: ownerId, nome: 'Pendente', status: 'PENDENTE', itens: { create: [{ nome: 'Preservar' }] } } })).id;
@@ -73,6 +77,55 @@ d('listas rápidas #90 (HTTP + PostgreSQL real)', () => {
       .set('Authorization', `Bearer ${jwt.sign({ sub: otherId, role: 'COLLABORATOR', restauranteId })}`)
       .send({ nome: 'X', prioridade: 'livre' });
     expect(add.status).toBe(400);
+  });
+
+
+  it('serializa decisão administrativa com edição ou descarte e cria notificação observável pelo autor', async () => {
+    for (const operation of ['editar', 'descartar'] as const) {
+      const lista = await prisma.listaRapida.create({ data: { restauranteId, usuarioId: ownerId, nome: `Corrida ${operation} ${Date.now()}`, status: 'PENDENTE', itens: { create: [{ nome: 'Original' }] } }, include: { itens: true } });
+      const itemId = lista.itens[0].id;
+      const mutate = operation === 'editar'
+        ? request(app.getHttpServer()).put(`/api/v1/admin/listas-rapidas/itens/${itemId}`).set('Authorization', `Bearer ${adminToken}`).send({ nome: 'Alterado' })
+        : request(app.getHttpServer()).put(`/api/v1/admin/listas-rapidas/itens/${itemId}/descartar`).set('Authorization', `Bearer ${adminToken}`);
+      const [decide, changed] = await Promise.all([
+        request(app.getHttpServer()).put(`/api/v1/admin/listas-rapidas/${lista.id}/aprovar`).set('Authorization', `Bearer ${adminToken}`).send({ mensagemAdmin: 'Aprovada' }),
+        mutate,
+      ]);
+      expect([200, 409]).toContain(decide.status);
+      expect([200, 409]).toContain(changed.status);
+      const persisted = await prisma.listaRapida.findUniqueOrThrow({ where: { id: lista.id }, include: { itens: true } });
+      expect(persisted.status).toBe('APROVADO');
+      if (operation === 'editar') expect(persisted.itens[0].nome).toBe(changed.status === 200 ? 'Alterado' : 'Original');
+      else expect(persisted.itens[0].descartado).toBe(changed.status === 200);
+      const notificacoes = await request(app.getHttpServer()).get('/api/v1/notificacoes').set('Authorization', `Bearer ${token}`).expect(200);
+      expect(notificacoes.body).toEqual(expect.arrayContaining([
+        expect.objectContaining({ referenciaId: lista.id, tipo: 'LISTA_RAPIDA_APROVADA', deepLink: `/collaborator/listas-rapidas/${lista.id}` }),
+      ]));
+    }
+  });
+
+  it('preserva decisão ao arquivar, desarquiva, restaura descarte e só exclui arquivada', async () => {
+    const lista = await prisma.listaRapida.create({ data: { restauranteId, usuarioId: ownerId, nome: 'Ciclo admin', status: 'PENDENTE', itens: { create: [{ nome: 'Item' }] } }, include: { itens: true } });
+    const itemId = lista.itens[0].id;
+    await request(app.getHttpServer()).put(`/api/v1/admin/listas-rapidas/itens/${itemId}/descartar`).set('Authorization', `Bearer ${adminToken}`).expect(200);
+    await request(app.getHttpServer()).put(`/api/v1/admin/listas-rapidas/itens/${itemId}/restaurar`).set('Authorization', `Bearer ${adminToken}`).expect(200);
+    await request(app.getHttpServer()).put(`/api/v1/admin/listas-rapidas/${lista.id}/rejeitar`).set('Authorization', `Bearer ${adminToken}`).send({ mensagemAdmin: 'Ajuste' }).expect(200);
+    await request(app.getHttpServer()).delete(`/api/v1/admin/listas-rapidas/${lista.id}`).set('Authorization', `Bearer ${adminToken}`).expect(409);
+    await request(app.getHttpServer()).put(`/api/v1/admin/listas-rapidas/${lista.id}/arquivar`).set('Authorization', `Bearer ${adminToken}`).expect(200);
+    expect(await prisma.listaRapida.findUniqueOrThrow({ where: { id: lista.id } })).toMatchObject({ status: 'ARQUIVADO', statusAnteriorArquivamento: 'REJEITADO', mensagemAdmin: 'Ajuste' });
+    await request(app.getHttpServer()).put(`/api/v1/admin/listas-rapidas/${lista.id}/desarquivar`).set('Authorization', `Bearer ${adminToken}`).expect(200);
+    expect(await prisma.listaRapida.findUniqueOrThrow({ where: { id: lista.id } })).toMatchObject({ status: 'REJEITADO', mensagemAdmin: 'Ajuste' });
+    await request(app.getHttpServer()).put(`/api/v1/admin/listas-rapidas/${lista.id}/arquivar`).set('Authorization', `Bearer ${adminToken}`).expect(200);
+    await request(app.getHttpServer()).delete(`/api/v1/admin/listas-rapidas/${lista.id}`).set('Authorization', `Bearer ${adminToken}`).expect(200);
+    await expect(prisma.listaRapida.findUnique({ where: { id: lista.id } })).resolves.toBeNull();
+  });
+
+  it('nega admin de outro restaurante', async () => {
+    const restauranteB = await prisma.restaurante.create({ data: { nome: `B${Date.now()}` } });
+    const adminB = await prisma.usuario.create({ data: { nome: 'Admin B', email: `admin-b-${Date.now()}@test.local`, senha: 'x', role: 'ADMIN', aprovado: true, restauranteId: restauranteB.id } });
+    const tokenB = jwt.sign({ sub: adminB.id, role: 'ADMIN', restauranteId: restauranteB.id });
+    const lista = await prisma.listaRapida.create({ data: { restauranteId, usuarioId: ownerId, nome: 'Isolada', status: 'PENDENTE' } });
+    await request(app.getHttpServer()).put(`/api/v1/admin/listas-rapidas/${lista.id}/aprovar`).set('Authorization', `Bearer ${tokenB}`).send({}).expect(404);
   });
 
   it('serializa submeter e remover: submissão vencedora nunca fica sem item', async () => {
