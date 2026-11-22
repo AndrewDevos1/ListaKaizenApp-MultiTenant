@@ -1,6 +1,6 @@
 import {
   BadRequestException,
-  ForbiddenException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -154,67 +154,61 @@ export class ListasRapidasService {
     return { texto: [`Lista rápida: ${lista.nome}`, ...itens].join('\n') };
   }
 
+  private async lockOwnDraft(tx: any, id: number, usuarioId: number, restauranteId: number) {
+    await tx.$queryRaw`SELECT id FROM listas_rapidas WHERE id = ${id} FOR UPDATE`;
+    const lista = await tx.listaRapida.findFirst({ where: { id, restauranteId, usuarioId } });
+    if (!lista || lista.usuarioId !== usuarioId || lista.restauranteId !== restauranteId) {
+      throw new NotFoundException('Lista rápida não encontrada');
+    }
+    if (lista.status !== StatusListaRapida.RASCUNHO) {
+      throw new ConflictException('Apenas listas em RASCUNHO podem ser alteradas');
+    }
+    return lista;
+  }
+
   async updateItemByColaborador(itemId: number, restauranteId: number, usuarioId: number, dto: UpdateListaRapidaItemDto) {
-    await this.findOwnDraftItemOrFail(itemId, usuarioId, restauranteId);
-    return this.prisma.listaRapidaItem.update({
-      where: { id: itemId },
-      data: {
+    return this.prisma.$transaction(async (tx) => {
+      const item = await tx.listaRapidaItem.findFirst({ where: { id: itemId, listaRapida: { restauranteId, usuarioId } } });
+      if (!item) throw new NotFoundException('Item não encontrado');
+      await this.lockOwnDraft(tx, item.listaRapidaId, usuarioId, restauranteId);
+      return tx.listaRapidaItem.update({ where: { id: itemId }, data: {
         ...(dto.prioridade !== undefined ? { prioridade: dto.prioridade } : {}),
         ...(dto.observacao !== undefined ? { observacao: dto.observacao } : {}),
-      },
+      } });
     });
   }
 
   async removeItemByColaborador(itemId: number, restauranteId: number, usuarioId: number) {
-    await this.findOwnDraftItemOrFail(itemId, usuarioId, restauranteId);
-    return this.prisma.listaRapidaItem.delete({ where: { id: itemId } });
+    return this.prisma.$transaction(async (tx) => {
+      const item = await tx.listaRapidaItem.findFirst({ where: { id: itemId, listaRapida: { restauranteId, usuarioId } } });
+      if (!item) throw new NotFoundException('Item não encontrado');
+      await this.lockOwnDraft(tx, item.listaRapidaId, usuarioId, restauranteId);
+      return tx.listaRapidaItem.delete({ where: { id: itemId } });
+    });
   }
 
   async deleteByColaborador(id: number, usuarioId: number, restauranteId: number) {
-    const where = {
-      id,
-      restauranteId,
-      usuarioId,
-      status: StatusListaRapida.RASCUNHO,
-    };
-
     return this.prisma.$transaction(async (tx) => {
-      await tx.listaRapidaItem.deleteMany({ where: { listaRapida: where } });
-      return tx.listaRapida.deleteMany({ where });
-    }, { isolationLevel: 'Serializable' });
+      await this.lockOwnDraft(tx, id, usuarioId, restauranteId);
+      await tx.listaRapidaItem.deleteMany({ where: { listaRapidaId: id } });
+      return tx.listaRapida.delete({ where: { id } });
+    });
   }
 
   async submeter(id: number, usuarioId: number, restauranteId: number) {
-    const lista = await this.findListaOrFail(id, restauranteId);
-
-    if (lista.usuarioId !== usuarioId) {
-      throw new ForbiddenException('Você não é o dono desta lista');
-    }
-
-    if (lista.status !== StatusListaRapida.RASCUNHO) {
-      throw new BadRequestException(
-        'Apenas listas em RASCUNHO podem ser submetidas',
-      );
-    }
-
-    // Valida que a lista possui ao menos um item antes de submeter
-    const totalItens = await this.prisma.listaRapidaItem.count({
-      where: { listaRapidaId: id },
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockOwnDraft(tx, id, usuarioId, restauranteId);
+      const totalItens = await tx.listaRapidaItem.count({ where: { listaRapidaId: id } });
+      if (totalItens === 0) throw new BadRequestException('Adicione pelo menos um item antes de submeter.');
+      const transitioned = await tx.listaRapida.updateMany({
+        where: { id, restauranteId, usuarioId, status: StatusListaRapida.RASCUNHO },
+        data: { status: StatusListaRapida.PENDENTE },
+      });
+      if (transitioned.count !== 1) throw new BadRequestException('Lista rápida já foi submetida');
+      const lista = await tx.listaRapida.findFirst({ where: { id, restauranteId, usuarioId }, include: { itens: true } });
+      if (!lista) throw new NotFoundException('Lista rápida não encontrada');
+      return lista;
     });
-    if (totalItens === 0) {
-      throw new BadRequestException(
-        'Adicione pelo menos um item antes de submeter.',
-      );
-    }
-
-    const transitioned = await this.prisma.listaRapida.updateMany({
-      where: { id, restauranteId, usuarioId, status: StatusListaRapida.RASCUNHO },
-      data: { status: StatusListaRapida.PENDENTE },
-    });
-    if (transitioned.count !== 1) {
-      throw new BadRequestException('Lista rápida já foi submetida');
-    }
-    return this.findOneByColaborador(id, usuarioId, restauranteId);
   }
 
   async addItem(
@@ -223,22 +217,13 @@ export class ListasRapidasService {
     usuarioId: number,
     dto: AddItemListaRapidaDto,
   ) {
-    await this.findOwnDraftOrFail(listaRapidaId, usuarioId, restauranteId);
-
-    if (dto.itemId !== undefined) {
-      await this.validarItensDoRestaurante([dto.itemId], restauranteId);
-    }
-
-    return this.prisma.listaRapidaItem.create({
-      data: {
-        listaRapidaId,
-        nome: dto.nome,
-        quantidade: dto.quantidade,
-        unidade: dto.unidade,
-        itemId: dto.itemId,
-        prioridade: dto.prioridade ?? 'prevencao',
-        observacao: dto.observacao,
-      },
+    if (dto.itemId !== undefined) await this.validarItensDoRestaurante([dto.itemId], restauranteId);
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockOwnDraft(tx, listaRapidaId, usuarioId, restauranteId);
+      return tx.listaRapidaItem.create({ data: {
+        listaRapidaId, nome: dto.nome, quantidade: dto.quantidade, unidade: dto.unidade,
+        itemId: dto.itemId, prioridade: dto.prioridade ?? 'prevencao', observacao: dto.observacao,
+      } });
     });
   }
 

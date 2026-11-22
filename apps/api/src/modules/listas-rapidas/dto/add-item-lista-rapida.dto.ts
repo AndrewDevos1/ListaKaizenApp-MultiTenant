@@ -1,4 +1,5 @@
-import { IsInt, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { IsIn, IsInt, IsNumber, IsOptional, IsString, Min } from 'class-validator';
+import { PRIORIDADES_LISTA_RAPIDA } from './update-lista-rapida-item.dto';
 
 export class AddItemListaRapidaDto {
   @IsString()
@@ -18,8 +19,8 @@ export class AddItemListaRapidaDto {
   itemId?: number;
 
   @IsOptional()
-  @IsString()
-  prioridade?: string;
+  @IsIn(PRIORIDADES_LISTA_RAPIDA)
+  prioridade?: (typeof PRIORIDADES_LISTA_RAPIDA)[number];
 
   @IsOptional()
   @IsString()

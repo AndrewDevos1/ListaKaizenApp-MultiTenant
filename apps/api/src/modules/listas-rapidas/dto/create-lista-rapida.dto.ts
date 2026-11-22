@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   IsArray,
+  IsIn,
   IsInt,
   IsNumber,
   IsOptional,
@@ -8,6 +9,7 @@ import {
   Min,
   ValidateNested,
 } from 'class-validator';
+import { PRIORIDADES_LISTA_RAPIDA } from './update-lista-rapida-item.dto';
 
 export class CreateListaRapidaItemDto {
   @IsString()
@@ -27,8 +29,8 @@ export class CreateListaRapidaItemDto {
   itemId?: number;
 
   @IsOptional()
-  @IsString()
-  prioridade?: string;
+  @IsIn(PRIORIDADES_LISTA_RAPIDA)
+  prioridade?: (typeof PRIORIDADES_LISTA_RAPIDA)[number];
 
   @IsOptional()
   @IsString()

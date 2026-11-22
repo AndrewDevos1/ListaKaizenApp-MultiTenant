@@ -1,6 +1,6 @@
 import {
   BadRequestException,
-  ForbiddenException,
+  ConflictException,
   NotFoundException,
 } from '@nestjs/common';
 import { StatusListaRapida } from '@prisma/client';
@@ -29,6 +29,11 @@ describe('ListasRapidasService', () => {
         deleteMany: jest.fn(),
       },
     } as any;
+    prisma.$queryRaw = jest.fn();
+    prisma.listaRapida.findFirst.mockImplementation(({ where }: any) => Promise.resolve({
+      id: where.id ?? 1, restauranteId: where.restauranteId ?? 10,
+      usuarioId: where.usuarioId ?? 123, status: StatusListaRapida.RASCUNHO,
+    }));
     prisma.$transaction = jest.fn((callback) => callback(prisma));
 
     return { prisma, service: new ListasRapidasService(prisma) };
@@ -97,7 +102,7 @@ describe('ListasRapidasService', () => {
     });
 
     await expect(service.submeter(1, 123, 10)).rejects.toBeInstanceOf(
-      ForbiddenException,
+      NotFoundException,
     );
   });
 
@@ -111,7 +116,7 @@ describe('ListasRapidasService', () => {
     });
 
     await expect(service.submeter(1, 123, 10)).rejects.toBeInstanceOf(
-      BadRequestException,
+      ConflictException,
     );
   });
 
@@ -172,12 +177,12 @@ describe('ListasRapidasService', () => {
 
   it('não permite editar item fora de RASCUNHO', async () => {
     const { prisma, service } = makeService();
-    prisma.listaRapidaItem.findFirst.mockResolvedValue({
-      id: 9,
-      listaRapida: { usuarioId: 123, status: StatusListaRapida.PENDENTE },
+    prisma.listaRapidaItem.findFirst.mockResolvedValue({ id: 9, listaRapidaId: 1 });
+    prisma.listaRapida.findFirst.mockResolvedValue({
+      id: 1, restauranteId: 10, usuarioId: 123, status: StatusListaRapida.PENDENTE,
     });
 
-    await expect(service.updateItemByColaborador(9, 10, 123, { prioridade: 'urgente' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(service.updateItemByColaborador(9, 10, 123, { prioridade: 'urgente' })).rejects.toBeInstanceOf(ConflictException);
     expect(prisma.listaRapidaItem.update).not.toHaveBeenCalled();
   });
 
@@ -199,29 +204,13 @@ describe('ListasRapidasService', () => {
       id: 1, restauranteId: 10, usuarioId: 123, status: StatusListaRapida.RASCUNHO,
     });
     prisma.listaRapidaItem.deleteMany.mockResolvedValue({ count: 2 });
-    prisma.listaRapida.deleteMany = jest.fn().mockResolvedValue({ count: 1 });
+    prisma.listaRapida.delete.mockResolvedValue({ id: 1 });
 
     await service.deleteByColaborador(1, 123, 10);
 
     expect(prisma.$transaction).toHaveBeenCalled();
-    expect(prisma.listaRapidaItem.deleteMany).toHaveBeenCalledWith({
-      where: {
-        listaRapida: {
-          id: 1,
-          restauranteId: 10,
-          usuarioId: 123,
-          status: StatusListaRapida.RASCUNHO,
-        },
-      },
-    });
-    expect(prisma.listaRapida.deleteMany).toHaveBeenCalledWith({
-      where: {
-        id: 1,
-        restauranteId: 10,
-        usuarioId: 123,
-        status: StatusListaRapida.RASCUNHO,
-      },
-    });
+    expect(prisma.listaRapidaItem.deleteMany).toHaveBeenCalledWith({ where: { listaRapidaId: 1 } });
+    expect(prisma.listaRapida.delete).toHaveBeenCalledWith({ where: { id: 1 } });
   });
 
   it('deve submeter lista valida e atualizar status para PENDENTE', async () => {
