@@ -367,6 +367,27 @@ describe('ListasService', () => {
     expect(prisma.$executeRaw.mock.calls.map(([, , itemId]: any[]) => itemId)).toEqual([101, 202]);
   });
 
+  it('move trava origem/ref ordenado antes de qualquer leitura ou criação', async () => {
+    const { prisma, service } = makeService();
+    const eventos: string[] = [];
+    prisma.$executeRaw.mockImplementation((_: TemplateStringsArray, ...valores: number[]) => {
+      eventos.push(`lock:${valores.join(':')}`);
+    });
+    prisma.lista.findFirst.mockImplementation(() => {
+      eventos.push('leitura');
+      return Promise.resolve({ id: eventos.filter((e) => e === 'leitura').length === 1 ? 1 : 2, restauranteId: 7, nome: 'Lista' });
+    });
+    prisma.listaItemRef.findMany.mockResolvedValue([
+      { id: 12, itemId: 202, quantidadeAtual: 2, quantidadeMinima: 8, usaThreshold: true, qtdFardo: null, item: { nome: 'B' } },
+      { id: 11, itemId: 101, quantidadeAtual: 4, quantidadeMinima: 9, usaThreshold: false, qtdFardo: 12, item: { nome: 'A' } },
+    ]);
+    prisma.listaItemRef.findUnique.mockResolvedValue({ id: 91 });
+
+    await service.moveItems(1, { itemRefIds: [12, 11], listaDestinoId: 2 }, 7);
+
+    expect(eventos.slice(0, 4)).toEqual(['lock:4294967307', 'lock:4294967308', 'leitura', 'leitura']);
+  });
+
   it('copy serializa concorrência por destino e item antes de consultar/criar', async () => {
     const { prisma, service } = makeService();
     prisma.lista.findFirst
@@ -382,7 +403,7 @@ describe('ListasService', () => {
       itens_ignorados: 1,
       itens_ignorados_lista: ['A'],
     });
-    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
     expect(prisma.listaItemRef.create).not.toHaveBeenCalled();
     expect(prisma.listaItemRef.deleteMany).not.toHaveBeenCalled();
   });

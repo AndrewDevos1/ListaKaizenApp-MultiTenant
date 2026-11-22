@@ -823,7 +823,18 @@ export class ListasService {
       throw new BadRequestException('IDs de itens devem ser únicos');
     }
 
+    const itemRefIds = [...new Set(dto.itemRefIds)];
+    const origemRefLockKeys = mover
+      ? itemRefIds
+          .map((refId) => BigInt(listaId) * BigInt(4_294_967_296) + BigInt(refId))
+          .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      : [];
+
     return this.prisma.$transaction(async (tx) => {
+      for (const lockKey of origemRefLockKeys) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${lockKey})`;
+      }
+
       const origem = await tx.lista.findFirst({
         where: { id: listaId, restauranteId, deletado: false },
       });
@@ -847,7 +858,6 @@ export class ListasService {
         });
       }
 
-      const itemRefIds = [...new Set(dto.itemRefIds)];
       const refs = await tx.listaItemRef.findMany({
         where: { id: { in: itemRefIds }, listaId },
         include: { item: { select: { nome: true } } },

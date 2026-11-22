@@ -481,10 +481,25 @@ describeDb('E2E Listas de Compras (API + PostgreSQL descartável)', () => {
       const refMover = await post(adm1, `/listas/${origem.body.id}/itens`, { itemId: itemMover.body.id, quantidadeMinima: 7 });
       const corrida = await post(adm1, '/listas', { nome: 'Destino corrida move E2E' });
       const rs = await Promise.all(Array.from({ length: 2 }, () => post(adm1, `/listas/${origem.body.id}/itens/mover`, { itemRefIds: [refMover.body.id], listaDestinoId: corrida.body.id })));
-      expect(rs.map((r) => r.status)).toEqual([201, 201]);
+      expect(rs.map((r) => r.status).sort()).toEqual([201, 404]);
       expect(await prisma.listaItemRef.count({ where: { listaId: corrida.body.id, itemId: itemMover.body.id } })).toBe(1);
       expect(await prisma.listaItemRef.count({ where: { listaId: origem.body.id, itemId: itemMover.body.id } })).toBe(0);
-      return { http: '201x2', efeito: 'lock e transação: destino único; origem removida somente pelo move vencedor' };
+      return { http: '201/404', efeito: 'lock de origem/ref: destino único; origem removida pelo vencedor; perdedor sem duplicar estado' };
+    });
+
+    await rep.step('L7 copiar/mover', 'moves concorrentes para destinos distintos criam uma ref, removem origem uma vez e o perdedor retorna 404', async () => {
+      const itemMover = await post(adm1, '/items', { nome: 'Item mover cross destination E2E', unidadeMedida: 'cx' });
+      const refMover = await post(adm1, `/listas/${origem.body.id}/itens`, { itemId: itemMover.body.id, quantidadeMinima: 7 });
+      const destinoB = await post(adm1, '/listas', { nome: 'Destino B move E2E' });
+      const destinoC = await post(adm1, '/listas', { nome: 'Destino C move E2E' });
+      const rs = await Promise.all([
+        post(adm1, `/listas/${origem.body.id}/itens/mover`, { itemRefIds: [refMover.body.id], listaDestinoId: destinoB.body.id }),
+        post(adm1, `/listas/${origem.body.id}/itens/mover`, { itemRefIds: [refMover.body.id], listaDestinoId: destinoC.body.id }),
+      ]);
+      expect(rs.map((r) => r.status).sort()).toEqual([201, 404]);
+      expect(await prisma.listaItemRef.count({ where: { listaId: { in: [destinoB.body.id, destinoC.body.id] }, itemId: itemMover.body.id } })).toBe(1);
+      expect(await prisma.listaItemRef.count({ where: { listaId: origem.body.id, itemId: itemMover.body.id } })).toBe(0);
+      return { http: '201/404', efeito: 'lock de origem/ref: uma criação destino, uma remoção origem, perdedor sem duplicar estado' };
     });
 
     await rep.step('L7 copiar/mover', 'falha após criar nova lista faz rollback da lista destino e preserva origem', async () => {
