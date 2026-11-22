@@ -4,6 +4,7 @@ import { dataBR } from '@/lib/formatar';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Card, Col, Form, Row, Spinner, Table } from 'react-bootstrap';
 import api from '@/lib/api';
+import { consultarEspelhoRh as consultarEspelho } from '@/lib/espelho-rh';
 
 type Usuario = { id: number; nome: string; role: string };
 type Escala = {
@@ -95,14 +96,10 @@ export default function AdminPontoPage() {
 
   const consultarEspelhoRh = useCallback(async (id?: number) => {
     setErro('');
-    try {
-      if (id) {
-        const resposta = await api.get<Espelho>(`/v1/admin/espelho-ponto?competencia=${competencia}&usuarioId=${id}`);
-        setEspelho(resposta.data);
-      }
-      const resposta = await api.get<{ colaboradores: EspelhoResumo[] }>(`/v1/admin/espelho-ponto/resumo?competencia=${competencia}`);
-      setResumo(resposta.data.colaboradores);
-    } catch { setErro('Não foi possível consultar o espelho do período.'); }
+    const resultado = await consultarEspelho(api.get, competencia, id);
+    if (resultado.erro) { setErro(resultado.erro); return; }
+    if (resultado.espelho) setEspelho(resultado.espelho);
+    setResumo(resultado.resumo);
   }, [competencia]);
 
   useEffect(() => { void carregar(); }, [carregar]);

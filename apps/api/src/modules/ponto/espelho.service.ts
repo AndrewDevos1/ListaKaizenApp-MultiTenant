@@ -11,15 +11,23 @@ export class EspelhoService {
   }
 
   async resumirRh(restauranteId: number, competencia: string) {
-    competenciaMes(competencia);
+    const { inicio, fim } = competenciaMes(competencia);
     const usuarios = await this.prisma.usuario.findMany({
       where: { restauranteId, role: 'COLLABORATOR', ativo: true },
       select: { id: true, nome: true }, orderBy: { nome: 'asc' },
     });
-    const colaboradores = await Promise.all(usuarios.map(async (usuario) => {
-      const espelho = await this.consultar(restauranteId, usuario.id, competencia);
+    const usuarioIds = usuarios.map((usuario) => usuario.id);
+    if (!usuarioIds.length) return { competencia, totalColaboradores: 0, totalPendentes: 0, colaboradores: [] };
+    const [registros, escalas, atestados, ausencias, bancoHoras] = await this.consultarDados(restauranteId, { in: usuarioIds }, inicio, fim);
+    const colaboradores = usuarios.map((usuario) => {
+      const espelho = this.apurarEspelho(competencia,
+        registros.filter((item) => item.usuarioId === usuario.id),
+        escalas.filter((item) => item.usuarioId === usuario.id),
+        atestados.filter((item) => item.usuarioId === usuario.id),
+        ausencias.filter((item) => item.usuarioId === usuario.id),
+        bancoHoras.filter((item) => item.usuarioId === usuario.id));
       return { usuarioId: usuario.id, nome: usuario.nome, pendente: espelho.totais.diasPendentes > 0, ...espelho.totais };
-    }));
+    });
     return { competencia, totalColaboradores: colaboradores.length, totalPendentes: colaboradores.filter((item) => item.pendente).length, colaboradores };
   }
 
@@ -30,13 +38,22 @@ export class EspelhoService {
 
   async consultar(restauranteId: number, usuarioId: number, competencia: string) {
     const { inicio, fim } = competenciaMes(competencia);
-    const [registros, escalas, atestados, ausencias, bancoHoras] = await Promise.all([
+    const [registros, escalas, atestados, ausencias, bancoHoras] = await this.consultarDados(restauranteId, usuarioId, inicio, fim);
+    return this.apurarEspelho(competencia, registros, escalas, atestados, ausencias, bancoHoras);
+  }
+
+  private consultarDados(restauranteId: number, usuarioId: any, inicio: Date, fim: Date) {
+    return Promise.all([
       this.prisma.registroPonto.findMany({ where: { restauranteId, usuarioId, dataOperacional: { gte: inicio, lte: fim } }, orderBy: [{ dataOperacional: 'asc' }, { registradoEm: 'asc' }, { id: 'asc' }] }),
       this.prisma.escalaTrabalho.findMany({ where: { restauranteId, usuarioId, vigenciaInicio: { lte: fim }, OR: [{ vigenciaFim: null }, { vigenciaFim: { gte: inicio } }] }, include: { dias: true }, orderBy: { vigenciaInicio: 'desc' } }),
-      this.prisma.atestado.findMany({ where: { restauranteId, usuarioId, situacao: 'APROVADO', inicio: { lte: fim }, fim: { gte: inicio } }, select: { inicio: true, fim: true, horaInicio: true, horaFim: true } }),
-      this.prisma.classificacaoAusencia.findMany({ where: { restauranteId, usuarioId, data: { gte: inicio, lte: fim } }, select: { data: true, tipo: true, motivo: true } }),
-      this.prisma.lancamentoBancoHoras.findMany({ where: { restauranteId, usuarioId, dataReferencia: { gte: inicio, lte: fim } }, select: { dataReferencia: true, tipo: true, minutosDelta: true, motivo: true } }),
+      this.prisma.atestado.findMany({ where: { restauranteId, usuarioId, situacao: 'APROVADO', inicio: { lte: fim }, fim: { gte: inicio } }, select: { usuarioId: true, inicio: true, fim: true, horaInicio: true, horaFim: true } }),
+      this.prisma.classificacaoAusencia.findMany({ where: { restauranteId, usuarioId, data: { gte: inicio, lte: fim } }, select: { usuarioId: true, data: true, tipo: true, motivo: true } }),
+      this.prisma.lancamentoBancoHoras.findMany({ where: { restauranteId, usuarioId, dataReferencia: { gte: inicio, lte: fim } }, select: { usuarioId: true, dataReferencia: true, tipo: true, minutosDelta: true, motivo: true } }),
     ]);
+  }
+
+  private apurarEspelho(competencia: string, registros: any[], escalas: any[], atestados: any[], ausencias: any[], bancoHoras: any[]) {
+    const { inicio, fim } = competenciaMes(competencia);
     const hoje = new Date(Date.now()).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
     const porDia = new Map<string, typeof registros>();
     for (const registro of registros) { const data = dataCivil(registro.dataOperacional); porDia.set(data, [...(porDia.get(data) ?? []), registro]); }
@@ -52,19 +69,13 @@ export class EspelhoService {
       const lancamentos = bancoHoras.filter((item) => dataCivil(item.dataReferencia) === data);
       const minutosBancoHoras = lancamentos.reduce((total, item) => total + item.minutosDelta, 0);
       const saldoBruto = apuracao.minutos + minutosAbonados - minutosPrevistos + minutosBancoHoras;
-      // Dia não encerrado (futuro ou hoje sem jornada concluída) não gera saldo/dívida.
       const naoEncerrado = data > hoje || (data === hoje && (batidas.length === 0 || pendente));
       const saldoOperacionalMinutos = pendente || naoEncerrado ? null : Math.abs(saldoBruto) <= (diaEscala?.toleranciaMinutos ?? 0) ? 0 : saldoBruto;
       return { data, batidas, minutosPrevistos, minutosAbonados, minutosRealizados: apuracao.minutos, minutosBancoHoras, classificacao, lancamentos, pendente, saldoOperacionalMinutos };
     });
     const concluidos = dias.filter((dia) => !dia.pendente && (dia.batidas.length > 0 || dia.minutosAbonados > 0 || dia.minutosBancoHoras !== 0 || dia.classificacao));
     return { competencia, dias, totais: {
-      minutosRealizados: concluidos.reduce((t, d) => t + d.minutosRealizados, 0),
-      minutosAbonados: concluidos.reduce((t, d) => t + d.minutosAbonados, 0),
-      minutosBancoHoras: concluidos.reduce((t, d) => t + d.minutosBancoHoras, 0),
-      minutosPrevistos: concluidos.reduce((t, d) => t + d.minutosPrevistos, 0),
-      saldoOperacionalMinutos: concluidos.reduce((t, d) => t + (d.saldoOperacionalMinutos ?? 0), 0),
-      diasPendentes: dias.filter((d) => d.pendente).length,
+      minutosRealizados: concluidos.reduce((t, d) => t + d.minutosRealizados, 0), minutosAbonados: concluidos.reduce((t, d) => t + d.minutosAbonados, 0), minutosBancoHoras: concluidos.reduce((t, d) => t + d.minutosBancoHoras, 0), minutosPrevistos: concluidos.reduce((t, d) => t + d.minutosPrevistos, 0), saldoOperacionalMinutos: concluidos.reduce((t, d) => t + (d.saldoOperacionalMinutos ?? 0), 0), diasPendentes: dias.filter((d) => d.pendente).length,
     } };
   }
 }

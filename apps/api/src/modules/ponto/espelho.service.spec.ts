@@ -1,7 +1,7 @@
 import { EspelhoService } from './espelho.service';
 
 describe('EspelhoService', () => {
-  const prisma = { registroPonto: { findMany: jest.fn() }, escalaTrabalho: { findMany: jest.fn() }, atestado: { findMany: jest.fn() }, classificacaoAusencia: { findMany: jest.fn() }, lancamentoBancoHoras: { findMany: jest.fn() } } as any;
+  const prisma = { usuario: { findMany: jest.fn() }, registroPonto: { findMany: jest.fn() }, escalaTrabalho: { findMany: jest.fn() }, atestado: { findMany: jest.fn() }, classificacaoAusencia: { findMany: jest.fn() }, lancamentoBancoHoras: { findMany: jest.fn() } } as any;
   const service = new EspelhoService(prisma);
 
   beforeEach(() => {
@@ -216,5 +216,27 @@ describe('EspelhoService', () => {
     prisma.atestado.findMany.mockResolvedValue([{ inicio: new Date('2026-11-03T00:00:00Z'), fim: new Date('2026-11-03T00:00:00Z'), horaInicio: null, horaFim: null }]);
     const espelho = await service.consultar(3, 7, '2026-11');
     expect(espelho.dias).toContainEqual(expect.objectContaining({ data: '2026-11-03', minutosRealizados: 480, minutosAbonados: 0, saldoOperacionalMinutos: 0 }));
+  });
+
+  it('resume o RH em consultas fixas por equipe, incluindo jornada noturna e pendência', async () => {
+    const data = new Date('2026-11-03T00:00:00Z');
+    prisma.usuario.findMany.mockResolvedValue([{ id: 7, nome: 'Ana' }, { id: 8, nome: 'Beto' }]);
+    prisma.registroPonto.findMany.mockResolvedValue([
+      { usuarioId: 7, tipo: 'ENTRADA', registradoEm: new Date('2026-11-03T21:00:00Z'), dataOperacional: data },
+      { usuarioId: 7, tipo: 'SAIDA', registradoEm: new Date('2026-11-04T05:00:00Z'), dataOperacional: data },
+      { usuarioId: 8, tipo: 'ENTRADA', registradoEm: new Date('2026-11-03T11:00:00Z'), dataOperacional: data },
+    ]);
+    prisma.escalaTrabalho.findMany.mockResolvedValue([{ usuarioId: 7, vigenciaInicio: new Date('2026-11-01T00:00:00Z'), vigenciaFim: null, dias: [{ diaSemana: 2, trabalha: true, entradaPrevista: '18:00', saidaPrevista: '02:00', toleranciaMinutos: 0 }] }]);
+
+    const resumo = await service.resumirRh(3, '2026-11');
+
+    expect(resumo).toEqual(expect.objectContaining({ totalColaboradores: 2, totalPendentes: 1, colaboradores: expect.arrayContaining([
+      expect.objectContaining({ usuarioId: 7, minutosRealizados: 480, diasPendentes: 0 }),
+      expect.objectContaining({ usuarioId: 8, pendente: true, diasPendentes: 1 }),
+    ]) }));
+    for (const metodo of [prisma.registroPonto.findMany, prisma.escalaTrabalho.findMany, prisma.atestado.findMany, prisma.classificacaoAusencia.findMany, prisma.lancamentoBancoHoras.findMany]) {
+      expect(metodo).toHaveBeenCalledTimes(1);
+      expect(metodo).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ restauranteId: 3, usuarioId: { in: [7, 8] } }) }));
+    }
   });
 });
