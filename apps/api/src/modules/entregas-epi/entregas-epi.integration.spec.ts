@@ -87,18 +87,33 @@ d('entrega física + custódia + aceite eletrônico (HTTP + PostgreSQL real)', (
     expect(await prisma.aceiteTermoEpi.count({ where: { entregaId: id } })).toBe(0);
   });
 
-  it('admin EPI lista somente posições EPI ativas do tenant', async () => {
-    const own = await posicao(A, 3); const other = await posicao(B, 4);
-    const ownMaterial = await prisma.materialAlmoxarifado.findUniqueOrThrow({ where: { id: own.materialId } });
-    await prisma.materialAlmoxarifado.update({ where: { id: ownMaterial.id }, data: { categoria: 'UNIFORME' } });
+  it('admin EPI lista somente posições EPI ativas do tenant, inclusive SUPER_ADMIN selecionado', async () => {
+    const epi = await posicao(A, 3); const other = await posicao(B, 4);
+    const categorias = await Promise.all((['UNIFORME', 'FERRAMENTA', 'OUTRO'] as const).map(async (categoria) => {
+      const p = await posicao(A, 2);
+      await prisma.materialAlmoxarifado.update({ where: { id: p.materialId }, data: { categoria } });
+      return p;
+    }));
+    const idsNaoEpi = categorias.map((p) => p.id);
     const response = await http().get('/api/v1/admin/entregas-epi/materiais').set(auth(tk.adminA)).expect(200);
-    expect(response.body).toEqual(expect.arrayContaining([expect.objectContaining({ id: own.id, saldo: '3', material: expect.objectContaining({ id: own.materialId }) })]));
+    expect(response.body.map((x: { id: number }) => x.id)).toContain(epi.id);
+    expect(response.body.map((x: { id: number }) => x.id)).not.toEqual(expect.arrayContaining(idsNaoEpi));
+    expect(response.body.every((x: { material: { categoria: string } }) => x.material.categoria === 'EPI')).toBe(true);
     expect(response.body.map((x: { id: number }) => x.id)).not.toContain(other.id);
     await http().get('/api/v1/admin/entregas-epi/materiais').set(auth(tk.adminB)).expect(200).expect((r) => expect(r.body.map((x: { id: number }) => x.id)).toContain(other.id));
     await prisma.restaurante.update({ where: { id: A }, data: { moduloAlmoxarifadoEpi: false } });
     try { await http().get('/api/v1/admin/entregas-epi/materiais').set(auth(tk.adminA)).expect(403); } finally { await prisma.restaurante.update({ where: { id: A }, data: { moduloAlmoxarifadoEpi: true } }); }
     await http().get('/api/v1/admin/entregas-epi/materiais').set(auth(tk.superAdmin)).expect(400);
-    await http().get(`/api/v1/admin/entregas-epi/materiais?restauranteId=${A}`).set(auth(tk.superAdmin)).expect(200);
+    const selected = await http().get(`/api/v1/admin/entregas-epi/materiais?restauranteId=${A}`).set(auth(tk.superAdmin)).expect(200);
+    expect(selected.body.map((x: { id: number }) => x.id)).toContain(epi.id);
+    expect(selected.body.map((x: { id: number }) => x.id)).not.toEqual(expect.arrayContaining(idsNaoEpi));
+  });
+
+  it('criação rejeita posição cujo material não é EPI', async () => {
+    const p = await posicao(A, 3);
+    await prisma.materialAlmoxarifado.update({ where: { id: p.materialId }, data: { categoria: 'UNIFORME' } });
+    await criarRaw({ funcionarioId: ids.colabA, chaveIdempotencia: key(), itens: [{ posicaoId: p.id, quantidade: 1 }] }).expect(400);
+    expect(await prisma.entregaEpi.count({ where: { restauranteId: A, itens: { some: { posicaoId: p.id } } } })).toBe(0);
   });
 
   it('entrega física baixa saldo, cria movimento SAIDA, custódia e evento; criação não baixa saldo', async () => {

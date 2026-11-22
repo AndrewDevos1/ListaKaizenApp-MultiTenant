@@ -48,9 +48,9 @@ describe('EntregasEpiService', () => {
     await expect(service.criar(3, { id: 8, role: 'ADMIN' }, { funcionarioId: 7, chaveIdempotencia: 'req-1', itens: [{ posicaoId: 10, quantidade: 1 }] })).rejects.toBeInstanceOf(ConflictException);
   });
 
-  it('bloqueia custódia para snapshot histórico zero', async () => {
-    prisma.entregaEpi.findFirst.mockResolvedValue({ id: 99, statusFisico: 'PREPARADA', statusAceite: 'PENDENTE', funcionarioId: 7, itens: [{ id: 1, valorReferenciaSnapshot: '0' }] });
-    await expect(service.confirmarEntregaFisica(3, 99, { id: 8, role: 'ADMIN' }, 'physical-zero')).rejects.toBeInstanceOf(ConflictException);
+  it.each([['zero', '0'], ['NULL', null]])('bloqueia custódia para snapshot histórico %s', async (_caso, valorReferenciaSnapshot) => {
+    prisma.entregaEpi.findFirst.mockResolvedValue({ id: 99, statusFisico: 'PREPARADA', statusAceite: 'PENDENTE', funcionarioId: 7, itens: [{ id: 1, valorReferenciaSnapshot }] });
+    await expect(service.confirmarEntregaFisica(3, 99, { id: 8, role: 'ADMIN' }, 'physical-invalid')).rejects.toBeInstanceOf(ConflictException);
     expect(prisma.custodiaEpiItem.create).not.toHaveBeenCalled();
   });
 

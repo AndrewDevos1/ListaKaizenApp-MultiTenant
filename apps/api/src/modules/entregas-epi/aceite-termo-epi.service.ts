@@ -69,8 +69,8 @@ export class AceiteTermoEpiService {
     const existing = await this.prisma.aceiteTermoEpi.findFirst({ where: { entregaId, restauranteId, funcionarioId } });
     if (existing) { if (isReplay(existing)) return existing; throw new ConflictException('Entrega já possui aceite com outro payload'); }
     if (entrega.status === 'CANCELADO' || entrega.statusAceite !== 'PENDENTE' || entrega.statusFisico !== 'ENTREGUE') throw new ConflictException('Entrega física confirmada e aceite pendente são obrigatórios');
-    if (entrega.itens.some((item) => new Prisma.Decimal(item.valorReferenciaSnapshot).lessThanOrEqualTo(0))) throw new ConflictException('Snapshot de valor pendente de saneamento; termo bloqueado');
-    const aceitoEm = new Date(); const itens = entrega.itens.map((item) => ({ nome: item.materialNomeSnapshot, categoria: String(item.categoriaSnapshot), quantidade: item.quantidade.toString(), valorReferencia: item.valorReferenciaSnapshot.toString(), condicao: item.condicaoSnapshot, variante: item.varianteSnapshot, retornavel: item.retornavelSnapshot }));
+    if (entrega.itens.some((item) => item.valorReferenciaSnapshot === null || new Prisma.Decimal(item.valorReferenciaSnapshot).lessThanOrEqualTo(0))) throw new ConflictException('Snapshot de valor pendente de saneamento; termo bloqueado');
+    const aceitoEm = new Date(); const itens = entrega.itens.map((item) => ({ nome: item.materialNomeSnapshot, categoria: String(item.categoriaSnapshot), quantidade: item.quantidade.toString(), valorReferencia: item.valorReferenciaSnapshot!.toString(), condicao: item.condicaoSnapshot, variante: item.varianteSnapshot, retornavel: item.retornavelSnapshot }));
     const staged = await this.pdf.stage(await this.pdf.generate({ termoTexto: termo.texto, termoVersao: termo.versao, colaboradorNome: entrega.funcionario.nome, aceitoEm, itens, signature: input.assinatura, metodo, hashTermo: termo.hashTermo }));
     let promoted = false;
     try {

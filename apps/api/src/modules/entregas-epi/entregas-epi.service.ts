@@ -27,6 +27,7 @@ export class EntregasEpiService {
       for (const item of dto.itens) {
         const posicao = await tx.posicaoMaterialAlmoxarifado.findFirst({ where: { id: item.posicaoId, restauranteId, ativo: true }, include: { material: true, variante: true } });
         if (!posicao) throw new NotFoundException('Posição não encontrada');
+        if (posicao.material.categoria !== 'EPI') throw new BadRequestException('Posição não é material EPI');
         itens.push({ posicaoId: posicao.id, materialId: posicao.materialId, varianteId: posicao.varianteId, quantidade: item.quantidade, materialNomeSnapshot: posicao.material.nome, categoriaSnapshot: posicao.material.categoria, valorReferenciaSnapshot: posicao.material.valorReferencia, condicaoSnapshot: 'Conforme entregue', retornavelSnapshot: posicao.material.retornavel, varianteSnapshot: posicao.variante ? JSON.stringify(posicao.variante) : null });
       }
       const entrega = await tx.entregaEpi.create({ data: { restauranteId, funcionarioId: dto.funcionarioId, criadoPorId: criador.id, chaveIdempotencia: dto.chaveIdempotencia, hashCriacao, observacoes: this.normalized(dto.observacoes) || null, itens: { create: itens } } });
@@ -41,7 +42,7 @@ export class EntregasEpiService {
     }
   }
 
-  listarMateriaisEpi(restauranteId: number) { return this.prisma.posicaoMaterialAlmoxarifado.findMany({ where: { restauranteId, ativo: true, material: { ativo: true } }, include: { material: { select: { id: true, nome: true, categoria: true, retornavel: true, valorReferencia: true } }, variante: { select: { id: true, tamanho: true, descricao: true } } }, orderBy: [{ material: { nome: 'asc' } }, { id: 'asc' }] }); }
+  listarMateriaisEpi(restauranteId: number) { return this.prisma.posicaoMaterialAlmoxarifado.findMany({ where: { restauranteId, ativo: true, material: { ativo: true, categoria: 'EPI' } }, include: { material: { select: { id: true, nome: true, categoria: true, retornavel: true, valorReferencia: true } }, variante: { select: { id: true, tamanho: true, descricao: true } } }, orderBy: [{ material: { nome: 'asc' } }, { id: 'asc' }] }); }
 
   listar(restauranteId: number, funcionarioId?: number) { return this.prisma.entregaEpi.findMany({ where: { restauranteId, ...(funcionarioId ? { funcionarioId } : {}) }, include: { itens: true, eventos: { orderBy: { criadoEm: 'asc' } }, custodias: true, aceiteTermo: { select: { id: true, termoId: true, aceitoEm: true, hashPdf: true } } }, orderBy: { criadoEm: 'desc' } }); }
   listarCustodias(restauranteId: number, funcionarioId?: number) {
@@ -70,7 +71,7 @@ export class EntregasEpiService {
       }
       if (entrega.statusFisico !== 'PREPARADA') throw new ConflictException('Entrega não está preparada');
       if (entrega.statusAceite === 'RECUSADO') throw new ConflictException('Entrega recusada eletronicamente; não pode ser confirmada fisicamente');
-      if (entrega.itens.some((item) => new Prisma.Decimal(item.valorReferenciaSnapshot).lessThanOrEqualTo(0))) throw new ConflictException('Snapshot de valor pendente de saneamento; custódia bloqueada');
+      if (entrega.itens.some((item) => item.valorReferenciaSnapshot === null || new Prisma.Decimal(item.valorReferenciaSnapshot).lessThanOrEqualTo(0))) throw new ConflictException('Snapshot de valor pendente de saneamento; custódia bloqueada');
       const itens = [...entrega.itens].sort((a, b) => a.posicaoId - b.posicaoId);
       const locked: Record<number, any> = {};
       for (const item of itens) {

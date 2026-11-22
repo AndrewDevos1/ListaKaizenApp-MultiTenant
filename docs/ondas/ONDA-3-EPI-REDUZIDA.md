@@ -1,6 +1,6 @@
 # Onda 3 — EPI reduzida
 
-Commit candidato: `4fad52e245715934071fac50ff946320e739a18f`.
+Commit candidato: `HEAD` deste commit local.
 
 ## Evidências executadas
 
@@ -17,7 +17,9 @@ Commit candidato: `4fad52e245715934071fac50ff946320e739a18f`.
 - `POST /collaborator/entregas-epi/:id/aceitar` retorna 404 e mantém aceite pendente sem PDF.
 - `GET /admin/entregas-epi/materiais` restringe tenant, RBAC, flag e `SUPER_ADMIN` com `restauranteId` selecionado.
 - Snapshot de R$120 permanece em termo/custódia após catálogo mudar para R$150.
-- Snapshot zero bloqueia custódia e termo; migration falha explicitamente para termo assinado com snapshot inválido.
+- GET de materiais retorna somente categoria EPI; criação rejeita posição não EPI.
+- Snapshot R$120 permanece em termo/custódia após catálogo mudar a R$150.
+- NULL/zero legado bloqueia custódia e termo; migration corretiva preserva NULL, nunca usa catálogo atual, aborta termo assinado inválido.
 
 ## Inventário Prisma
 

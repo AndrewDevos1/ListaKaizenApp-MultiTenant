@@ -41,8 +41,8 @@ describe('AceiteTermoEpiService', () => {
     expect(pdf.discard).toHaveBeenCalledWith(staged);
     expect(pdf.promote).not.toHaveBeenCalled();
   });
-  it('bloqueia termo para snapshot histórico zero sem gerar PDF', async () => {
-    prisma.entregaEpi.findFirst.mockResolvedValue({ ...entrega, itens: [{ ...entrega.itens[0], valorReferenciaSnapshot: '0' }] });
+  it.each([['zero', '0'], ['NULL', null]])('bloqueia termo para snapshot histórico %s sem gerar PDF', async (_caso, valorReferenciaSnapshot) => {
+    prisma.entregaEpi.findFirst.mockResolvedValue({ ...entrega, itens: [{ ...entrega.itens[0], valorReferenciaSnapshot }] });
     await expect(service.aceitar(3, 7, 9, input)).rejects.toMatchObject({ status: 409 });
     expect(pdf.generate).not.toHaveBeenCalled();
   });
