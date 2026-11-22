@@ -68,8 +68,15 @@ export class ChecklistsService {
 
   async marcarItem(checklistItemId: number, restauranteId: number) {
     return this.prisma.$transaction(async (tx) => {
-      const item = await tx.checklistItem.findFirst({ where: { id: checklistItemId, checklist: { restauranteId, status: StatusChecklist.ABERTO } } });
-      if (!item) throw new NotFoundException('Item de checklist não encontrado ou checklist finalizado');
+      const [item] = await tx.$queryRaw<Array<{ marcado: boolean; status: StatusChecklist }>>`
+        SELECT ci.marcado, c.status
+        FROM checklist_itens ci
+        JOIN checklists c ON c.id = ci.checklist_id
+        WHERE ci.id = ${checklistItemId} AND c.restaurante_id = ${restauranteId}
+        FOR UPDATE OF c, ci
+      `;
+      if (!item) throw new NotFoundException('Item de checklist não encontrado');
+      if (item.status !== StatusChecklist.ABERTO) throw new BadRequestException('Checklist já está finalizado');
       return tx.checklistItem.update({ where: { id: checklistItemId }, data: { marcado: !item.marcado }, include: { item: { select: itemSelect } } });
     });
   }

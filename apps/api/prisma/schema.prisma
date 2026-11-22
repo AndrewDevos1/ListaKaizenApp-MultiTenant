@@ -838,7 +838,7 @@ model CotacaoItem {
 
 model Checklist {
   id                  Int             @id @default(autoincrement())
-  submissaoId         Int?            @map("submissao_id")
+  submissaoId         Int?            @unique(map: "checklists_submissao_id_key") @map("submissao_id")
   listaRapidaId       Int?            @map("lista_rapida_id")
   nomeSnapshot        String?         @map("nome_snapshot")
   observacoesSnapshot String?         @map("observacoes_snapshot")

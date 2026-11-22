@@ -7,8 +7,9 @@
 - Itens preservam snapshots de nome, unidade e observações; itens temporários não exigem catálogo.
 - Conversão ignora descartados, rejeita lista vazia ou quantidade negativa.
 - Criação por submissão bloqueia origem, relê estado, inclui apenas pedidos `APROVADO`; unicidade resolve corrida.
-- Finalizar, reabrir e marcar respeitam estado `ABERTO`; transições usam atualização condicional.
-- Lista/detalhe mantêm origem histórica; WhatsApp separa `COMPRADOS` e `PENDENTES`.
+- Finalizar, reabrir e marcar respeitam estado `ABERTO`; toggle bloqueia checklist/item na mesma transação.
+- Migração posterior preenche snapshots de checklists históricos somente pelas fontes relacionais disponíveis.
+- Detalhe gera, copia ou abre texto codificado em `wa.me`; nenhuma mensagem é enviada.
 
 ## Rotas
 

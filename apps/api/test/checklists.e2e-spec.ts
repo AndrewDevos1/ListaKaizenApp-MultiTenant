@@ -100,5 +100,12 @@ d('checklists #121 (HTTP + PostgreSQL real)', () => {
     const finalizados = await Promise.all([request(app.getHttpServer()).put(`/api/v1/admin/checklists/${checklist.id}/finalizar`).set('Authorization', `Bearer ${adminToken}`), request(app.getHttpServer()).put(`/api/v1/admin/checklists/${checklist.id}/finalizar`).set('Authorization', `Bearer ${adminToken}`)]);
     expect(finalizados.map((r) => r.status).sort()).toEqual([200, 400]);
     await request(app.getHttpServer()).put(`/api/v1/admin/checklists/${checklist.id}/reabrir`).set('Authorization', `Bearer ${adminToken}`).expect(200);
+    const checklistItem = checklist.itens[0];
+    const toggles = await Promise.all([
+      request(app.getHttpServer()).put(`/api/v1/admin/checklist-itens/${checklistItem.id}/marcar`).set('Authorization', `Bearer ${adminToken}`),
+      request(app.getHttpServer()).put(`/api/v1/admin/checklist-itens/${checklistItem.id}/marcar`).set('Authorization', `Bearer ${adminToken}`),
+    ]);
+    expect(toggles.map((response) => response.status).sort()).toEqual([200, 200]);
+    expect((await prisma.checklistItem.findUniqueOrThrow({ where: { id: checklistItem.id } })).marcado).toBe(false);
   });
 });

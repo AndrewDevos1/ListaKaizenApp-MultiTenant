@@ -18,6 +18,7 @@
     "db:push": "prisma db push",
     "test:migrations": "bash scripts/test-migrate-deploy.sh",
     "test:snapshot-legacy-migration": "bash scripts/test-snapshot-legacy-migration.sh",
+    "test:checklist-snapshot-legacy-migration": "bash scripts/test-checklist-snapshot-legacy-migration.sh",
     "db:studio": "prisma studio",
     "db:seed": "ts-node prisma/seed.ts",
     "postinstall": "npx prisma generate"
