@@ -34,6 +34,16 @@ describe('CotacoesService', () => {
     expect(tx.cotacao.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ itens: { create: [{ itemId: 100, fornecedorId: 9, qtdSolicitada: 7 }] } }) }));
   });
 
+  it('não cria cotação legado quando fornecedorId é zero', async () => {
+    const { prisma, service } = makeService();
+    const tx = { fornecedor: { findFirst: jest.fn().mockResolvedValue(null) }, cotacao: { create: jest.fn() } };
+    prisma.submissao.findMany.mockResolvedValue([]);
+    prisma.$transaction.mockImplementation(async (callback: (trx: typeof tx) => Promise<unknown>) => callback(tx));
+
+    await expect(service.create(10, { fornecedorId: 0 })).rejects.toBeInstanceOf(NotFoundException);
+    expect(tx.cotacao.create).not.toHaveBeenCalled();
+  });
+
   it('gera deficits do fornecedor selecionado, soma refs por item e ignora saldo suficiente ou outro fornecedor', async () => {
     const { prisma, service } = makeService();
     const tx = {

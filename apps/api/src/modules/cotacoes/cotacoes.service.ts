@@ -11,7 +11,7 @@ export class CotacoesService {
   constructor(private prisma: PrismaService) {}
 
   async create(restauranteId: number, dto: CreateCotacaoDto) {
-    if (dto.fornecedorId) return this.createPorDeficit(restauranteId, dto);
+    if (dto.fornecedorId !== undefined) return this.createPorDeficit(restauranteId, dto);
     const { titulo, submissaoIds } = dto;
     let itens: { itemId: number; fornecedorId?: number | null; qtdSolicitada: number }[] = [];
     if (submissaoIds?.length) {
