@@ -956,7 +956,7 @@ export default function AdminSubmissoesPage() {
                             </>
                           )}
 
-                          {!s.arquivada && s.status !== 'PENDENTE' && (
+                          {!s.arquivada && s.status !== 'PENDENTE' && s.status !== 'CANCELADO' && (
                             <Button
                               size="sm"
                               variant="outline-warning"
@@ -971,7 +971,7 @@ export default function AdminSubmissoesPage() {
                             </Button>
                           )}
 
-                          {!s.arquivada && (
+                          {!s.arquivada && s.status !== 'CANCELADO' && (
                             <Button
                               size="sm"
                               variant="outline-secondary"
