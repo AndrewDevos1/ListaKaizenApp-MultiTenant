@@ -807,78 +807,107 @@ export class ListasService {
     return { items_criados, items_duplicados };
   }
 
-  async copyItems(listaId: number, dto: CopyMoveItemsDto, restauranteId: number) {
-    await this.findOne(listaId, restauranteId);
-
+  private async transferItems(
+    listaId: number,
+    dto: CopyMoveItemsDto,
+    restauranteId: number,
+    mover: boolean,
+  ) {
     if (!dto.listaDestinoId && !dto.nomeNovaLista) {
       throw new BadRequestException('Informe listaDestinoId ou nomeNovaLista');
     }
-
-    let listaDestinoId = dto.listaDestinoId;
-
-    // Cria lista de destino se necessário
-    if (dto.nomeNovaLista) {
-      const novaLista = await this.prisma.lista.create({
-        data: {
-          nome: dto.nomeNovaLista,
-          restauranteId,
-          areaId: dto.areaId ?? null,
-        },
-      });
-      listaDestinoId = novaLista.id;
+    if (dto.listaDestinoId === listaId) {
+      throw new BadRequestException('A lista de destino deve ser diferente da origem');
+    }
+    if (new Set(dto.itemRefIds).size !== dto.itemRefIds.length) {
+      throw new BadRequestException('IDs de itens devem ser únicos');
     }
 
-    // Busca refs da origem
-    const refs = await this.prisma.listaItemRef.findMany({
-      where: { id: { in: dto.itemRefIds }, listaId },
-    });
-
-    let itens_ignorados = 0;
-    const itens_ignorados_lista: string[] = [];
-
-    for (const ref of refs) {
-      const existing = await this.prisma.listaItemRef.findUnique({
-        where: { listaId_itemId: { listaId: listaDestinoId!, itemId: ref.itemId } },
+    return this.prisma.$transaction(async (tx) => {
+      const origem = await tx.lista.findFirst({
+        where: { id: listaId, restauranteId, deletado: false },
       });
-      if (existing) {
-        // Pega o nome do item para reportar
-        const item = await this.prisma.item.findUnique({ where: { id: ref.itemId }, select: { nome: true } });
-        itens_ignorados++;
-        itens_ignorados_lista.push(item?.nome ?? String(ref.itemId));
-        continue;
+      if (!origem) throw new NotFoundException('Lista de origem não encontrada');
+
+      let destino = dto.listaDestinoId
+        ? await tx.lista.findFirst({
+            where: { id: dto.listaDestinoId, restauranteId, deletado: false },
+          })
+        : null;
+      if (dto.listaDestinoId && !destino) {
+        throw new NotFoundException('Lista de destino não encontrada');
       }
-      await this.prisma.listaItemRef.create({
-        data: {
-          listaId: listaDestinoId!,
-          itemId: ref.itemId,
-          quantidadeMinima: ref.quantidadeMinima,
-          quantidadeAtual: 0,
-          qtdFardo: ref.qtdFardo,
-        },
-      });
-    }
+      if (dto.nomeNovaLista) {
+        if (dto.areaId) {
+          const area = await tx.area.findFirst({ where: { id: dto.areaId, restauranteId } });
+          if (!area) throw new NotFoundException('Área não encontrada');
+        }
+        destino = await tx.lista.create({
+          data: { nome: dto.nomeNovaLista, restauranteId, areaId: dto.areaId ?? null },
+        });
+      }
 
-    return {
-      message: `${refs.length - itens_ignorados} itens copiados`,
-      listaDestinoId,
-      itens_ignorados,
-      itens_ignorados_lista,
-    };
+      const itemRefIds = [...new Set(dto.itemRefIds)];
+      const refs = await tx.listaItemRef.findMany({
+        where: { id: { in: itemRefIds }, listaId },
+        include: { item: { select: { nome: true } } },
+      });
+      if (refs.length !== itemRefIds.length) {
+        throw new NotFoundException('Item não encontrado na lista de origem');
+      }
+
+      const itens_ignorados_lista: string[] = [];
+      const refsMovidos: number[] = [];
+      for (const ref of refs) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${destino!.id}::int, ${ref.itemId}::int)`;
+        const existente = await tx.listaItemRef.findUnique({
+          where: { listaId_itemId: { listaId: destino!.id, itemId: ref.itemId } },
+        });
+        if (existente) {
+          itens_ignorados_lista.push(ref.item.nome);
+          continue;
+        }
+        await tx.listaItemRef.create({
+          data: {
+            listaId: destino!.id,
+            itemId: ref.itemId,
+            quantidadeAtual: ref.quantidadeAtual,
+            quantidadeMinima: ref.quantidadeMinima,
+            usaThreshold: ref.usaThreshold,
+            qtdFardo: ref.qtdFardo,
+          },
+        });
+        refsMovidos.push(ref.id);
+      }
+      if (mover && refsMovidos.length) {
+        await tx.listaItemRef.deleteMany({
+          where: { id: { in: refsMovidos }, listaId },
+        });
+      }
+
+      const itens_movidos = refsMovidos.length;
+      const itens_ignorados = itens_ignorados_lista.length;
+      const verbo = mover ? 'movido(s)' : 'copiado(s)';
+      const message = `${itens_movidos} item(ns) ${verbo} com sucesso${
+        itens_ignorados ? `. ${itens_ignorados} item(ns) ignorado(s) por já existirem` : ''
+      }`;
+      return {
+        message,
+        [mover ? 'itens_movidos' : 'itens_copiados']: itens_movidos,
+        itens_ignorados,
+        itens_ignorados_lista,
+        lista_destino_id: destino!.id,
+        lista_destino_nome: destino!.nome,
+      };
+    });
+  }
+
+  async copyItems(listaId: number, dto: CopyMoveItemsDto, restauranteId: number) {
+    return this.transferItems(listaId, dto, restauranteId, false);
   }
 
   async moveItems(listaId: number, dto: CopyMoveItemsDto, restauranteId: number) {
-    const result = await this.copyItems(listaId, dto, restauranteId);
-
-    // Remove os refs da origem que foram copiados com sucesso
-    const refsCopiados = result.itens_ignorados_lista.length === 0
-      ? dto.itemRefIds
-      : dto.itemRefIds; // Remove todos da origem independente de duplicatas
-
-    await this.prisma.listaItemRef.deleteMany({
-      where: { id: { in: refsCopiados }, listaId },
-    });
-
-    return { ...result, message: `${dto.itemRefIds.length - result.itens_ignorados} itens movidos` };
+    return this.transferItems(listaId, dto, restauranteId, true);
   }
 
   // Tarefa 1.3 — Submeter lista (colaborador)

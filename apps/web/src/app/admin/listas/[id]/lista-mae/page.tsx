@@ -160,6 +160,10 @@ export default function ListaMaePage() {
     message: string;
     itens_ignorados: number;
     itens_ignorados_lista: string[];
+    lista_destino_id: number;
+    lista_destino_nome: string;
+    itens_copiados?: number;
+    itens_movidos?: number;
   } | null>(null);
 
   // ── Data fetching ──────────────────────────────────────────────────────
@@ -1076,6 +1080,7 @@ export default function ListaMaePage() {
           {cmResult && (
             <>
               <Alert variant="success">{cmResult.message}</Alert>
+              <p className="text-muted small">Destino: {cmResult.lista_destino_nome} (#{cmResult.lista_destino_id})</p>
               {cmResult.itens_ignorados > 0 && (
                 <>
                   <p className="text-muted small mb-1">

@@ -1,4 +1,4 @@
-import { ConflictException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import { StatusSubmissao } from '@prisma/client';
 import { ListasService } from './listas.service';
 
@@ -11,6 +11,10 @@ describe('ListasService', () => {
       lista: {
         findMany: jest.fn(),
         findFirst: jest.fn(),
+        create: jest.fn(),
+      },
+      area: {
+        findFirst: jest.fn(),
       },
       listaColaborador: {
         findFirst: jest.fn(),
@@ -22,6 +26,9 @@ describe('ListasService', () => {
       listaItemRef: {
         findMany: jest.fn(),
         update: jest.fn(),
+        findUnique: jest.fn(),
+        create: jest.fn(),
+        deleteMany: jest.fn(),
       },
       submissao: {
         create: jest.fn(),
@@ -291,6 +298,121 @@ describe('ListasService', () => {
     );
     expect(prisma.listaItemRef.create).not.toHaveBeenCalled();
   });
+
+  it('move preserva estado e mantém duplicata na origem', async () => {
+    const { prisma, service } = makeService();
+    prisma.lista.findFirst
+      .mockResolvedValueOnce({ id: 1, restauranteId: 7, nome: 'Origem' })
+      .mockResolvedValueOnce({ id: 2, restauranteId: 7, nome: 'Destino' });
+    prisma.listaItemRef.findMany.mockResolvedValue([
+      { id: 11, itemId: 101, quantidadeAtual: 4, quantidadeMinima: 9, usaThreshold: false, qtdFardo: 12, item: { nome: 'A' } },
+      { id: 12, itemId: 102, quantidadeAtual: 2, quantidadeMinima: 8, usaThreshold: true, qtdFardo: null, item: { nome: 'B' } },
+    ]);
+    prisma.listaItemRef.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ id: 91 });
+    prisma.listaItemRef.create.mockResolvedValue({ id: 99 });
+    prisma.listaItemRef.deleteMany.mockResolvedValue({ count: 1 });
+
+    await expect(service.moveItems(1, { itemRefIds: [11, 12], listaDestinoId: 2 }, 7)).resolves.toEqual({
+      message: '1 item(ns) movido(s) com sucesso. 1 item(ns) ignorado(s) por já existirem',
+      itens_movidos: 1,
+      itens_ignorados: 1,
+      itens_ignorados_lista: ['B'],
+      lista_destino_id: 2,
+      lista_destino_nome: 'Destino',
+    });
+    expect(prisma.listaItemRef.create).toHaveBeenCalledWith({ data: {
+      listaId: 2, itemId: 101, quantidadeAtual: 4, quantidadeMinima: 9, usaThreshold: false, qtdFardo: 12,
+    } });
+    expect(prisma.listaItemRef.deleteMany).toHaveBeenCalledWith({ where: { id: { in: [11] }, listaId: 1 } });
+  });
+
+  it('copy rejeita mesma origem e destino antes de escrever', async () => {
+    const { prisma, service } = makeService();
+    await expect(service.copyItems(1, { itemRefIds: [11], listaDestinoId: 1 }, 7)).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('copy rejeita lista destino de outro tenant atomicamente', async () => {
+    const { prisma, service } = makeService();
+    prisma.lista.findFirst
+      .mockResolvedValueOnce({ id: 1, restauranteId: 7, nome: 'Origem' })
+      .mockResolvedValueOnce(null);
+
+    await expect(service.copyItems(1, { itemRefIds: [11], listaDestinoId: 2 }, 7)).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.listaItemRef.create).not.toHaveBeenCalled();
+  });
+
+  it('copy rejeita IDs de refs duplicados antes de criar destino', async () => {
+    const { prisma, service } = makeService();
+
+    await expect(service.copyItems(1, { itemRefIds: [11, 11], nomeNovaLista: 'Destino' }, 7)).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('copy serializa concorrência por destino e item antes de consultar/criar', async () => {
+    const { prisma, service } = makeService();
+    prisma.lista.findFirst
+      .mockResolvedValueOnce({ id: 1, restauranteId: 7, nome: 'Origem' })
+      .mockResolvedValueOnce({ id: 2, restauranteId: 7, nome: 'Destino' });
+    prisma.listaItemRef.findMany.mockResolvedValue([
+      { id: 11, itemId: 101, quantidadeAtual: 4, quantidadeMinima: 9, usaThreshold: false, qtdFardo: 12, item: { nome: 'A' } },
+    ]);
+    prisma.listaItemRef.findUnique.mockResolvedValue({ id: 91 });
+
+    await expect(service.moveItems(1, { itemRefIds: [11], listaDestinoId: 2 }, 7)).resolves.toMatchObject({
+      itens_movidos: 0,
+      itens_ignorados: 1,
+      itens_ignorados_lista: ['A'],
+    });
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.listaItemRef.create).not.toHaveBeenCalled();
+    expect(prisma.listaItemRef.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('copy para nova lista preserva todo estado da ref e resposta', async () => {
+    const { prisma, service } = makeService();
+    prisma.lista.findFirst.mockResolvedValueOnce({ id: 1, restauranteId: 7, nome: 'Origem' });
+    prisma.lista.create.mockResolvedValue({ id: 2, restauranteId: 7, nome: 'Nova' });
+    prisma.listaItemRef.findMany.mockResolvedValue([
+      { id: 11, itemId: 101, quantidadeAtual: 4, quantidadeMinima: 9, usaThreshold: false, qtdFardo: 12, item: { nome: 'A' } },
+    ]);
+    prisma.listaItemRef.findUnique.mockResolvedValue(null);
+
+    await expect(service.copyItems(1, { itemRefIds: [11], nomeNovaLista: 'Nova' }, 7)).resolves.toEqual({
+      message: '1 item(ns) copiado(s) com sucesso',
+      itens_copiados: 1,
+      itens_ignorados: 0,
+      itens_ignorados_lista: [],
+      lista_destino_id: 2,
+      lista_destino_nome: 'Nova',
+    });
+    expect(prisma.listaItemRef.create).toHaveBeenCalledWith({ data: {
+      listaId: 2, itemId: 101, quantidadeAtual: 4, quantidadeMinima: 9, usaThreshold: false, qtdFardo: 12,
+    } });
+  });
+
+  it('copy para nova lista rejeita área de outro tenant antes de criar lista', async () => {
+    const { prisma, service } = makeService();
+    prisma.lista.findFirst.mockResolvedValueOnce({ id: 1, restauranteId: 7, nome: 'Origem' });
+    prisma.area.findFirst.mockResolvedValue(null);
+
+    await expect(service.copyItems(1, { itemRefIds: [11], nomeNovaLista: 'Nova', areaId: 9 }, 7)).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.lista.create).not.toHaveBeenCalled();
+  });
+
+  it('copy rejeita refs ausentes da origem antes de escrever', async () => {
+    const { prisma, service } = makeService();
+    prisma.lista.findFirst
+      .mockResolvedValueOnce({ id: 1, restauranteId: 7, nome: 'Origem' })
+      .mockResolvedValueOnce({ id: 2, restauranteId: 7, nome: 'Destino' });
+    prisma.listaItemRef.findMany.mockResolvedValue([]);
+
+    await expect(service.copyItems(1, { itemRefIds: [11], listaDestinoId: 2 }, 7)).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.listaItemRef.create).not.toHaveBeenCalled();
+  });
+
 
   it('submeterLista recusa nova submissão enquanto há PENDENTE da mesma lista/usuário', async () => {
     const { prisma, service } = makeService();

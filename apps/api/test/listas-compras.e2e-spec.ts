@@ -426,6 +426,76 @@ describeDb('E2E Listas de Compras (API + PostgreSQL descartável)', () => {
     });
   });
 
+  it('L7 copiar/mover: persiste estado, isola tenant, rejeita entradas inválidas e serializa corrida', async () => {
+    const origem = await post(adm1, '/listas', { nome: 'Origem cópia E2E' });
+    const destino = await post(adm1, '/listas', { nome: 'Destino cópia E2E' });
+    const externa = await post(adm2, '/listas', { nome: 'Destino externo cópia E2E' });
+    const item = await post(adm1, '/items', { nome: 'Item cópia E2E', unidadeMedida: 'cx' });
+    const ref = await post(adm1, `/listas/${origem.body.id}/itens`, { itemId: item.body.id, quantidadeMinima: 9 });
+    await prisma.listaItemRef.update({
+      where: { id: ref.body.id },
+      data: { quantidadeAtual: 4, usaThreshold: false, qtdFardo: 12 },
+    });
+    expect((await prisma.listaItemRef.findUniqueOrThrow({ where: { id: ref.body.id } }))).toMatchObject({
+      quantidadeAtual: 4, quantidadeMinima: 9, usaThreshold: false, qtdFardo: 12,
+    });
+
+    await rep.step('L7 copiar/mover', 'copy persiste resposta e todos os campos; GET posterior confirma recarga', async () => {
+      const r = await post(adm1, `/listas/${origem.body.id}/itens/copiar`, { itemRefIds: [ref.body.id], listaDestinoId: destino.body.id });
+      expect(r.status).toBe(201);
+      expect(r.body).toMatchObject({ itens_copiados: 1, itens_ignorados: 0, lista_destino_id: destino.body.id, lista_destino_nome: 'Destino cópia E2E' });
+      const persistido = await prisma.listaItemRef.findUniqueOrThrow({ where: { listaId_itemId: { listaId: destino.body.id, itemId: item.body.id } } });
+      expect(persistido).toMatchObject({ quantidadeAtual: 4, quantidadeMinima: 9, usaThreshold: false, qtdFardo: 12 });
+      const reload = await get(adm1, `/listas/${destino.body.id}/lista-mae`);
+      expect(reload.status).toBe(200);
+      expect(reload.body.itensRef).toEqual(expect.arrayContaining([expect.objectContaining({ itemId: item.body.id, quantidadeAtual: 4, quantidadeMinima: 9, usaThreshold: false, qtdFardo: 12 })]));
+      return { http: '201/200', efeito: 'resposta, PostgreSQL e recarga preservam estado integral' };
+    });
+
+    await rep.step('L7 copiar/mover', 'destino de outro tenant, ref ausente e IDs duplicados => 404/404/400 sem escrita', async () => {
+      const before = await prisma.listaItemRef.count({ where: { listaId: origem.body.id } });
+      const cross = await post(adm1, `/listas/${origem.body.id}/itens/copiar`, { itemRefIds: [ref.body.id], listaDestinoId: externa.body.id });
+      const missing = await post(adm1, `/listas/${origem.body.id}/itens/copiar`, { itemRefIds: [999999999], listaDestinoId: destino.body.id });
+      const duplicate = await post(adm1, `/listas/${origem.body.id}/itens/copiar`, { itemRefIds: [ref.body.id, ref.body.id], nomeNovaLista: 'Não criada' });
+      expect([cross.status, missing.status, duplicate.status]).toEqual([404, 404, 400]);
+      expect(await prisma.lista.count({ where: { restauranteId: L1.id, nome: 'Não criada' } })).toBe(0);
+      expect(await prisma.listaItemRef.count({ where: { listaId: origem.body.id } })).toBe(before);
+      return { http: '404/404/400', efeito: 'tenant, origem e duplicatas barrados sem efeitos' };
+    });
+
+    await rep.step('L7 copiar/mover', 'duas cópias simultâneas retornam cópia/ignorado e geram uma única ref', async () => {
+      const corrida = await post(adm1, '/listas', { nome: 'Destino corrida copy E2E' });
+      const rs = await Promise.all(Array.from({ length: 2 }, () => post(adm1, `/listas/${origem.body.id}/itens/copiar`, { itemRefIds: [ref.body.id], listaDestinoId: corrida.body.id })));
+      expect(rs.map((r) => r.status)).toEqual([201, 201]);
+      expect(rs.map((r) => r.body.itens_copiados).sort()).toEqual([0, 1]);
+      expect(rs.map((r) => r.body.itens_ignorados).sort()).toEqual([0, 1]);
+      expect(await prisma.listaItemRef.count({ where: { listaId: corrida.body.id, itemId: item.body.id } })).toBe(1);
+      expect(await prisma.listaItemRef.count({ where: { listaId: origem.body.id, itemId: item.body.id } })).toBe(1);
+      return { http: '201x2', efeito: 'lock PostgreSQL: 1 cópia, 1 ignorado, origem preservada' };
+    });
+
+    await rep.step('L7 copiar/mover', 'duas movidas simultâneas deixam uma ref destino e removem origem somente uma vez', async () => {
+      const itemMover = await post(adm1, '/items', { nome: 'Item mover corrida E2E', unidadeMedida: 'cx' });
+      const refMover = await post(adm1, `/listas/${origem.body.id}/itens`, { itemId: itemMover.body.id, quantidadeMinima: 7 });
+      const corrida = await post(adm1, '/listas', { nome: 'Destino corrida move E2E' });
+      const rs = await Promise.all(Array.from({ length: 2 }, () => post(adm1, `/listas/${origem.body.id}/itens/mover`, { itemRefIds: [refMover.body.id], listaDestinoId: corrida.body.id })));
+      expect(rs.map((r) => r.status)).toEqual([201, 201]);
+      expect(await prisma.listaItemRef.count({ where: { listaId: corrida.body.id, itemId: itemMover.body.id } })).toBe(1);
+      expect(await prisma.listaItemRef.count({ where: { listaId: origem.body.id, itemId: itemMover.body.id } })).toBe(0);
+      return { http: '201x2', efeito: 'lock e transação: destino único; origem removida somente pelo move vencedor' };
+    });
+
+    await rep.step('L7 copiar/mover', 'falha após criar nova lista faz rollback da lista destino e preserva origem', async () => {
+      const nome = 'Destino rollback E2E';
+      const before = await prisma.listaItemRef.findUniqueOrThrow({ where: { id: ref.body.id } });
+      const r = await post(adm1, `/listas/${origem.body.id}/itens/mover`, { itemRefIds: [ref.body.id, 999999999], nomeNovaLista: nome });
+      expect(r.status).toBe(404);
+      expect(await prisma.lista.count({ where: { restauranteId: L1.id, nome } })).toBe(0);
+      expect(await prisma.listaItemRef.findUniqueOrThrow({ where: { id: ref.body.id } })).toMatchObject({ id: before.id, listaId: origem.body.id });
+      return { http: '404', efeito: 'rollback PostgreSQL remove nova lista; origem permanece' };
+    });
+  });
+
   it('L6 correção de submissão PENDENTE: colaborador não duplica; ADMIN corrige; estados decididos preservados', async () => {
     const lista = await post(adm1, '/listas', { nome: 'Lista Correção PENDENTE E2E', colaboradorIds: [col1Id] });
     const lid = lista.body.id as number;
