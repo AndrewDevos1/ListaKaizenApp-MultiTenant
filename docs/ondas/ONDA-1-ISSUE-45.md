@@ -18,7 +18,7 @@ Todos os locks de submissão incluem `restaurante_id`.
 
 ## Prova PostgreSQL
 
-A suíte usa dois `PrismaClient`/conexões. Hook A sinaliza somente após `FOR UPDATE`; hook B sinaliza na tentativa do mesmo lock. Sem `sleep`: B fica pendente até liberação explícita de A. Asserts persistidos:
+A suíte usa dois `PrismaClient`/conexões. Hook A sinaliza somente após `FOR UPDATE`; antes de liberar A, a suíte observa B no servidor em `pg_stat_activity` com `wait_event_type='Lock'`. O polling de 10ms é observacional (com timeout de deadlock), não sincronização; B fica pendente até liberação explícita de A. Asserts persistidos:
 
 - edição×edição: referência `3`, pedido pendente `7`.
 - edição×aprovar: submissão/pedido `APROVADO`.
