@@ -615,7 +615,7 @@ export class ListasService {
       orderBy: { item: { nome: 'asc' } },
     });
     const escapeCsv = (value: string | number) => {
-      const text = String(value);
+      const text = String(value).replace(/\r?\n/g, '\r\n');
       return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
     };
     const header = 'nome,unidade,quantidade_atual,quantidade_minima';
@@ -656,7 +656,7 @@ export class ListasService {
 
   private csvItems(texto: string) {
     const rows = this.parseCsv(texto);
-    const header = rows.shift()?.map((v) => v.trim().toLowerCase());
+    const header = rows.shift();
     const legacy = ['nome', 'unidade', 'quantidade_atual', 'quantidade_minima'];
     const modern = ['nome', 'unidade', 'quantidade_minima'];
     const isLegacy = JSON.stringify(header) === JSON.stringify(legacy);
@@ -668,7 +668,7 @@ export class ListasService {
       const [nomeRaw, unidadeRaw, atualRaw, minimoRaw] = isLegacy ? row : [row[0], row[1], '0', row[2]];
       const nome = nomeRaw.trim(), unidade = unidadeRaw.trim();
       const quantidadeAtual = Number(atualRaw), quantidadeMinima = Number(minimoRaw);
-      if (!nome || !unidade || !Number.isFinite(quantidadeAtual) || !Number.isFinite(quantidadeMinima) || quantidadeAtual < 0 || quantidadeMinima < 0 || nomes.has(nome.toLocaleLowerCase())) throw new BadRequestException(`Linha ${index + 2} inválida`);
+      if (!nome || !unidade || !atualRaw.trim() || !minimoRaw.trim() || !Number.isFinite(quantidadeAtual) || !Number.isFinite(quantidadeMinima) || quantidadeAtual < 0 || quantidadeMinima < 0 || nomes.has(nome.toLocaleLowerCase())) throw new BadRequestException(`Linha ${index + 2} inválida`);
       nomes.add(nome.toLocaleLowerCase());
       return { nome, unidade, quantidadeAtual, quantidadeMinima };
     });

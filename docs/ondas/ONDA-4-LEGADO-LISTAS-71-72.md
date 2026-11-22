@@ -11,10 +11,10 @@
 ## #72
 
 - Exportação usa cabeçalho `nome,unidade,quantidade_atual,quantidade_minima`, CRLF e escaping RFC4180.
-- Importação aceita somente os cabeçalhos legado de quatro colunas e moderno de três colunas; valida todo o CSV antes da transação.
-- `add` preserva referências existentes; `replace` substitui somente as referências da lista dentro da transação. Itens ausentes são criados no tenant com lock transacional por nome normalizado.
+- Importação aceita literalmente somente os cabeçalhos legado `nome,unidade,quantidade_atual,quantidade_minima` e moderno `nome,unidade,quantidade_minima`; espaços, caixa ou ordem diferentes são inválidos. Valida todo o CSV antes da transação.
+- Campos numéricos obrigatórios rejeitam vazio ou somente espaços. `add` preserva referências existentes; `replace` substitui somente as referências da lista dentro da transação. Itens ausentes são criados no tenant com lock transacional por nome normalizado.
 - API cria lista por CSV em `POST /listas/import-csv`; a tela permite modo adicionar/substituir e criar nova lista por CSV.
 - E2E PostgreSQL cobre round-trip com vírgula/aspas/quebra de linha, sintaxe CSV inválida, cabeçalhos inválidos, atomicidade e isolamento entre tenants.
-- Gates executados: unit service (23 testes) e E2E listas/compras (11 testes) em PostgreSQL descartável `kaizen72_test`.
+- Gates executados: unit service (24 testes) e E2E listas/compras (11 testes) em PostgreSQL descartável `listas_csv72fix_test`.
 - Browser autenticado: BLOCKED, indisponível neste ambiente.
 

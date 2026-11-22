@@ -123,11 +123,11 @@ describeDb('E2E Listas de Compras (API + PostgreSQL descartável)', () => {
     await prisma.listaItemRef.create({ data: { listaId: origem.body.id, itemId: item.id, quantidadeAtual: 7, quantidadeMinima: 3 } });
     const exported = await get(adm1, `/listas/${origem.body.id}/export-csv`);
     expect(exported.status).toBe(200);
-    expect(exported.body.csv).toBe('nome,unidade,quantidade_atual,quantidade_minima\r\n"Café, ""especial""\nmoído",kg,7,3');
+    expect(exported.body.csv).toBe('nome,unidade,quantidade_atual,quantidade_minima\r\n"Café, ""especial""\r\nmoído",kg,7,3');
     const imported = await post(adm1, `/listas/${destino.body.id}/import-csv`, { texto: exported.body.csv });
     expect(imported.status).toBe(201);
     expect(await prisma.listaItemRef.findFirstOrThrow({ where: { listaId: destino.body.id }, include: { item: true } })).toMatchObject({
-      quantidadeAtual: 7, quantidadeMinima: 3, item: { id: item.id, unidadeMedida: 'kg' },
+      quantidadeAtual: 7, quantidadeMinima: 3, item: { nome: 'Café, "especial"\r\nmoído', unidadeMedida: 'kg' },
     });
   });
 
@@ -141,6 +141,11 @@ describeDb('E2E Listas de Compras (API + PostgreSQL descartável)', () => {
       'nome,unidade,quantidade_atual,quantidade_minima\n"válido"x,kg,1,2',
       'unidade,nome,quantidade_minima\nkg,Invertido,1',
       'nome,unidade,quantidade_minima,extra\nExtra,kg,1,x',
+      'nome ,unidade,quantidade_atual,quantidade_minima\nEspaço,kg,1,2',
+      'nome,unidade,quantidade_atual,quantidade_minima\nAtual vazio,kg,,2',
+      'nome,unidade,quantidade_atual,quantidade_minima\nAtual espaços,kg,   ,2',
+      'nome,unidade,quantidade_atual,quantidade_minima\nMínimo vazio,kg,1,',
+      'nome,unidade,quantidade_atual,quantidade_minima\nMínimo espaços,kg,1,   ',
     ]) {
       expect((await post(adm1, `/listas/${lista.body.id}/import-csv`, { modo: 'replace', texto })).status).toBe(400);
       expect(await prisma.listaItemRef.findMany({ where: { listaId: lista.body.id }, orderBy: { id: 'asc' } })).toEqual(antes);

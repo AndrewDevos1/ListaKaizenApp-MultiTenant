@@ -458,6 +458,16 @@ describe('ListasService', () => {
     await expect(service.exportCsv(1, 7)).resolves.toEqual({ csv: 'nome,unidade,quantidade_atual,quantidade_minima\r\n"A, ""B""",kg,2,3' });
   });
 
+  it('CSV exportado normaliza quebra de linha interna para CRLF', async () => {
+    const { prisma, service } = makeService();
+    jest.spyOn(service, 'findOne').mockResolvedValue({ id: 1 } as any);
+    prisma.listaItemRef.findMany.mockResolvedValue([{ quantidadeAtual: 2, quantidadeMinima: 3, item: { nome: 'A\nB', unidadeMedida: 'kg' } }]);
+
+    await expect(service.exportCsv(1, 7)).resolves.toEqual({
+      csv: 'nome,unidade,quantidade_atual,quantidade_minima\r\n"A\r\nB",kg,2,3',
+    });
+  });
+
   it('submeterLista recusa nova submissão enquanto há PENDENTE da mesma lista/usuário', async () => {
     const { prisma, service } = makeService();
     prisma.listaColaborador.findFirst.mockResolvedValue({ id: 1 });
