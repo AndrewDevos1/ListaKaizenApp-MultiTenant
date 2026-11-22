@@ -211,6 +211,31 @@ export async function registrarSubmissaoEmLoteConsolidado(
   return loteAberto.id;
 }
 
+export async function removerSubmissaoDeLoteConsolidado(
+  prisma: PrismaService,
+  submissaoId: number,
+) {
+  const participacao = await prisma.submissaoConsolidadaParticipante.findFirst({
+    where: { submissaoAtualId: submissaoId },
+    select: { loteId: true, listaId: true },
+  });
+
+  if (!participacao) {
+    return;
+  }
+
+  await prisma.submissaoConsolidadaParticipante.update({
+    where: {
+      loteId_listaId: {
+        loteId: participacao.loteId,
+        listaId: participacao.listaId,
+      },
+    },
+    data: { recebida: false, submissaoAtualId: null },
+  });
+  await recalcularStatusLoteAberto(prisma, participacao.loteId);
+}
+
 export async function recalcularLotesPorSubmissao(
   prisma: PrismaService,
   submissaoId: number,

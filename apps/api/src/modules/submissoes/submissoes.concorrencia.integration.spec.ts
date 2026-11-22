@@ -6,6 +6,7 @@ import {
   UserRole,
 } from "@prisma/client";
 import { SubmissoesService } from "./submissoes.service";
+import { registrarSubmissaoEmLoteConsolidado } from "./lote-consolidado.helper";
 import { isDisposableTestDatabaseUrl } from "./disposable-test-db";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -374,6 +375,72 @@ d("SubmissoesService.editarSubmissao (PostgreSQL real)", () => {
       },
     );
     expect(resultado).toMatchObject({ status: "rejected", reason: expect.any(BadRequestException) });
+  });
+
+  it("cancelar participante de lote pronto o torna faltante e reenvio recompõe o lote", async () => {
+    const c = await criarCenario();
+    const grupo = await prisma.listaGrupo.create({
+      data: { restauranteId: c.restauranteId, nome: `${tag}_grupo_${c.submissaoId}` },
+    });
+    const primeira = await prisma.lista.update({
+      where: { id: (await prisma.submissao.findUniqueOrThrow({ where: { id: c.submissaoId } })).listaId },
+      data: { grupoId: grupo.id },
+    });
+    const segunda = await prisma.lista.create({
+      data: { nome: `${tag}_segunda_${c.submissaoId}`, restauranteId: c.restauranteId, grupoId: grupo.id },
+    });
+    const item = await prisma.item.create({
+      data: { nome: `${tag}_item_lote_${c.submissaoId}`, unidadeMedida: "un", restauranteId: c.restauranteId },
+    });
+    const segundaSubmissao = await prisma.submissao.create({
+      data: {
+        listaId: segunda.id,
+        usuarioId: c.usuarioId,
+        restauranteId: c.restauranteId,
+        pedidos: { create: { itemId: item.id, qtdSolicitada: 1 } },
+      },
+    });
+
+    await registrarSubmissaoEmLoteConsolidado(prisma as any, {
+      submissaoId: c.submissaoId, listaId: primeira.id, restauranteId: c.restauranteId,
+    });
+    const loteId = await registrarSubmissaoEmLoteConsolidado(prisma as any, {
+      submissaoId: segundaSubmissao.id, listaId: segunda.id, restauranteId: c.restauranteId,
+    });
+    expect((await prisma.submissaoConsolidadaLote.findUniqueOrThrow({ where: { id: loteId! } })).status).toBe("PRONTO_PARA_APROVAR");
+
+    await service().cancelarSubmissaoColaborador(c.submissaoId, c.usuarioId, c.restauranteId, {});
+
+    const aposCancelamento = await prisma.submissaoConsolidadaLote.findUniqueOrThrow({
+      where: { id: loteId! }, include: { participantes: { orderBy: { listaId: "asc" } } },
+    });
+    expect(aposCancelamento.status).toBe("AGUARDANDO_SUBLISTAS");
+    expect(aposCancelamento.participantes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ listaId: primeira.id, recebida: false, submissaoAtualId: null }),
+      expect.objectContaining({ listaId: segunda.id, recebida: true, submissaoAtualId: segundaSubmissao.id }),
+    ]));
+
+    const reenviada = await prisma.submissao.create({
+      data: {
+        listaId: primeira.id,
+        usuarioId: c.usuarioId,
+        restauranteId: c.restauranteId,
+        pedidos: { create: { itemId: c.itemId, qtdSolicitada: 1 } },
+      },
+    });
+    await registrarSubmissaoEmLoteConsolidado(prisma as any, {
+      submissaoId: reenviada.id, listaId: primeira.id, restauranteId: c.restauranteId,
+    });
+    const recomposto = await prisma.submissaoConsolidadaLote.findUniqueOrThrow({
+      where: { id: loteId! }, include: { participantes: true },
+    });
+    expect(recomposto.status).toBe("PRONTO_PARA_APROVAR");
+    expect(recomposto.participantes.find((p) => p.listaId === primeira.id)).toMatchObject({
+      recebida: true, submissaoAtualId: reenviada.id,
+    });
+    await service().aprovarLoteConsolidado(loteId!, c.restauranteId, c.usuarioId);
+    expect((await prisma.submissao.findUniqueOrThrow({ where: { id: c.submissaoId } })).status).toBe(StatusSubmissao.CANCELADO);
+    expect((await prisma.submissao.findUniqueOrThrow({ where: { id: reenviada.id } })).status).toBe(StatusSubmissao.APROVADO);
   });
 
   it("tenant A não edita submissão do tenant B", async () => {

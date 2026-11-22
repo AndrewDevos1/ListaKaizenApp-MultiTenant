@@ -104,6 +104,7 @@ export default function CollaboratorSubmissoesPage() {
               <option value="REJEITADO">Rejeitado</option>
               <option value="PARCIAL">Parcialmente Aprovado</option>
               <option value="ARQUIVADO">Arquivado</option>
+              <option value="CANCELADO">Cancelado</option>
             </Form.Select>
           </Form.Group>
         </div>

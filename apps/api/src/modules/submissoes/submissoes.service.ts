@@ -22,7 +22,10 @@ import { ConfirmarRecebimentoDto } from './dto/confirmar-recebimento.dto';
 import { EditarSubmissaoDto } from './dto/editar-submissao.dto';
 import { CancelarSubmissaoDto } from './dto/cancelar-submissao.dto';
 import { NotificacoesService } from '../notificacoes/notificacoes.service';
-import { recalcularLotesPorSubmissao } from './lote-consolidado.helper';
+import {
+  recalcularLotesPorSubmissao,
+  removerSubmissaoDeLoteConsolidado,
+} from './lote-consolidado.helper';
 
 type StatusConsolidado =
   | 'AGUARDANDO_SUBLISTAS'
@@ -642,7 +645,13 @@ export class SubmissoesService {
   }
 
   async cancelarSubmissaoColaborador(id: number, usuarioId: number, restauranteId: number, dto: CancelarSubmissaoDto) {
+    const participacao = await this.prisma.submissaoConsolidadaParticipante.findFirst({
+      where: { submissaoAtualId: id },
+      select: { loteId: true },
+    });
     await this.prisma.$transaction(async (tx) => {
+      // Mantém a ordem do lote: lote antes da submissão, evitando ciclo com aprovação.
+      if (participacao) await this.lockLoteConsolidadoOrFail(tx, participacao.loteId, restauranteId);
       const submissao = await this.lockSubmissaoOrFail(tx, id, restauranteId);
       if (submissao.usuario_id !== usuarioId) throw new NotFoundException('Submissão não encontrada');
       if (submissao.status !== StatusSubmissao.PENDENTE) throw new BadRequestException('Apenas submissões PENDENTES podem ser canceladas');
@@ -650,7 +659,7 @@ export class SubmissoesService {
       await tx.pedido.updateMany({ where: { submissaoId: id, status: StatusPedido.PENDENTE }, data: { status: StatusPedido.REJEITADO } });
       await tx.submissao.update({ where: { id }, data: { status: StatusSubmissao.CANCELADO, canceladaEm: new Date(), canceladaPorId: usuarioId, motivoCancelamento: motivo } });
       await tx.appLog.create({ data: { acao: 'CANCELAR_SUBMISSAO', entidade: 'Submissao', entidadeId: id, restauranteId, usuarioId, detalhes: { motivo } } });
-      await recalcularLotesPorSubmissao(tx as PrismaService, id);
+      await removerSubmissaoDeLoteConsolidado(tx as PrismaService, id);
     });
     return this.findOneColaborador(id, usuarioId, restauranteId);
   }
