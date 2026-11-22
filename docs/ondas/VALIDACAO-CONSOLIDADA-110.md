@@ -53,13 +53,27 @@ Não houve edição de migrations nem de `_prisma_migrations`. Rollback foi some
 - #45 coberto no Jest completo: `submissoes.concorrencia.integration.spec.ts` passou.
 - Fluxos EPI, PDF e snapshot cobertos pelas suites de integração/serviço e pelo gate SQL de upgrade acima.
 
+## Revalidação de isolamento (SHA `366f290c5d907349faba60afa281b6503ceaa780`)
+
+Esta rodada não altera código, lockfile, migration ou manifesto. Ela corrige somente o artefato de validação #110: `node_modules` era symlink para `/home/devos/.hermes/cache/scratch/wave110/verified-source/node_modules`.
+
+- Confirmado por `lstat`/`readlink`; symlink removido sem `git clean`.
+- `npm ci --ignore-scripts` concluído no próprio worktree; `node_modules` é diretório, não symlink.
+- `require.resolve('react')` e `require.resolve('shared')`, a partir de `apps/web`, resolvem sob este worktree; `shared` resolve para `packages/shared/dist/index.js` local.
+- Diagnóstico prévio: `apps/web/package.json` declara `shared: "*"`; `packages/shared/package.json` expõe `dist`; `tsconfig` não contém alias para `shared`. Logo, a falha original era layout de dependência, não defeito de configuração do SHA.
+- `npm --workspace=shared run build`: PASS.
+- Web `tsc --noEmit`: PASS.
+- Web `eslint src --max-warnings=0`: FAIL, 0 errors e 113 warnings preexistentes; portanto não atende o gate estrito de 0 warnings.
+- `NEXT_PUBLIC_API_URL=http://127.0.0.1:9 npm run build --workspace=web`: PASS. O erro original `Can't resolve 'shared'` não ocorreu.
+- API Jest/DB não reexecutados: instalação foi congelada e sem scripts; nenhuma fonte, lockfile, Prisma schema/client ou migration foi alterado. O gate anterior permanece a evidência de API/DB.
+
 ## Impedimentos para promoção
 
-1. **Bloqueador técnico local:** Web build não resolve o pacote `shared`; corrigir/configurar o workspace e repetir build no SHA alterado.
-2. Browser e runtime deliberadamente não executados neste escopo; permanecem pendentes de agente responsável.
-3. Produção não autorizada: requer alvo explícito, backup jurídico/restaurável, retenção definida, CI do SHA final e aceite humano/browser.
-4. Lint Web tem 113 warnings baseline; não bloqueou por erro, mas requer saneamento/política antes de gate estrito `--max-warnings 0`.
+1. Web build corrigido por dependências isoladas; nenhum bloqueador de resolução `shared` permanece.
+2. Web lint estrito permanece pendente: 113 warnings, embora 0 errors.
+3. Browser e runtime deliberadamente não executados neste escopo; permanecem pendentes de agente responsável.
+4. Produção não autorizada: requer alvo explícito, backup jurídico/restaurável, retenção definida, CI do SHA final e aceite humano/browser.
 
 ## Decisão
 
-**NO-GO LOCAL #110**, exclusivamente pelo build Web falho. API, migration fresh/upgrade/rollback e backup/restore estão aprovados localmente. Revalidar todos os gates afetados após a correção do workspace Web.
+**NO-GO LOCAL #110 para gate estrito completo**, exclusivamente pelos 113 warnings Web. O NO-GO original por `Can't resolve 'shared'` foi reparado sem mudança de produto: Web tsc e build passaram com dependências locais isoladas. API, migration fresh/upgrade/rollback e backup/restore permanecem aprovados pela validação original.
