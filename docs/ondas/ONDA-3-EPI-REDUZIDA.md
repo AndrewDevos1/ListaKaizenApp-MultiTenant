@@ -6,7 +6,7 @@ Commit candidato: `HEAD` deste commit local.
 
 - Banco PostgreSQL novo descartável, container rotulado `owner=kaizen-wave3-epi-reduced`.
 - Banco PostgreSQL descartável novo: `prisma migrate deploy` aplicou 30 migrations; `prisma db seed` concluiu; `prisma migrate diff --from-url "$DATABASE_URL" --to-schema-datamodel prisma/schema.prisma --exit-code` retornou `No difference detected`.
-- `apps/api/scripts/test-snapshot-legacy-migration.sh`: exit 0, `OK: snapshot migration invariants`; preserva byte a byte a migration publicada `20261119120000` do hash `b369460`.
+- Gate executável: `cd apps/api && npm run test:snapshot-legacy-migration`: exit 0, `OK: snapshot legacy migration PostgreSQL gate`. Cria container PostgreSQL próprio com label `owner=kaizen-wave3-snapshot-test`, porta livre, senha aleatória não impressa, bancos `*_test` e cleanup em `trap`; aplica fresh `prisma migrate deploy` + `migrate diff`, constrói pré-201200 por migrations reais/`migrate resolve`, prova R$120 em entrega/custódia após catálogo R$150, NULL/zero legado sem reidratar, abort explícito para termo assinado inválido, CHECK 201300 por INSERT SQL e os downs 201200/201300 em bancos separados.
 - API Jest com `REQUIRE_DB_INTEGRATION=1`: 3 execuções, cada uma com 40 suites, 267 testes, zero skipped.
 - API `npx tsc --noEmit`, `npm run lint`, `npm run build`: concluídos.
 - A migration `20261120130000_materiais_almoxarifado_valor_referencia_positivo` aborta antes de alterar dados legado `<= 0`, exige saneamento manual auditado, então adiciona `materiais_almoxarifado_valor_referencia_positivo CHECK (valor_referencia > 0)`. Prisma não modela CHECK; a integração prova falha de INSERT SQL direto para zero e negativo.
