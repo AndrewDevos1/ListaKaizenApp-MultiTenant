@@ -855,6 +855,7 @@ export class ListasService {
       if (refs.length !== itemRefIds.length) {
         throw new NotFoundException('Item não encontrado na lista de origem');
       }
+      refs.sort((a, b) => a.itemId - b.itemId);
 
       const itens_ignorados_lista: string[] = [];
       const refsMovidos: number[] = [];

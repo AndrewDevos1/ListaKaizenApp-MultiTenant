@@ -351,6 +351,22 @@ describe('ListasService', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it('copy adquire locks por itemId ascendente independente da ordem pedida ou retornada', async () => {
+    const { prisma, service } = makeService();
+    prisma.lista.findFirst
+      .mockResolvedValueOnce({ id: 1, restauranteId: 7, nome: 'Origem' })
+      .mockResolvedValueOnce({ id: 2, restauranteId: 7, nome: 'Destino' });
+    prisma.listaItemRef.findMany.mockResolvedValue([
+      { id: 12, itemId: 202, quantidadeAtual: 2, quantidadeMinima: 8, usaThreshold: true, qtdFardo: null, item: { nome: 'B' } },
+      { id: 11, itemId: 101, quantidadeAtual: 4, quantidadeMinima: 9, usaThreshold: false, qtdFardo: 12, item: { nome: 'A' } },
+    ]);
+    prisma.listaItemRef.findUnique.mockResolvedValue({ id: 91 });
+
+    await service.copyItems(1, { itemRefIds: [12, 11], listaDestinoId: 2 }, 7);
+
+    expect(prisma.$executeRaw.mock.calls.map(([, , itemId]: any[]) => itemId)).toEqual([101, 202]);
+  });
+
   it('copy serializa concorrência por destino e item antes de consultar/criar', async () => {
     const { prisma, service } = makeService();
     prisma.lista.findFirst
