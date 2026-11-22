@@ -80,27 +80,39 @@ d('listas rápidas #115 (HTTP + PostgreSQL real)', () => {
   });
 
 
-  it('serializa decisão administrativa com edição ou descarte e cria notificação observável pelo autor', async () => {
+  it('serializa decisão administrativa com edição ou descarte sem alteração após aprovação', async () => {
     for (const operation of ['editar', 'descartar'] as const) {
-      const lista = await prisma.listaRapida.create({ data: { restauranteId, usuarioId: ownerId, nome: `Corrida ${operation} ${Date.now()}`, status: 'PENDENTE', itens: { create: [{ nome: 'Original' }] } }, include: { itens: true } });
-      const itemId = lista.itens[0].id;
-      const mutate = operation === 'editar'
-        ? request(app.getHttpServer()).put(`/api/v1/admin/listas-rapidas/itens/${itemId}`).set('Authorization', `Bearer ${adminToken}`).send({ nome: 'Alterado' })
-        : request(app.getHttpServer()).put(`/api/v1/admin/listas-rapidas/itens/${itemId}/descartar`).set('Authorization', `Bearer ${adminToken}`);
-      const [decide, changed] = await Promise.all([
-        request(app.getHttpServer()).put(`/api/v1/admin/listas-rapidas/${lista.id}/aprovar`).set('Authorization', `Bearer ${adminToken}`).send({ mensagemAdmin: 'Aprovada' }),
-        mutate,
-      ]);
-      expect([200, 409]).toContain(decide.status);
-      expect([200, 409]).toContain(changed.status);
-      const persisted = await prisma.listaRapida.findUniqueOrThrow({ where: { id: lista.id }, include: { itens: true } });
-      expect(persisted.status).toBe('APROVADO');
-      if (operation === 'editar') expect(persisted.itens[0].nome).toBe(changed.status === 200 ? 'Alterado' : 'Original');
-      else expect(persisted.itens[0].descartado).toBe(changed.status === 200);
-      const notificacoes = await request(app.getHttpServer()).get('/api/v1/notificacoes').set('Authorization', `Bearer ${token}`).expect(200);
-      expect(notificacoes.body).toEqual(expect.arrayContaining([
-        expect.objectContaining({ referenciaId: lista.id, tipo: 'LISTA_RAPIDA_APROVADA', deepLink: `/collaborator/listas-rapidas/${lista.id}` }),
-      ]));
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const lista = await prisma.listaRapida.create({ data: { restauranteId, usuarioId: ownerId, nome: `Corrida ${operation} ${attempt} ${Date.now()}`, status: 'PENDENTE', itens: { create: [{ nome: 'Original' }] } }, include: { itens: true } });
+        const itemId = lista.itens[0].id;
+        const mutate = operation === 'editar'
+          ? request(app.getHttpServer()).put(`/api/v1/admin/listas-rapidas/itens/${itemId}`).set('Authorization', `Bearer ${adminToken}`).send({ nome: 'Alterado' })
+          : request(app.getHttpServer()).put(`/api/v1/admin/listas-rapidas/itens/${itemId}/descartar`).set('Authorization', `Bearer ${adminToken}`);
+        const [decide, changed] = await Promise.all([
+          request(app.getHttpServer()).put(`/api/v1/admin/listas-rapidas/${lista.id}/aprovar`).set('Authorization', `Bearer ${adminToken}`).send({ mensagemAdmin: 'Aprovada' }),
+          mutate,
+        ]);
+        expect([[200, 409], [409, 200]]).toContainEqual([decide.status, changed.status]);
+
+        const persisted = await prisma.listaRapida.findUniqueOrThrow({ where: { id: lista.id }, include: { itens: true } });
+        if (decide.status === 200) {
+          expect(persisted.status).toBe('APROVADO');
+          if (operation === 'editar') expect(persisted.itens[0].nome).toBe('Original');
+          else expect(persisted.itens[0].descartado).toBe(false);
+          const notificacoes = await request(app.getHttpServer()).get('/api/v1/notificacoes').set('Authorization', `Bearer ${token}`).expect(200);
+          expect(notificacoes.body).toEqual(expect.arrayContaining([
+            expect.objectContaining({ referenciaId: lista.id, tipo: 'LISTA_RAPIDA_APROVADA', deepLink: `/collaborator/listas-rapidas/${lista.id}` }),
+          ]));
+        } else {
+          expect(persisted.status).toBe('PENDENTE');
+          if (operation === 'editar') expect(persisted.itens[0].nome).toBe('Alterado');
+          else expect(persisted.itens[0].descartado).toBe(true);
+          const notificacoes = await request(app.getHttpServer()).get('/api/v1/notificacoes').set('Authorization', `Bearer ${token}`).expect(200);
+          expect(notificacoes.body).not.toEqual(expect.arrayContaining([
+            expect.objectContaining({ referenciaId: lista.id, tipo: 'LISTA_RAPIDA_APROVADA' }),
+          ]));
+        }
+      }
     }
   });
 
