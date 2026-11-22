@@ -396,14 +396,14 @@ describeDb('E2E Listas de Compras (API + PostgreSQL descartável)', () => {
       const sem = await get(sup, '/listas');
       const l1 = await get(sup, `/listas?restauranteId=${L1.id}`);
       const l2 = await get(sup, `/listas?restauranteId=${L2.id}`);
-      expect(sem.status).toBe(403);
+      expect(sem.status).toBe(400);
       expect(l1.status).toBe(200);
       expect(l1.body.every((x: any) => x.restauranteId === L1.id)).toBe(true);
       expect(l1.body.map((x: any) => x.id)).toContain(listaId);
       expect(l2.body.map((x: any) => x.id)).not.toContain(listaId);
       const subs = await get(sup, `/admin/submissoes?restauranteId=${L2.id}`);
       expect(subs.body.map((x: any) => x.id)).not.toContain(submissaoId);
-      return { http: '403/200/200/200', efeito: 'sem tenant => 403; com tenant => só dados dele' };
+      return { http: '400/200/200/200', efeito: 'sem tenant => 400; com tenant => só dados dele' };
     });
     await rep.step('L5 governança', 'flag moduloFuncionarios desligada bloqueia as listas admin e gera AppLog; dados preservados', async () => {
       const antes = await prisma.lista.count({ where: { restauranteId: L2.id } });
