@@ -101,6 +101,74 @@ describeDb('E2E Listas de Compras (API + PostgreSQL descartável)', () => {
     });
   });
 
+
+  it('CSV legado cria Item no tenant e preserva atual, mínimo e unidade', async () => {
+    const lista = await post(adm1, '/listas', { nome: 'CSV legado E2E' });
+    expect(lista.status).toBe(201);
+    const imported = await post(adm1, `/listas/${lista.body.id}/import-csv`, {
+      texto: 'nome,unidade,quantidade_atual,quantidade_minima\r\n"Café, especial",kg,7,3',
+    });
+    expect(imported.status).toBe(201);
+    expect(imported.body).toMatchObject({ adicionados: 1, ignorados: 0 });
+    const ref = await prisma.listaItemRef.findFirstOrThrow({
+      where: { listaId: lista.body.id }, include: { item: true },
+    });
+    expect(ref).toMatchObject({ quantidadeAtual: 7, quantidadeMinima: 3, item: { nome: 'Café, especial', unidadeMedida: 'kg', restauranteId: L1.id } });
+  });
+
+  it('CSV exporta RFC4180 e importa round-trip com vírgula, aspas e quebra de linha', async () => {
+    const origem = await post(adm1, '/listas', { nome: 'CSV origem round-trip' });
+    const destino = await post(adm1, '/listas', { nome: 'CSV destino round-trip' });
+    const item = await prisma.item.create({ data: { nome: 'Café, "especial"\nmoído', unidadeMedida: 'kg', restauranteId: L1.id } });
+    await prisma.listaItemRef.create({ data: { listaId: origem.body.id, itemId: item.id, quantidadeAtual: 7, quantidadeMinima: 3 } });
+    const exported = await get(adm1, `/listas/${origem.body.id}/export-csv`);
+    expect(exported.status).toBe(200);
+    expect(exported.body.csv).toBe('nome,unidade,quantidade_atual,quantidade_minima\r\n"Café, ""especial""\nmoído",kg,7,3');
+    const imported = await post(adm1, `/listas/${destino.body.id}/import-csv`, { texto: exported.body.csv });
+    expect(imported.status).toBe(201);
+    expect(await prisma.listaItemRef.findFirstOrThrow({ where: { listaId: destino.body.id }, include: { item: true } })).toMatchObject({
+      quantidadeAtual: 7, quantidadeMinima: 3, item: { id: item.id, unidadeMedida: 'kg' },
+    });
+  });
+
+  it('CSV rejeita sintaxe e cabeçalho inválidos sem mutar; tenant B não importa lista A', async () => {
+    const lista = await post(adm1, '/listas', { nome: 'CSV atômico E2E' });
+    const item = await prisma.item.create({ data: { nome: 'Preservado CSV E2E', unidadeMedida: 'un', restauranteId: L1.id } });
+    await prisma.listaItemRef.create({ data: { listaId: lista.body.id, itemId: item.id, quantidadeAtual: 9, quantidadeMinima: 8 } });
+    const antes = await prisma.listaItemRef.findMany({ where: { listaId: lista.body.id }, orderBy: { id: 'asc' } });
+    for (const texto of [
+      'nome,unidade,quantidade_atual,quantidade_minima\n"quebrado,kg,1,2',
+      'nome,unidade,quantidade_atual,quantidade_minima\n"válido"x,kg,1,2',
+      'unidade,nome,quantidade_minima\nkg,Invertido,1',
+      'nome,unidade,quantidade_minima,extra\nExtra,kg,1,x',
+    ]) {
+      expect((await post(adm1, `/listas/${lista.body.id}/import-csv`, { modo: 'replace', texto })).status).toBe(400);
+      expect(await prisma.listaItemRef.findMany({ where: { listaId: lista.body.id }, orderBy: { id: 'asc' } })).toEqual(antes);
+    }
+    expect((await post(adm2, `/listas/${lista.body.id}/import-csv`, { texto: 'nome,unidade,quantidade_minima\nIntruso,un,1' })).status).toBe(404);
+    expect(await prisma.listaItemRef.findMany({ where: { listaId: lista.body.id }, orderBy: { id: 'asc' } })).toEqual(antes);
+  });
+
+
+  it('CSV valida antes de mutar, add preserva existente, replace troca somente refs da lista e cria lista moderna', async () => {
+    const alvo = await post(adm1, '/listas', { nome: 'CSV alvo E2E' });
+    const outra = await post(adm1, '/listas', { nome: 'CSV outra E2E' });
+    const existente = await prisma.item.create({ data: { nome: 'Existente CSV E2E', unidadeMedida: 'un', restauranteId: L1.id } });
+    await prisma.listaItemRef.create({ data: { listaId: alvo.body.id, itemId: existente.id, quantidadeAtual: 9, quantidadeMinima: 8 } });
+    await prisma.listaItemRef.create({ data: { listaId: outra.body.id, itemId: existente.id, quantidadeAtual: 6, quantidadeMinima: 5 } });
+    const antes = await prisma.listaItemRef.count({ where: { listaId: alvo.body.id } });
+    expect((await post(adm1, `/listas/${alvo.body.id}/import-csv`, { texto: 'nome,unidade,quantidade_atual,quantidade_minima\nInválido,kg,nan,1' })).status).toBe(400);
+    expect(await prisma.listaItemRef.count({ where: { listaId: alvo.body.id } })).toBe(antes);
+    const add = await post(adm1, `/listas/${alvo.body.id}/import-csv`, { texto: 'nome,unidade,quantidade_minima\nExistente CSV E2E,litro,2\nNovo moderno,kg,4' });
+    expect(add.status).toBe(201); expect(add.body).toMatchObject({ adicionados: 1, ignorados: 1, modo: 'add' });
+    expect(await prisma.listaItemRef.findFirstOrThrow({ where: { listaId: alvo.body.id, itemId: existente.id } })).toMatchObject({ quantidadeAtual: 9, quantidadeMinima: 8 });
+    const replace = await post(adm1, `/listas/${alvo.body.id}/import-csv`, { modo: 'replace', texto: 'nome,unidade,quantidade_atual,quantidade_minima\nSubstituto,caixa,2,1' });
+    expect(replace.status).toBe(201); expect(await prisma.listaItemRef.count({ where: { listaId: alvo.body.id } })).toBe(1);
+    expect(await prisma.listaItemRef.findFirstOrThrow({ where: { listaId: outra.body.id, itemId: existente.id } })).toMatchObject({ quantidadeAtual: 6, quantidadeMinima: 5 });
+    const criada = await post(adm1, '/listas/import-csv', { nome: 'Criada CSV E2E', texto: 'nome,unidade,quantidade_minima\nNova lista,un,3' });
+    expect(criada.status).toBe(201); expect(criada.body).toMatchObject({ adicionados: 1, lista: { restauranteId: L1.id, nome: 'Criada CSV E2E' } });
+  });
+
   it('L2 colaborador acessa só a sua lista, preenche estoque e envia a submissão', async () => {
     await rep.step('L2 colaborador', 'minhas-listas: col1 vê a lista; col2 (não atribuído) não vê', async () => {
       const a = await get(col1, '/collaborator/minhas-listas');

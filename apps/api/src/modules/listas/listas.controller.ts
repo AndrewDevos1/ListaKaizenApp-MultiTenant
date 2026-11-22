@@ -19,7 +19,7 @@ import { AddItemRefDto } from './dto/add-item-ref.dto';
 import { AtualizarEstoqueDto } from './dto/atualizar-estoque.dto';
 import { UpdateItemRefDto } from './dto/update-item-ref.dto';
 import { AssignColaboradoresDto } from './dto/assign-colaboradores.dto';
-import { ImportCsvDto } from './dto/import-csv.dto';
+import { CreateListaFromCsvDto, ImportCsvDto } from './dto/import-csv.dto';
 import { CurrentUser, Modulo, Roles, TenantId } from '../../common/decorators';
 import { ModuloGuard, RolesGuard, TenantGuard } from '../../common/guards';
 import { AddItemByNomeDto } from './dto/add-item-by-nome.dto';
@@ -232,6 +232,13 @@ export class ListasController {
     return this.listasService.exportCsv(listaId, restauranteId);
   }
 
+  @Post('import-csv')
+  @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
+  @ApiOperation({ summary: 'Criar lista a partir de CSV' })
+  createFromCsv(@Body() dto: CreateListaFromCsvDto, @TenantId() restauranteId: number) {
+    return this.listasService.createFromCsv(dto.nome, dto.texto, restauranteId);
+  }
+
   @Post(':id/import-csv')
   @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
   @ApiOperation({ summary: 'Importar itens para a lista via CSV' })
@@ -240,7 +247,7 @@ export class ListasController {
     @Body() dto: ImportCsvDto,
     @TenantId() restauranteId: number,
   ) {
-    return this.listasService.importFromCsv(listaId, dto.texto, restauranteId);
+    return this.listasService.importFromCsv(listaId, dto.texto, restauranteId, dto.modo);
   }
 
   // ── Lista Mãe ──────────────────────────────────────────────

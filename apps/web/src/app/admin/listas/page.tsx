@@ -121,6 +121,9 @@ export default function ListasPage() {
   // Modal import CSV
   const [showModalImport, setShowModalImport] = useState(false);
   const [listaImport, setListaImport] = useState<ListaSummary | null>(null);
+  const [modoImport, setModoImport] = useState<'add' | 'replace'>('add');
+  const [criarListaCsv, setCriarListaCsv] = useState(false);
+  const [nomeListaCsv, setNomeListaCsv] = useState('');
   const [importing, setImporting] = useState(false);
 
   // Modal grupos (criar/editar)
@@ -431,18 +434,33 @@ export default function ListasPage() {
   // Importar CSV
   const abrirImport = (lista: ListaSummary) => {
     setListaImport(lista);
+    setCriarListaCsv(false);
+    setModoImport('add');
+    setShowModalImport(true);
+  };
+
+  const abrirCriarPorCsv = () => {
+    setListaImport(null);
+    setCriarListaCsv(true);
+    setNomeListaCsv('');
     setShowModalImport(true);
   };
 
   const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !listaImport) return;
+    if (!file || (!listaImport && !criarListaCsv)) return;
+    if (criarListaCsv && !nomeListaCsv.trim()) {
+      setError('Informe o nome da nova lista');
+      return;
+    }
     setImporting(true);
     try {
       const texto = await file.text();
-      const { data } = await api.post(`/v1/listas/${listaImport.id}/import-csv`, { texto });
+      const { data } = criarListaCsv
+        ? await api.post('/v1/listas/import-csv', { nome: nomeListaCsv.trim(), texto })
+        : await api.post(`/v1/listas/${listaImport!.id}/import-csv`, { texto, modo: modoImport });
       setShowModalImport(false);
-      fetchListas();
+      await fetchListas();
       setError('');
       alert(`Importação concluída: ${data.adicionados} adicionados, ${data.ignorados} ignorados.`);
     } catch (err) {
@@ -671,6 +689,9 @@ export default function ListasPage() {
               onClick={abrirModalGrupo}
             >
               <FaLink className="me-1" /> Grupo
+            </Button>
+            <Button variant="outline-primary" onClick={abrirCriarPorCsv}>
+              <FaUpload className="me-1" /> Nova por CSV
             </Button>
             <Button variant="primary" onClick={() => setShowModalCriar(true)}>
               <FaPlus /> Nova Lista
@@ -1113,33 +1134,34 @@ export default function ListasPage() {
         {/* Modal Importar CSV */}
         <Modal show={showModalImport} onHide={() => setShowModalImport(false)}>
           <Modal.Header closeButton>
-            <Modal.Title>Importar CSV — {listaImport?.nome}</Modal.Title>
+            <Modal.Title>{criarListaCsv ? 'Nova lista por CSV' : `Importar CSV — ${listaImport?.nome}`}</Modal.Title>
           </Modal.Header>
           <Modal.Body>
             <p className="text-muted small mb-3">
-              O arquivo CSV deve ter as colunas: <code>nome,unidade,quantidade_minima</code>.<br />
-              Apenas itens já cadastrados serão importados. Duplicatas serão ignoradas.
+              Cabeçalho exato: <code>nome,unidade,quantidade_minima</code> ou <code>nome,unidade,quantidade_atual,quantidade_minima</code>.
             </p>
+            {criarListaCsv ? (
+              <Form.Group className="mb-3">
+                <Form.Label>Nome da lista</Form.Label>
+                <Form.Control value={nomeListaCsv} onChange={(e) => setNomeListaCsv(e.target.value)} disabled={importing} />
+              </Form.Group>
+            ) : (
+              <Form.Group className="mb-3">
+                <Form.Label>Modo</Form.Label>
+                <Form.Select value={modoImport} onChange={(e) => setModoImport(e.target.value as 'add' | 'replace')} disabled={importing}>
+                  <option value="add">Adicionar, preservando itens existentes</option>
+                  <option value="replace">Substituir todos os itens da lista</option>
+                </Form.Select>
+              </Form.Group>
+            )}
             <Form.Group>
               <Form.Label>Arquivo CSV</Form.Label>
-              <Form.Control
-                type="file"
-                accept=".csv,text/csv"
-                ref={fileInputRef}
-                onChange={handleImportFile}
-                disabled={importing}
-              />
+              <Form.Control type="file" accept=".csv,text/csv" ref={fileInputRef} onChange={handleImportFile} disabled={importing} />
             </Form.Group>
-            {importing && (
-              <div className="text-center mt-3">
-                <Spinner animation="border" size="sm" /> Importando...
-              </div>
-            )}
+            {importing && <div className="text-center mt-3"><Spinner animation="border" size="sm" /> Importando...</div>}
           </Modal.Body>
           <Modal.Footer>
-            <Button variant="secondary" onClick={() => setShowModalImport(false)}>
-              Fechar
-            </Button>
+            <Button variant="secondary" onClick={() => setShowModalImport(false)}>Fechar</Button>
           </Modal.Footer>
         </Modal>
 

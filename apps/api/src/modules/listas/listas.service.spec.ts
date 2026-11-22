@@ -451,6 +451,13 @@ describe('ListasService', () => {
   });
 
 
+  it('CSV v2 exporta RFC4180', async () => {
+    const { prisma, service } = makeService();
+    jest.spyOn(service, 'findOne').mockResolvedValue({ id: 1 } as any);
+    prisma.listaItemRef.findMany.mockResolvedValue([{ quantidadeAtual: 2, quantidadeMinima: 3, item: { nome: 'A, "B"', unidadeMedida: 'kg' } }]);
+    await expect(service.exportCsv(1, 7)).resolves.toEqual({ csv: 'nome,unidade,quantidade_atual,quantidade_minima\r\n"A, ""B""",kg,2,3' });
+  });
+
   it('submeterLista recusa nova submissão enquanto há PENDENTE da mesma lista/usuário', async () => {
     const { prisma, service } = makeService();
     prisma.listaColaborador.findFirst.mockResolvedValue({ id: 1 });

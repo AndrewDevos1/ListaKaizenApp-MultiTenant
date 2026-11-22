@@ -5,7 +5,7 @@ import {
   UnprocessableEntityException,
   BadRequestException,
 } from '@nestjs/common';
-import { StatusSubmissao } from '@prisma/client';
+import { Prisma, StatusSubmissao } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateListaDto } from './dto/create-lista.dto';
 import { UpdateListaDto } from './dto/update-lista.dto';
@@ -614,46 +614,99 @@ export class ListasService {
       include: { item: { select: { nome: true, unidadeMedida: true } } },
       orderBy: { item: { nome: 'asc' } },
     });
-    const header = 'nome,unidade,quantidade_minima';
-    const rows = itens.map(
-      (i) => `"${i.item.nome}","${i.item.unidadeMedida}",${i.quantidadeMinima}`,
-    );
-    return { csv: [header, ...rows].join('\n') };
+    const escapeCsv = (value: string | number) => {
+      const text = String(value);
+      return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+    };
+    const header = 'nome,unidade,quantidade_atual,quantidade_minima';
+    const rows = itens.map((i) => [
+      escapeCsv(i.item.nome),
+      escapeCsv(i.item.unidadeMedida),
+      escapeCsv(i.quantidadeAtual),
+      escapeCsv(i.quantidadeMinima),
+    ].join(','));
+    return { csv: [header, ...rows].join('\r\n') };
   }
 
-  // Importar itens de CSV
-  async importFromCsv(listaId: number, texto: string, restauranteId: number) {
-    await this.findOne(listaId, restauranteId);
-    const lines = texto.split('\n').map((l) => l.trim()).filter(Boolean);
-    const dataLines = lines[0]?.toLowerCase().startsWith('nome') ? lines.slice(1) : lines;
+  private parseCsv(texto: string) {
+    const rows: string[][] = [];
+    let row: string[] = [], value = '', quoted = false, afterQuote = false;
+    for (let i = 0; i < texto.length; i++) {
+      const char = texto[i];
+      if (quoted) {
+        if (char === '"' && texto[i + 1] === '"') { value += '"'; i++; }
+        else if (char === '"') { quoted = false; afterQuote = true; }
+        else value += char;
+      } else if (afterQuote) {
+        if (char === ',') { row.push(value); value = ''; afterQuote = false; }
+        else if (char === '\n') { row.push(value); rows.push(row); row = []; value = ''; afterQuote = false; }
+        else if (char === '\r' && texto[i + 1] === '\n') continue;
+        else throw new BadRequestException('CSV inválido');
+      } else if (char === '"') {
+        if (value) throw new BadRequestException('CSV inválido');
+        quoted = true;
+      } else if (char === ',') { row.push(value); value = ''; }
+      else if (char === '\n') { row.push(value.replace(/\r$/, '')); rows.push(row); row = []; value = ''; }
+      else value += char;
+    }
+    if (quoted) throw new BadRequestException('CSV inválido');
+    if (value || row.length || afterQuote) { row.push(value); rows.push(row); }
+    return rows.filter((r) => r.some((v) => v !== ''));
+  }
 
+  private csvItems(texto: string) {
+    const rows = this.parseCsv(texto);
+    const header = rows.shift()?.map((v) => v.trim().toLowerCase());
+    const legacy = ['nome', 'unidade', 'quantidade_atual', 'quantidade_minima'];
+    const modern = ['nome', 'unidade', 'quantidade_minima'];
+    const isLegacy = JSON.stringify(header) === JSON.stringify(legacy);
+    if (!isLegacy && JSON.stringify(header) !== JSON.stringify(modern)) throw new BadRequestException('Cabeçalho CSV inválido');
+    if (!rows.length) throw new BadRequestException('CSV sem itens');
+    const nomes = new Set<string>();
+    return rows.map((row, index) => {
+      if (row.length !== (isLegacy ? 4 : 3)) throw new BadRequestException(`Linha ${index + 2} inválida`);
+      const [nomeRaw, unidadeRaw, atualRaw, minimoRaw] = isLegacy ? row : [row[0], row[1], '0', row[2]];
+      const nome = nomeRaw.trim(), unidade = unidadeRaw.trim();
+      const quantidadeAtual = Number(atualRaw), quantidadeMinima = Number(minimoRaw);
+      if (!nome || !unidade || !Number.isFinite(quantidadeAtual) || !Number.isFinite(quantidadeMinima) || quantidadeAtual < 0 || quantidadeMinima < 0 || nomes.has(nome.toLocaleLowerCase())) throw new BadRequestException(`Linha ${index + 2} inválida`);
+      nomes.add(nome.toLocaleLowerCase());
+      return { nome, unidade, quantidadeAtual, quantidadeMinima };
+    });
+  }
+
+  private async importarCsv(tx: Prisma.TransactionClient, listaId: number, restauranteId: number, itens: Array<{ nome: string; unidade: string; quantidadeAtual: number; quantidadeMinima: number }>, modo: 'add' | 'replace') {
+    if (modo === 'replace') await tx.listaItemRef.deleteMany({ where: { listaId } });
     let adicionados = 0;
-    let ignorados = 0;
-
-    for (const line of dataLines) {
-      const cols = (line.match(/(?:"([^"]*)")|([^,]+)/g) ?? []).map((c) =>
-        c.replace(/^"|"$/g, '').trim(),
-      );
-      const nome = cols[0];
-      if (!nome) continue;
-      const quantidadeMinima = parseFloat(cols[2] || '0') || 0;
-
-      const item = await this.prisma.item.findFirst({
-        where: { nome: { equals: nome, mode: 'insensitive' }, restauranteId },
-      });
-      if (!item) { ignorados++; continue; }
-
-      const existing = await this.prisma.listaItemRef.findUnique({
-        where: { listaId_itemId: { listaId, itemId: item.id } },
-      });
-      if (existing) { ignorados++; continue; }
-
-      await this.prisma.listaItemRef.create({
-        data: { listaId, itemId: item.id, quantidadeMinima },
-      });
+    for (const linha of itens) {
+      const chaveItem = `${restauranteId}:${linha.nome.toLocaleLowerCase()}`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${chaveItem}, 0))`;
+      let item = await tx.item.findFirst({ where: { nome: { equals: linha.nome, mode: 'insensitive' }, restauranteId } });
+      if (!item) item = await tx.item.create({ data: { nome: linha.nome, unidadeMedida: linha.unidade, restauranteId } });
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`${listaId}:${item.id}`}, 0))`;
+      const existing = modo === 'add' && await tx.listaItemRef.findUnique({ where: { listaId_itemId: { listaId, itemId: item.id } } });
+      if (existing) continue;
+      await tx.listaItemRef.create({ data: { listaId, itemId: item.id, quantidadeAtual: linha.quantidadeAtual, quantidadeMinima: linha.quantidadeMinima } });
       adicionados++;
     }
-    return { adicionados, ignorados };
+    return { adicionados, ignorados: itens.length - adicionados, modo };
+  }
+
+  // Importar CSV legado (4 colunas) ou moderno (3 colunas).
+  async importFromCsv(listaId: number, texto: string, restauranteId: number, modo: 'add' | 'replace' = 'add') {
+    await this.findOne(listaId, restauranteId);
+    const itens = this.csvItems(texto);
+    return this.prisma.$transaction((tx) => this.importarCsv(tx, listaId, restauranteId, itens, modo));
+  }
+
+  async createFromCsv(nome: string, texto: string, restauranteId: number) {
+    const nomeLista = nome.trim();
+    if (!nomeLista) throw new BadRequestException('Nome da lista é obrigatório');
+    const itens = this.csvItems(texto);
+    return this.prisma.$transaction(async (tx) => {
+      const lista = await tx.lista.create({ data: { nome: nomeLista, restauranteId } });
+      const resultado = await this.importarCsv(tx, lista.id, restauranteId, itens, 'add');
+      return { lista, ...resultado };
+    });
   }
 
   // ── Lista Mãe ──────────────────────────────────────────────
