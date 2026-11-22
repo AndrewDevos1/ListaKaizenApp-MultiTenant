@@ -10,7 +10,7 @@ Geração de cotação por déficit de `ListaItemRef` para fornecedor selecionad
 - Sem déficit: responde conflito, não grava cotação.
 - Preço grava exclusivamente `CotacaoItem.precoUnitario`; não altera catálogo, histórico ou estoque.
 - Criação legado por `submissaoIds` preservada: somente pedidos `APROVADO`, agrupados por item.
-- Uma cotação aberta por fornecedor/tenant é a semântica controlada para repetição; referências são bloqueadas por ID crescente dentro da transação.
+- Uma cotação aberta por fornecedor/tenant é a semântica controlada para repetição; referências candidatas são lidas e bloqueadas numa única consulta `FOR UPDATE ORDER BY id`, portanto o déficit usa os valores posteriores a qualquer ajuste concorrente.
 
 ## UI
 

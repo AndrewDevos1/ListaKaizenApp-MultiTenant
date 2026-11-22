@@ -4,6 +4,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { CreateCotacaoDto } from './dto/create-cotacao.dto';
 import { UpdateCotacaoItemDto } from './dto/update-cotacao-item.dto';
 
+type ListaItemRefBloqueada = { itemId: number; quantidadeMinima: number; quantidadeAtual: number };
+
 @Injectable()
 export class CotacoesService {
   constructor(private prisma: PrismaService) {}
@@ -32,11 +34,16 @@ export class CotacoesService {
     return this.prisma.$transaction(async (tx) => {
       const fornecedor = await tx.fornecedor.findFirst({ where: { id: dto.fornecedorId, restauranteId, ativo: true }, select: { id: true } });
       if (!fornecedor) throw new NotFoundException('Fornecedor não encontrado');
-      const refs = await tx.listaItemRef.findMany({ where: { lista: { restauranteId }, item: { fornecedorId: fornecedor.id } }, select: { id: true, itemId: true, quantidadeMinima: true, quantidadeAtual: true, item: { select: { fornecedorId: true } } }, orderBy: { id: 'asc' } });
-      for (const ref of refs) await tx.$executeRaw`SELECT id FROM lista_item_ref WHERE id = ${ref.id} FOR UPDATE`;
+      const refs = await tx.$queryRaw<ListaItemRefBloqueada[]>`
+        SELECT lir.item_id AS "itemId", lir.quantidade_minima AS "quantidadeMinima", lir.quantidade_atual AS "quantidadeAtual"
+        FROM lista_item_ref lir
+        JOIN listas l ON l.id = lir.lista_id
+        JOIN itens i ON i.id = lir.item_id
+        WHERE l.restaurante_id = ${restauranteId} AND i.fornecedor_id = ${fornecedor.id}
+        ORDER BY lir.id FOR UPDATE
+      `;
       const deficits = new Map<number, number>();
       for (const ref of refs) {
-        if (ref.item.fornecedorId !== fornecedor.id) continue;
         const deficit = Math.max(ref.quantidadeMinima - ref.quantidadeAtual, 0);
         if (deficit) deficits.set(ref.itemId, (deficits.get(ref.itemId) ?? 0) + deficit);
       }

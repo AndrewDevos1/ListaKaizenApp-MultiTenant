@@ -45,6 +45,11 @@ describe('CotacoesService', () => {
         { id: 4, itemId: 13, quantidadeMinima: 9, quantidadeAtual: 1, item: { fornecedorId: 8 } },
       ]) },
       cotacao: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 5 }) },
+      $queryRaw: jest.fn().mockResolvedValue([
+        { itemId: 11, quantidadeMinima: 10, quantidadeAtual: 3 },
+        { itemId: 11, quantidadeMinima: 5, quantidadeAtual: 1 },
+        { itemId: 12, quantidadeMinima: 2, quantidadeAtual: 2 },
+      ]),
       $executeRaw: jest.fn(),
     };
     prisma.$transaction.mockImplementation(async (callback: (trx: typeof tx) => Promise<unknown>) => callback(tx));
@@ -57,7 +62,9 @@ describe('CotacoesService', () => {
     const tx = {
       fornecedor: { findFirst: jest.fn().mockResolvedValue({ id: 7 }) },
       listaItemRef: { findMany: jest.fn().mockResolvedValue([{ id: 1, itemId: 11, quantidadeMinima: 2, quantidadeAtual: 2, item: { fornecedorId: 7 } }]) },
-      cotacao: { findFirst: jest.fn(), create: jest.fn() }, $executeRaw: jest.fn(),
+      cotacao: { findFirst: jest.fn(), create: jest.fn() },
+      $queryRaw: jest.fn().mockResolvedValue([{ itemId: 11, quantidadeMinima: 2, quantidadeAtual: 2 }]),
+      $executeRaw: jest.fn(),
     };
     prisma.$transaction.mockImplementation(async (callback: (trx: typeof tx) => Promise<unknown>) => callback(tx));
     await expect(service.create(10, { fornecedorId: 7 })).rejects.toBeInstanceOf(ConflictException);
