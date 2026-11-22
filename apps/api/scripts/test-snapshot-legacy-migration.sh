@@ -13,8 +13,20 @@ cleanup() { rm -rf "$tmp"; docker rm -fv "$container" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
-url() { printf 'postgresql://postgres:%s@127.0.0.1:%s/%s?schema=public' "$password" "$port" "$1"; }
-psql_db() { PGPASSWORD="$password" psql "postgresql://postgres:$password@127.0.0.1:$port/$1" -v ON_ERROR_STOP=1 "$@"; }
+urlencode() {
+  local input=$1 encoded='' char hex i
+  LC_ALL=C
+  for ((i = 0; i < ${#input}; i++)); do
+    char=${input:i:1}
+    case "$char" in [a-zA-Z0-9.~_-]) encoded+=$char ;; *) printf -v hex '%%%02X' "'$char"; encoded+=$hex ;; esac
+  done
+  printf '%s' "$encoded"
+}
+[[ "$(urlencode 'a:b@c/ d%?')" == 'a%3Ab%40c%2F%20d%25%3F' ]] || fail 'URL encoder self-check failed'
+encoded_password=$(urlencode "$password")
+base_url() { printf 'postgresql://postgres:%s@127.0.0.1:%s/%s' "$encoded_password" "$port" "$1"; }
+url() { printf '%s?schema=public' "$(base_url "$1")"; }
+psql_db() { PGPASSWORD="$password" psql "$(base_url "$1")" -v ON_ERROR_STOP=1 "$@"; }
 createdb_test() { PGPASSWORD="$password" createdb -h 127.0.0.1 -p "$port" -U postgres "$1"; }
 prisma_deploy() { DATABASE_URL="$(url "$1")" npx prisma migrate deploy --schema "$2"; }
 assert_sql() {
