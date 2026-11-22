@@ -22,6 +22,7 @@ describe('Fluxo E2E — colaborador -> submissao -> admin', () => {
   let adminEmail: string;
   let collabEmail: string;
   let collabSemListaEmail: string;
+  let collabOutroRestauranteEmail: string;
   let collabOutroRestauranteId: number;
   let itemOutroRestauranteId: number;
   let submissaoOutroRestauranteId: number;
@@ -88,10 +89,11 @@ describe('Fluxo E2E — colaborador -> submissao -> admin', () => {
       },
     });
 
+    collabOutroRestauranteEmail = `collab.outro.${Date.now()}@kaizen.test`;
     const colaboradorOutroRestaurante = await prisma.usuario.create({
       data: {
         nome: 'Colaborador Outro Restaurante',
-        email: `collab.outro.${Date.now()}@kaizen.test`,
+        email: collabOutroRestauranteEmail,
         senha: senhaHash,
         role: UserRole.COLLABORATOR,
         aprovado: true,
@@ -301,6 +303,46 @@ describe('Fluxo E2E — colaborador -> submissao -> admin', () => {
       .set('Authorization', `Bearer ${adminToken}`)
       .send({ titulo: 'Cotacao invalida', submissaoIds: [submissaoOutroRestauranteId] })
       .expect(404);
+  });
+
+  it('cancela pendente, preserva histórico, permite novo envio e bloqueia outros atores', async () => {
+    const collabToken = (await request(app.getHttpServer())
+      .post('/api/v1/auth/login').send({ email: collabEmail, senha }).expect(201)).body.accessToken as string;
+    const outroToken = (await request(app.getHttpServer())
+      .post('/api/v1/auth/login').send({ email: collabOutroRestauranteEmail, senha }).expect(201)).body.accessToken as string;
+    const adminToken = (await request(app.getHttpServer())
+      .post('/api/v1/auth/login').send({ email: adminEmail, senha }).expect(201)).body.accessToken as string;
+
+    const criada = await request(app.getHttpServer())
+      .post(`/api/v1/collaborator/listas/${listaId}/submeter`)
+      .set('Authorization', `Bearer ${collabToken}`).expect(201);
+    const id = criada.body.id as number;
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/collaborator/submissoes/${id}/cancelar`)
+      .set('Authorization', `Bearer ${outroToken}`).send({ motivo: 'indevido' }).expect(404);
+    await request(app.getHttpServer())
+      .post(`/api/v1/collaborator/submissoes/${id}/cancelar`)
+      .set('Authorization', `Bearer ${adminToken}`).send({ motivo: 'indevido' }).expect(403);
+
+    const cancelada = await request(app.getHttpServer())
+      .post(`/api/v1/collaborator/submissoes/${id}/cancelar`)
+      .set('Authorization', `Bearer ${collabToken}`).send({ motivo: '  ajuste  ' }).expect(201);
+    expect(cancelada.body).toMatchObject({ status: StatusSubmissao.CANCELADO, motivoCancelamento: 'ajuste' });
+    expect(cancelada.body.pedidos.map((p: { status: StatusPedido }) => p.status)).toEqual([StatusPedido.REJEITADO]);
+    expect(await prisma.appLog.count({ where: { entidade: 'Submissao', entidadeId: id, acao: 'CANCELAR_SUBMISSAO' } })).toBe(1);
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/collaborator/submissoes/${id}/cancelar`)
+      .set('Authorization', `Bearer ${collabToken}`).send({}).expect(400);
+    expect(await prisma.appLog.count({ where: { entidade: 'Submissao', entidadeId: id, acao: 'CANCELAR_SUBMISSAO' } })).toBe(1);
+
+    const reenviada = await request(app.getHttpServer())
+      .post(`/api/v1/collaborator/listas/${listaId}/submeter`)
+      .set('Authorization', `Bearer ${collabToken}`).expect(201);
+    await request(app.getHttpServer())
+      .post(`/api/v1/admin/submissoes/${reenviada.body.id}/aprovar`)
+      .set('Authorization', `Bearer ${adminToken}`).expect(201);
   });
 
   it('deve executar o fluxo completo de submissao e aprovacao', async () => {

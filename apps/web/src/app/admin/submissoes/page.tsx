@@ -17,7 +17,7 @@ import api, { getApiErrorMessage } from '@/lib/api';
 import styles from '@/app/admin/listas/[id]/ListaDetail.module.css';
 import { FaClipboardCheck, FaWhatsapp, FaCopy, FaCheck } from 'react-icons/fa';
 
-type StatusSubmissao = 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'PARCIAL' | 'ARQUIVADO';
+type StatusSubmissao = 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'PARCIAL' | 'ARQUIVADO' | 'CANCELADO';
 type StatusFiltro = 'TODOS' | 'PENDENTE' | 'APROVADO' | 'REJEITADO';
 type TipoFiltro = 'TRADICIONAIS' | 'CONSOLIDADAS';
 type StatusConsolidado =
@@ -85,6 +85,7 @@ const STATUS_VARIANT: Record<StatusSubmissao, string> = {
   REJEITADO: 'danger',
   PARCIAL: 'info',
   ARQUIVADO: 'secondary',
+  CANCELADO: 'secondary',
 };
 
 const STATUS_CONSOLIDADO_VARIANT: Record<StatusConsolidado, string> = {

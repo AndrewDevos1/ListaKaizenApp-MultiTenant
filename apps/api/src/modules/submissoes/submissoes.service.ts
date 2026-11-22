@@ -20,6 +20,7 @@ import {
 import { UpdatePedidoStatusDto } from './dto/update-pedido-status.dto';
 import { ConfirmarRecebimentoDto } from './dto/confirmar-recebimento.dto';
 import { EditarSubmissaoDto } from './dto/editar-submissao.dto';
+import { CancelarSubmissaoDto } from './dto/cancelar-submissao.dto';
 import { NotificacoesService } from '../notificacoes/notificacoes.service';
 import { recalcularLotesPorSubmissao } from './lote-consolidado.helper';
 
@@ -41,11 +42,17 @@ export class SubmissoesService {
 
   private async lockSubmissaoOrFail(prisma: any, id: number, restauranteId: number) {
     const [submissao] = await prisma.$queryRaw(Prisma.sql`
-      SELECT id, lista_id, status FROM submissoes
+      SELECT id, lista_id, usuario_id, status FROM submissoes
       WHERE id = ${id} AND restaurante_id = ${restauranteId} FOR UPDATE
-    `) as { id: number; lista_id: number; status: StatusSubmissao }[];
+    `) as { id: number; lista_id: number; usuario_id: number; status: StatusSubmissao }[];
     if (!submissao) throw new NotFoundException('Submissão não encontrada');
     return submissao;
+  }
+
+  private garantirNaoCancelada(submissao: { status: StatusSubmissao }) {
+    if (submissao.status === StatusSubmissao.CANCELADO) {
+      throw new BadRequestException('Submissão cancelada não pode ser alterada');
+    }
   }
 
   private async findSubmissaoOrFail(id: number, restauranteId: number) {
@@ -516,7 +523,8 @@ export class SubmissoesService {
         throw new BadRequestException('Não há submissões para aprovar neste lote');
       }
       for (const submissaoId of submissaoIds) {
-        await this.lockSubmissaoOrFail(tx, submissaoId, restauranteId);
+        const submissao = await this.lockSubmissaoOrFail(tx, submissaoId, restauranteId);
+        this.garantirNaoCancelada(submissao);
       }
 
       await tx.pedido.updateMany({
@@ -563,7 +571,8 @@ export class SubmissoesService {
         throw new BadRequestException('Não há submissões para reverter neste lote');
       }
       for (const submissaoId of submissaoIds) {
-        await this.lockSubmissaoOrFail(tx, submissaoId, restauranteId);
+        const submissao = await this.lockSubmissaoOrFail(tx, submissaoId, restauranteId);
+        this.garantirNaoCancelada(submissao);
       }
 
       await tx.pedido.updateMany({
@@ -593,7 +602,8 @@ export class SubmissoesService {
 
   async aprovarSubmissao(id: number, restauranteId: number) {
     await this.prisma.$transaction(async (tx) => {
-      await this.lockSubmissaoOrFail(tx, id, restauranteId);
+      const submissao = await this.lockSubmissaoOrFail(tx, id, restauranteId);
+      this.garantirNaoCancelada(submissao);
 
       await tx.pedido.updateMany({
         where: { submissaoId: id, status: StatusPedido.PENDENTE },
@@ -619,7 +629,8 @@ export class SubmissoesService {
 
   async rejeitarSubmissao(id: number, restauranteId: number) {
     await this.prisma.$transaction(async (tx) => {
-      await this.lockSubmissaoOrFail(tx, id, restauranteId);
+      const submissao = await this.lockSubmissaoOrFail(tx, id, restauranteId);
+      this.garantirNaoCancelada(submissao);
       await tx.pedido.updateMany({
         where: { submissaoId: id, status: StatusPedido.PENDENTE },
         data: { status: StatusPedido.REJEITADO },
@@ -630,6 +641,20 @@ export class SubmissoesService {
     return this.findOneAdmin(id, restauranteId);
   }
 
+  async cancelarSubmissaoColaborador(id: number, usuarioId: number, restauranteId: number, dto: CancelarSubmissaoDto) {
+    await this.prisma.$transaction(async (tx) => {
+      const submissao = await this.lockSubmissaoOrFail(tx, id, restauranteId);
+      if (submissao.usuario_id !== usuarioId) throw new NotFoundException('Submissão não encontrada');
+      if (submissao.status !== StatusSubmissao.PENDENTE) throw new BadRequestException('Apenas submissões PENDENTES podem ser canceladas');
+      const motivo = dto.motivo?.trim() || null;
+      await tx.pedido.updateMany({ where: { submissaoId: id, status: StatusPedido.PENDENTE }, data: { status: StatusPedido.REJEITADO } });
+      await tx.submissao.update({ where: { id }, data: { status: StatusSubmissao.CANCELADO, canceladaEm: new Date(), canceladaPorId: usuarioId, motivoCancelamento: motivo } });
+      await tx.appLog.create({ data: { acao: 'CANCELAR_SUBMISSAO', entidade: 'Submissao', entidadeId: id, restauranteId, usuarioId, detalhes: { motivo } } });
+      await recalcularLotesPorSubmissao(tx as PrismaService, id);
+    });
+    return this.findOneColaborador(id, usuarioId, restauranteId);
+  }
+
   async updatePedidoStatus(pedidoId: number, restauranteId: number, dto: UpdatePedidoStatusDto) {
     let pedidoAtualizado: any;
     let submissaoId: number;
@@ -638,7 +663,8 @@ export class SubmissoesService {
         where: { id: pedidoId, submissao: { restauranteId } },
       });
       if (!pedido) throw new NotFoundException('Pedido não encontrado');
-      await this.lockSubmissaoOrFail(tx, pedido.submissaoId, restauranteId);
+      const submissao = await this.lockSubmissaoOrFail(tx, pedido.submissaoId, restauranteId);
+      this.garantirNaoCancelada(submissao);
       const pedidoAtual = await tx.pedido.findFirst({
         where: { id: pedidoId, submissaoId: pedido.submissaoId },
       });
@@ -721,7 +747,8 @@ export class SubmissoesService {
 
   async reverterSubmissao(id: number, restauranteId: number) {
     await this.prisma.$transaction(async (tx) => {
-      await this.lockSubmissaoOrFail(tx, id, restauranteId);
+      const submissao = await this.lockSubmissaoOrFail(tx, id, restauranteId);
+      this.garantirNaoCancelada(submissao);
       await tx.pedido.updateMany({
         where: { submissaoId: id },
         data: { status: StatusPedido.PENDENTE },
@@ -738,7 +765,8 @@ export class SubmissoesService {
 
   async arquivarSubmissao(id: number, restauranteId: number) {
     await this.prisma.$transaction(async (tx) => {
-      await this.lockSubmissaoOrFail(tx, id, restauranteId);
+      const submissao = await this.lockSubmissaoOrFail(tx, id, restauranteId);
+      this.garantirNaoCancelada(submissao);
       await tx.submissao.update({
         where: { id },
         data: { arquivada: true, status: StatusSubmissao.ARQUIVADO },
@@ -749,7 +777,8 @@ export class SubmissoesService {
 
   async desarquivarSubmissao(id: number, restauranteId: number) {
     await this.prisma.$transaction(async (tx) => {
-      await this.lockSubmissaoOrFail(tx, id, restauranteId);
+      const submissao = await this.lockSubmissaoOrFail(tx, id, restauranteId);
+      this.garantirNaoCancelada(submissao);
       await tx.submissao.update({ where: { id }, data: { arquivada: false } });
       await this.recalcularStatusSubmissao(id, tx);
     });

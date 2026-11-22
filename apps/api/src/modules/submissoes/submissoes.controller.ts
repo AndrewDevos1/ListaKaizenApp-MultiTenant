@@ -18,6 +18,7 @@ import { UpdatePedidoStatusDto } from './dto/update-pedido-status.dto';
 import { MergePreviewDto } from './dto/merge-preview.dto';
 import { ConfirmarRecebimentoDto } from './dto/confirmar-recebimento.dto';
 import { EditarSubmissaoDto } from './dto/editar-submissao.dto';
+import { CancelarSubmissaoDto } from './dto/cancelar-submissao.dto';
 import { AprovarLoteConsolidadoDto } from './dto/aprovar-lote-consolidado.dto';
 import { CurrentUser, Modulo, Roles, TenantId } from '../../common/decorators';
 import { ModuloGuard, RolesGuard, TenantGuard } from '../../common/guards';
@@ -244,6 +245,18 @@ export class CollaboratorSubmissoesController {
     @TenantId() restauranteId: number,
   ) {
     return this.submissoesService.findOneColaborador(id, userId, restauranteId);
+  }
+
+  @Post(':id/cancelar')
+  @Roles('COLLABORATOR' as any)
+  @ApiOperation({ summary: 'Cancelar minha submissão PENDENTE' })
+  cancelar(
+    @Param('id', ParseIntPipe) id: number,
+    @CurrentUser('id') userId: number,
+    @TenantId() restauranteId: number,
+    @Body() dto: CancelarSubmissaoDto,
+  ) {
+    return this.submissoesService.cancelarSubmissaoColaborador(id, userId, restauranteId, dto);
   }
 
   @Get(':id/recebimento')

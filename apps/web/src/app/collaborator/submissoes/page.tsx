@@ -7,7 +7,7 @@ import api from '@/lib/api';
 import styles from '@/app/admin/listas/[id]/ListaDetail.module.css';
 import { FaClipboardList } from 'react-icons/fa';
 
-type StatusSubmissao = 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'PARCIAL' | 'ARQUIVADO';
+type StatusSubmissao = 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'PARCIAL' | 'ARQUIVADO' | 'CANCELADO';
 type FilterStatus = StatusSubmissao | 'TODOS';
 
 interface MinhaSubmissao {
@@ -25,6 +25,7 @@ const STATUS_VARIANT: Record<StatusSubmissao, string> = {
   REJEITADO: 'danger',
   PARCIAL: 'info',
   ARQUIVADO: 'secondary',
+  CANCELADO: 'secondary',
 };
 
 function podeConfirmarRecebimento(status: StatusSubmissao) {

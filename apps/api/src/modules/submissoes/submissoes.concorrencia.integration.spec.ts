@@ -63,7 +63,7 @@ d("SubmissoesService.editarSubmissao (PostgreSQL real)", () => {
         pedidos: { create: { itemId: item.id, qtdSolicitada: 5 } },
       },
     });
-    return { restauranteId: restaurante.id, itemId: item.id, submissaoId: submissao.id };
+    return { restauranteId: restaurante.id, usuarioId: usuario.id, itemId: item.id, submissaoId: submissao.id };
   }
 
   beforeAll(async () => {
@@ -350,6 +350,27 @@ d("SubmissoesService.editarSubmissao (PostgreSQL real)", () => {
         expect(submissao).toMatchObject({ arquivada: true, status: StatusSubmissao.ARQUIVADO });
         expect(pedidos).toHaveLength(1);
         expect(pedidos[0].status).toBe(StatusPedido.PENDENTE);
+      },
+    );
+    expect(resultado).toMatchObject({ status: "rejected", reason: expect.any(BadRequestException) });
+  });
+
+  it("cancelar×aprovar: apenas cancelamento vence, sem decisão ou log extra", async () => {
+    const resultado = await corridaComA(
+      (serviceA, c) => serviceA.cancelarSubmissaoColaborador(c.submissaoId, c.usuarioId, c.restauranteId, {}),
+      (serviceB, c) => serviceB.aprovarSubmissao(c.submissaoId, c.restauranteId),
+      async (c) => {
+        const submissaoOriginal = await prisma.submissao.findUniqueOrThrow({ where: { id: c.submissaoId } });
+        const [submissao, pedidos, logs] = await Promise.all([
+          prisma.submissao.findUniqueOrThrow({ where: { id: c.submissaoId } }),
+          prisma.pedido.findMany({ where: { submissaoId: c.submissaoId } }),
+          prisma.appLog.findMany({ where: { entidade: "Submissao", entidadeId: c.submissaoId } }),
+        ]);
+        expect(submissao.status).toBe(StatusSubmissao.CANCELADO);
+        expect(submissao.canceladaPorId).toBe(submissaoOriginal.usuarioId);
+        expect(pedidos.map((pedido) => pedido.status)).toEqual([StatusPedido.REJEITADO]);
+        expect(logs).toHaveLength(1);
+        expect(logs[0]).toMatchObject({ acao: "CANCELAR_SUBMISSAO", usuarioId: submissaoOriginal.usuarioId });
       },
     );
     expect(resultado).toMatchObject({ status: "rejected", reason: expect.any(BadRequestException) });

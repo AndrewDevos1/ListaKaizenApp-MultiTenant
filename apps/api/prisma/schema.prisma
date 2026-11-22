@@ -73,6 +73,7 @@ enum StatusSubmissao {
   REJEITADO
   PARCIAL
   ARQUIVADO
+  CANCELADO
 }
 
 enum StatusLoteConsolidado {
@@ -178,7 +179,7 @@ model Usuario {
 
   restaurante       Restaurante?       @relation(fields: [restauranteId], references: [id])
   listas            ListaColaborador[]
-  submissoes        Submissao[]
+  submissoes        Submissao[] @relation("SubmissaoUsuario")
   areas             AreaColaborador[]
   listaRapidas      ListaRapida[]
   sugestoes         SugestaoItem[]
@@ -199,6 +200,7 @@ model Usuario {
   recebimentosConfirmados      Recebimento[] @relation("RecebimentoConfirmadoPor")
   recebimentosAdministrativos  Recebimento[] @relation("RecebimentoConfirmadoAdmin")
   lotesConsolidadosAprovados   SubmissaoConsolidadaLote[] @relation("LoteConsolidadoAprovadoPor")
+  submissoesCanceladas          Submissao[] @relation("SubmissaoCanceladaPor")
   registrosPonto               RegistroPonto[]
   escalasTrabalho              EscalaTrabalho[]
   escalasTrabalhoCriadas       EscalaTrabalho[] @relation("EscalaTrabalhoCriadaPor")
@@ -592,11 +594,15 @@ model Submissao {
   restauranteId Int             @map("restaurante_id")
   status        StatusSubmissao @default(PENDENTE)
   arquivada     Boolean         @default(false)
+  canceladaEm   DateTime?       @map("cancelada_em")
+  canceladaPorId Int?           @map("cancelada_por_id")
+  motivoCancelamento String?    @map("motivo_cancelamento")
   criadoEm      DateTime        @default(now()) @map("criado_em")
   atualizadoEm  DateTime        @updatedAt @map("atualizado_em")
 
   lista       Lista       @relation(fields: [listaId], references: [id])
-  usuario     Usuario     @relation(fields: [usuarioId], references: [id])
+  usuario     Usuario     @relation("SubmissaoUsuario", fields: [usuarioId], references: [id])
+  canceladaPor Usuario?   @relation("SubmissaoCanceladaPor", fields: [canceladaPorId], references: [id])
   restaurante Restaurante @relation(fields: [restauranteId], references: [id])
   pedidos     Pedido[]
   checklist   Checklist?

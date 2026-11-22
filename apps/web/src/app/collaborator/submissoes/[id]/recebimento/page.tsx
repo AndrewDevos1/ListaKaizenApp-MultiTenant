@@ -8,7 +8,7 @@ import { FaCopy, FaWhatsapp } from 'react-icons/fa';
 import api, { getApiErrorMessage, getApiErrorStatus } from '@/lib/api';
 import styles from '@/app/admin/listas/[id]/ListaDetail.module.css';
 
-type StatusSubmissao = 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'PARCIAL' | 'ARQUIVADO';
+type StatusSubmissao = 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'PARCIAL' | 'ARQUIVADO' | 'CANCELADO';
 type StatusPedido = 'PENDENTE' | 'APROVADO' | 'REJEITADO';
 
 interface Pedido {

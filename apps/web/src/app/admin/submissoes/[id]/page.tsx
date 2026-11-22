@@ -8,7 +8,7 @@ import api, { getApiErrorMessage } from '@/lib/api';
 import styles from '@/app/admin/listas/[id]/ListaDetail.module.css';
 import { FaClipboardCheck, FaWhatsapp, FaCopy } from 'react-icons/fa';
 
-type StatusSubmissao = 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'PARCIAL' | 'ARQUIVADO';
+type StatusSubmissao = 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'PARCIAL' | 'ARQUIVADO' | 'CANCELADO';
 type StatusPedido = 'PENDENTE' | 'APROVADO' | 'REJEITADO';
 
 interface Pedido {
@@ -55,6 +55,7 @@ const STATUS_SUB_VARIANT: Record<StatusSubmissao, string> = {
   REJEITADO: 'danger',
   PARCIAL: 'info',
   ARQUIVADO: 'secondary',
+  CANCELADO: 'secondary',
 };
 
 const STATUS_PED_VARIANT: Record<StatusPedido, string> = {
@@ -383,7 +384,7 @@ export default function AdminSubmissaoDetailPage() {
                   variant="outline-primary"
                   size="sm"
                   onClick={handleToggleTodosPendentes}
-                  disabled={!!actionLoading || submissao.arquivada}
+                  disabled={!!actionLoading || submissao.arquivada || submissao.status === 'CANCELADO'}
                 >
                   {allPendentesSelecionados ? 'Limpar Seleção' : 'Selecionar Todos Pendentes'}
                 </Button>
@@ -391,7 +392,7 @@ export default function AdminSubmissaoDetailPage() {
                   variant="success"
                   size="sm"
                   onClick={handleAprovarSelecionados}
-                  disabled={!!actionLoading || submissao.status === 'ARQUIVADO' || selectedPedidoIds.length === 0}
+                  disabled={!!actionLoading || submissao.status === 'ARQUIVADO' || submissao.status === 'CANCELADO' || selectedPedidoIds.length === 0}
                 >
                   {isLoading('aprovar-selecionados') ? <Spinner animation="border" size="sm" /> : 'Aprovar Marcados'}
                 </Button>
@@ -399,7 +400,7 @@ export default function AdminSubmissaoDetailPage() {
                   variant="danger"
                   size="sm"
                   onClick={handleRejeitarSelecionados}
-                  disabled={!!actionLoading || submissao.status === 'ARQUIVADO' || selectedPedidoIds.length === 0}
+                  disabled={!!actionLoading || submissao.status === 'ARQUIVADO' || submissao.status === 'CANCELADO' || selectedPedidoIds.length === 0}
                 >
                   {isLoading('rejeitar-selecionados') ? <Spinner animation="border" size="sm" /> : 'Rejeitar Marcados'}
                 </Button>
@@ -424,7 +425,7 @@ export default function AdminSubmissaoDetailPage() {
               variant="outline-warning"
               size="sm"
               onClick={handleReverter}
-              disabled={!!actionLoading || submissao.status === 'PENDENTE'}
+              disabled={!!actionLoading || submissao.status === 'PENDENTE' || submissao.status === 'CANCELADO'}
             >
               {isLoading('reverter') ? <Spinner animation="border" size="sm" /> : 'Reverter Submissão'}
             </Button>
@@ -432,7 +433,7 @@ export default function AdminSubmissaoDetailPage() {
               variant="outline-secondary"
               size="sm"
               onClick={handleArquivar}
-              disabled={!!actionLoading || submissao.arquivada}
+              disabled={!!actionLoading || submissao.arquivada || submissao.status === 'CANCELADO'}
             >
               {isLoading('arquivar') ? <Spinner animation="border" size="sm" /> : 'Arquivar Submissão'}
             </Button>
@@ -565,7 +566,7 @@ export default function AdminSubmissaoDetailPage() {
                             <Button
                               size="sm"
                               variant="outline-success"
-                              disabled={!!actionLoading || submissao.arquivada}
+                              disabled={!!actionLoading || submissao.arquivada || submissao.status === 'CANCELADO'}
                               onClick={() => handlePedidoStatus(pedido.id, 'APROVADO')}
                             >
                               {isLoading(`pedido-${pedido.id}-APROVADO`) ? <Spinner animation="border" size="sm" /> : 'Aprovar'}
@@ -573,7 +574,7 @@ export default function AdminSubmissaoDetailPage() {
                             <Button
                               size="sm"
                               variant="outline-danger"
-                              disabled={!!actionLoading || submissao.arquivada}
+                              disabled={!!actionLoading || submissao.arquivada || submissao.status === 'CANCELADO'}
                               onClick={() => handlePedidoStatus(pedido.id, 'REJEITADO')}
                             >
                               {isLoading(`pedido-${pedido.id}-REJEITADO`) ? <Spinner animation="border" size="sm" /> : 'Rejeitar'}
@@ -583,7 +584,7 @@ export default function AdminSubmissaoDetailPage() {
                           <Button
                             size="sm"
                             variant="outline-secondary"
-                            disabled={!!actionLoading || submissao.arquivada}
+                            disabled={!!actionLoading || submissao.arquivada || submissao.status === 'CANCELADO'}
                             onClick={() => handlePedidoStatus(pedido.id, 'PENDENTE')}
                           >
                             {isLoading(`pedido-${pedido.id}-PENDENTE`) ? <Spinner animation="border" size="sm" /> : 'Desfazer'}
