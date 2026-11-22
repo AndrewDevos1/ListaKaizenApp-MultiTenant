@@ -15,6 +15,8 @@ describe('SubmissoesService recebimento (unitário)', () => {
     const prisma: any = {
       $transaction: jest.fn((fn: any) => fn(tx)),
       usuario: { findFirst: jest.fn().mockResolvedValue({ id: 9, nome: 'Admin' }) },
+      submissao: { findFirst: jest.fn().mockResolvedValue(submissao) },
+      recebimento: { findFirst: jest.fn().mockResolvedValue(recebimento) },
     };
     const notificacoes = { criar: jest.fn() };
     return { tx, service: new SubmissoesService(prisma, notificacoes as any), notificacoes };
@@ -36,6 +38,19 @@ describe('SubmissoesService recebimento (unitário)', () => {
     expect(tx.recebimento.create).not.toHaveBeenCalled();
     expect(tx.listaItemRef.update).not.toHaveBeenCalled();
     expect(notificacoes.criar).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['admin', (service: SubmissoesService) => service.getRecebimentoAdmin(1, 9)],
+    ['colaborador', (service: SubmissoesService) => service.getRecebimentoColaborador(1, 7, 9)],
+  ])('não expõe recebimento de submissão cancelada ao %s', async (_papel, buscar) => {
+    const recebimento = { id: 5, hashConfirmacao: 'segredo', itens: [{ qtdDelta: 8 }] };
+    const { service } = criar(
+      { id: 1, lista_id: 2, usuario_id: 7, status: StatusSubmissao.CANCELADO },
+      recebimento,
+    );
+
+    await expect(buscar(service)).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('recebimento desfeito não pode ser reconfirmado', async () => {

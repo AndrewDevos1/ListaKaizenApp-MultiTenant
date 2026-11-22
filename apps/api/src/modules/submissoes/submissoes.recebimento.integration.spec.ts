@@ -224,6 +224,18 @@ d("SubmissoesService recebimento com saldo (PostgreSQL real)", () => {
     expect(rec.desfeitoEm).toBeNull();
   });
 
+  it("bloqueia adulteração do autor após desfazer", async () => {
+    const c = await cenario();
+    const s = service();
+    await s.confirmarRecebimentoAdmin(c.sub, c.r, c.admin, { itensConfirmados: [c.pedidos[0]] }, randomUUID());
+    await s.desfazerRecebimentoAdmin(c.sub, c.r, c.admin);
+    const rec = await prisma.recebimento.findFirstOrThrow({ where: { submissaoId: c.sub } });
+
+    await expect(
+      prisma.$executeRaw`UPDATE recebimentos SET desfeito_por_id = ${c.colab} WHERE id = ${rec.id}`,
+    ).rejects.toThrow();
+  });
+
   it("campos de delta são imutáveis no banco", async () => {
     const c = await cenario();
     await service().confirmarRecebimentoAdmin(c.sub, c.r, c.admin, { itensConfirmados: [c.pedidos[0]] }, randomUUID());

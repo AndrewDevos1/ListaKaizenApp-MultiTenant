@@ -2,7 +2,7 @@
 
 Escopo: idempotência da confirmação de recebimento, atualização transacional do
 saldo (`lista_item_ref.quantidade_atual`) e desfazer seguro. Migration:
-`20261122140000_recebimento_saldo_idempotente`.
+`20261122140000_recebimento_saldo_idempotente`; correção forward-only de auditoria: `20261122150000_recebimento_desfeito_por_imutavel`.
 
 ## Regras implementadas
 
@@ -12,7 +12,7 @@ saldo (`lista_item_ref.quantidade_atual`) e desfazer seguro. Migration:
   `quantidade_atual += qtd_solicitada` do pedido, na `lista_item_ref` da lista da
   submissão. Pedidos aprovados não selecionados são registrados com
   `confirmado = false` e sem delta. Selecionar pedido não aprovado → 400.
-- Submissão `CANCELADO` bloqueia confirmação e desfazer (400).
+- Submissão `CANCELADO` bloqueia consulta, confirmação e desfazer (400), sem expor o recebimento.
 - **Ordem de locks na transação**: `submissoes` → `recebimentos` → `lista_item_ref`
   (por `id` ascendente, `FOR UPDATE`).
 - **Replay semântico**: se já existe recebimento não desfeito com a mesma seleção

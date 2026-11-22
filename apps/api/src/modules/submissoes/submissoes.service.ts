@@ -800,7 +800,8 @@ export class SubmissoesService {
   }
 
   async getRecebimentoAdmin(id: number, restauranteId: number) {
-    await this.findSubmissaoOrFail(id, restauranteId);
+    const submissao = await this.findSubmissaoOrFail(id, restauranteId);
+    this.garantirNaoCancelada(submissao);
     const recebimento = await this.getRecebimentoBySubmissaoId(id, restauranteId);
     if (!recebimento) {
       throw new NotFoundException('Recebimento não encontrado');
@@ -813,7 +814,8 @@ export class SubmissoesService {
     usuarioId: number,
     restauranteId: number,
   ) {
-    await this.findSubmissaoColaboradorOrFail(id, usuarioId, restauranteId);
+    const submissao = await this.findSubmissaoColaboradorOrFail(id, usuarioId, restauranteId);
+    this.garantirNaoCancelada(submissao);
     const recebimento = await this.getRecebimentoBySubmissaoId(id, restauranteId);
     if (!recebimento) {
       throw new NotFoundException('Recebimento não encontrado');

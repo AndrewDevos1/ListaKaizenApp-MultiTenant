@@ -445,5 +445,23 @@ describe('Fluxo E2E — colaborador -> submissao -> admin', () => {
       .set('Authorization', `Bearer ${adminToken}`)
       .expect(200);
     expect(preservado.body.desfeitoEm).toBeTruthy();
+
+    await prisma.submissao.update({
+      where: { id: submissaoId },
+      data: { status: StatusSubmissao.CANCELADO },
+    });
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/collaborator/submissoes/${submissaoId}/recebimento`)
+      .set('Authorization', `Bearer ${collabToken}`)
+      .expect(400);
+    await request(app.getHttpServer())
+      .get(`/api/v1/admin/submissoes/${submissaoId}/recebimento`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(400);
+    await request(app.getHttpServer())
+      .delete(`/api/v1/admin/submissoes/${submissaoId}/recebimento`)
+      .set('Authorization', `Bearer ${adminToken}`)
+      .expect(400);
   });
 });
