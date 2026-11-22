@@ -90,11 +90,18 @@ async function windowsProbe(script) {
 }
 
 async function assertStopped(session) {
-  const pidAlive = await windowsProbe(`if (Get-Process -Id ${session.pid} -ErrorAction SilentlyContinue) { 'ALIVE'; exit 1 }; 'ABSENT'`);
-  assert.equal(pidAlive.stdout.trim(), 'ABSENT');
-  const listener = await windowsProbe(`if (Get-NetTCPConnection -LocalPort ${session.cdpPort} -ErrorAction SilentlyContinue | Where-Object { $_.State -eq 'Listen' }) { 'LISTENING'; exit 1 }; 'ABSENT'`);
-  assert.equal(listener.stdout.trim(), 'ABSENT');
-  await assert.rejects(executarLauncher('status', session.sessionId), /session|sessão|not found|não encontrada/i);
+  const errors = [];
+  const verify = async (check) => { try { await check(); } catch (error) { errors.push(error); } };
+  await verify(async () => {
+    const pidAlive = await windowsProbe(`if (Get-Process -Id ${session.pid} -ErrorAction SilentlyContinue) { 'ALIVE'; exit 1 }; 'ABSENT'`);
+    assert.equal(pidAlive.stdout.trim(), 'ABSENT');
+  });
+  await verify(async () => {
+    const listener = await windowsProbe(`if (Get-NetTCPConnection -LocalPort ${session.cdpPort} -ErrorAction SilentlyContinue | Where-Object { $_.State -eq 'Listen' }) { 'LISTENING'; exit 1 }; 'ABSENT'`);
+    assert.equal(listener.stdout.trim(), 'ABSENT');
+  });
+  await verify(() => assert.rejects(executarLauncher('status', session.sessionId), /session|sessão|not found|não encontrada/i));
+  if (errors.length) throw new AggregateError(errors, 'CFT teardown verification failed');
   lifecycle.push('status:ABSENT');
   lifecycle.push('teardown:PASS');
 }
@@ -153,6 +160,38 @@ async function avaliar(expression) {
   return result.result.value;
 }
 
+async function elemento(selector, texto) {
+  const textFilter = texto === undefined ? 'elements[0]' : `elements.find((item) => item.textContent.includes(${JSON.stringify(texto)}))`;
+  return avaliar(`(() => {
+    const elements = [...document.querySelectorAll(${JSON.stringify(selector)})];
+    const element = ${textFilter};
+    if (!element) return null;
+    const rect = element.getBoundingClientRect();
+    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2, width: rect.width, height: rect.height };
+  })()`);
+}
+
+async function clicar(selector, texto) {
+  const box = await elemento(selector, texto);
+  assert.ok(box && box.width > 0 && box.height > 0, `Elemento não encontrado: ${selector} ${texto ?? ''}`);
+  await cdp.comando('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount: 1 });
+  await cdp.comando('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x, y: box.y, button: 'left', clickCount: 1 });
+}
+
+async function tecla(key, code, windowsVirtualKeyCode, modifiers = 0) {
+  await cdp.comando('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code, windowsVirtualKeyCode, nativeVirtualKeyCode: windowsVirtualKeyCode, modifiers });
+  await cdp.comando('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode, nativeVirtualKeyCode: windowsVirtualKeyCode, modifiers });
+}
+
+async function digitar(texto) {
+  for (const char of texto) {
+    const keyCode = char.charCodeAt(0);
+    await cdp.comando('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: char, code: `Digit${char}`, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode });
+    await cdp.comando('Input.dispatchKeyEvent', { type: 'char', text: char, key: char, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode });
+    await cdp.comando('Input.dispatchKeyEvent', { type: 'keyUp', key: char, code: `Digit${char}`, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode });
+  }
+}
+
 async function esperarDom(texto, tentativas = 120) {
   for (let tentativa = 0; tentativa < tentativas; tentativa += 1) {
     try {
@@ -175,51 +214,58 @@ before(async () => {
 });
 
 after(async () => {
-  cdp?.fechar();
-  next?.kill();
-  await new Promise((resolve) => apiServer?.close(resolve));
+  const errors = [];
+  const cleanup = async (action) => { try { await action(); } catch (error) { errors.push(error); } };
   if (cftSession) {
-    const stopped = await executarLauncher('stop', cftSession.sessionId);
-    assert.equal(stopped.state, 'STOPPED');
-    await assertStopped(cftSession);
+    await cleanup(async () => {
+      const stopped = await executarLauncher('stop', cftSession.sessionId);
+      assert.equal(stopped.state, 'STOPPED');
+    });
+    await cleanup(() => assertStopped(cftSession));
   }
+  await cleanup(() => cdp?.fechar());
+  await cleanup(() => { next?.kill(); });
+  await cleanup(() => new Promise((resolve) => apiServer?.close(resolve) ?? resolve()));
+  if (errors.length) throw new AggregateError(errors, 'CFT teardown failed');
   assert.deepEqual(lifecycle, ['doctor', 'start:RUNNING', 'status:RUNNING', 'stop:STOPPED', 'status:ABSENT', 'teardown:PASS']);
   console.log(`CFT_LIFECYCLE=${lifecycle.join(',')}; browserIsolation=PASS`);
 });
 
 test('consulta espelho RH pela UI renderizada e mostra resultado', async () => {
   apiCalls.length = 0;
-  await avaliar(`(() => {
-    const select = document.querySelector('#espelho-colaborador');
-    const set = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
-    set.call(select, '7');
-    select.dispatchEvent(new Event('input', { bubbles: true }));
-    select.dispatchEvent(new Event('change', { bubbles: true }));
-    const competencia = document.querySelector('#espelho-competencia');
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(competencia, '2026-11');
-    competencia.dispatchEvent(new Event('input', { bubbles: true }));
-    competencia.dispatchEvent(new Event('change', { bubbles: true }));
-  })()`);
+  await clicar('#espelho-colaborador');
+  await tecla('a', 'KeyA', 65);
+  await tecla('Enter', 'Enter', 13);
+  await clicar('#espelho-competencia');
+  await cdp.comando('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17, nativeVirtualKeyCode: 17 });
+  await tecla('a', 'KeyA', 65, 2);
+  await cdp.comando('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17, nativeVirtualKeyCode: 17 });
+  await tecla('Backspace', 'Backspace', 8);
+  await digitar('11');
+  await tecla('Tab', 'Tab', 9);
+  await digitar('2026');
+  await tecla('Tab', 'Tab', 9);
+  assert.equal(await avaliar("document.querySelector('#espelho-competencia').value"), '2026-11');
   await esperarDom('08:00');
   apiCalls.length = 0;
-  await avaliar(`(() => [...document.querySelectorAll('button')].find((button) => button.textContent.includes('Consultar período')).click())()`);
+  await clicar('button', 'Consultar período');
   for (let tentativa = 0; tentativa < 120; tentativa += 1) {
-    if (await avaliar(`Boolean([...document.querySelectorAll('button')].find((button) => button.textContent.includes('Ver espelho')))`)) break;
+    if (await elemento('button', 'Ver espelho')) break;
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  await avaliar(`(() => { const button = [...document.querySelectorAll('button')].find((item) => item.textContent.includes('Ver espelho')); if (!button) throw new Error('Ver espelho ausente'); button.click(); })()`);
+  await clicar('button', 'Ver espelho');
   await esperarDom('Espelho individual: realizado 08:00');
   const espelhoCalls = apiCalls.filter((url) => url.includes('/espelho-ponto'));
   assert.ok(espelhoCalls.length >= 2);
   assert.ok(espelhoCalls.every((url) => [
     '/api/v1/admin/espelho-ponto?competencia=2026-11&usuarioId=7',
     '/api/v1/admin/espelho-ponto/resumo?competencia=2026-11',
-  ].includes(url)));
+  ].includes(url)), JSON.stringify(espelhoCalls));
 });
 
 test('mostra erro quando a consulta real falha', async () => {
   falharEspelho = true;
-  await avaliar(`(() => [...document.querySelectorAll('button')].find((button) => button.textContent.includes('Consultar período')).click())()`);
+  await clicar('button', 'Consultar período');
   await esperarDom('Não foi possível consultar o espelho do período.');
   assert.equal(await avaliar('document.body.innerText.includes("Não foi possível consultar o espelho do período.")'), true);
 });
