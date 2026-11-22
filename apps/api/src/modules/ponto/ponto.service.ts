@@ -71,6 +71,7 @@ export class PontoService {
       where: {
         usuarioId,
         restauranteId,
+        removidoEm: null,
         ...(inicio || fim
           ? { dataOperacional: { ...(inicio ? { gte: inicioDoDiaUtc(inicio) } : {}), ...(fim ? { lte: fimDoDiaUtc(fim) } : {}) } }
           : {}),
@@ -88,14 +89,14 @@ export class PontoService {
     agora: Date,
   ) {
     const ultimo = await client.registroPonto.findFirst({
-      where: { usuarioId, restauranteId },
+      where: { usuarioId, restauranteId, removidoEm: null },
       orderBy: [{ registradoEm: 'desc' }, { id: 'desc' }],
     });
     const dataOperacional = ultimo && ultimo.tipo !== TipoPonto.SAIDA
       ? ultimo.dataOperacional
       : inicioDoDiaUtc(agora);
     const registros = await client.registroPonto.findMany({
-      where: { usuarioId, restauranteId, dataOperacional },
+      where: { usuarioId, restauranteId, dataOperacional, removidoEm: null },
       orderBy: [{ registradoEm: 'asc' }, { id: 'asc' }],
     });
     return { registros, dataOperacional };

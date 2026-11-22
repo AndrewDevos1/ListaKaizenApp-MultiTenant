@@ -73,6 +73,9 @@ export default function AdminPontoPage() {
   const [dias, setDias] = useState<number[]>([1, 2, 3, 4, 5]);
   const [delta, setDelta] = useState('');
   const [motivo, setMotivo] = useState('');
+  const [batidas, setBatidas] = useState<{ id: number; tipo: string; registradoEm: string; versao: number }[]>([]);
+  const [horaBatida, setHoraBatida] = useState('08:00');
+  const [dataBatida, setDataBatida] = useState(dataHojeLocal);
   const duracao = minutosEntre(entrada, saida);
   const diaSeguinte = saida < entrada;
 
@@ -100,7 +103,24 @@ export default function AdminPontoPage() {
     if (resultado.erro) { setErro(resultado.erro); return; }
     if (resultado.espelho) setEspelho(resultado.espelho);
     setResumo(resultado.resumo);
+    if (id) {
+      const data = `${competencia}-01`;
+      const resposta = await api.get<{ id: number; tipo: string; registradoEm: string; versao: number }[]>('/v1/admin/ponto/batidas', { params: { usuarioId: id, data } });
+      setBatidas(resposta.data);
+    }
   }, [competencia]);
+
+  const corrigirBatida = async (id: number, versao: number, remover = false) => {
+    if (!motivo.trim()) { setErro('Informe o motivo da correção.'); return; }
+    setErro('');
+    try {
+      const base = { versao, motivo: motivo.trim() };
+      if (remover) await api.delete(`/v1/admin/ponto/batidas/${id}`, { data: base });
+      else await api.patch(`/v1/admin/ponto/batidas/${id}`, { ...base, registradoEm: `${dataBatida}T${horaBatida}:00.000Z` });
+      setOk('Batida corrigida com trilha auditável.');
+      await consultarEspelhoRh(Number(usuarioId));
+    } catch (e: any) { setErro(e.response?.status === 409 ? 'Batida alterada por outra pessoa; consulte novamente.' : 'Correção recusada.'); }
+  };
 
   useEffect(() => { void carregar(); }, [carregar]);
 
@@ -181,7 +201,9 @@ export default function AdminPontoPage() {
             <Col md={3}><Button onClick={() => void consultarEspelhoRh(Number(usuarioId) || undefined)}>Consultar período</Button></Col>
           </Row>
           {espelho && <Alert className="mt-3 mb-0" variant="info">Espelho individual: realizado {horas(espelho.totais.minutosRealizados)}, previsto {horas(espelho.totais.minutosPrevistos)}, saldo {horas(espelho.totais.saldoOperacionalMinutos)}, pendências {espelho.totais.diasPendentes}.</Alert>}
-          <Table responsive className="mt-3 mb-0"><thead><tr><th>Colaborador</th><th>Realizado</th><th>Previsto</th><th>Saldo</th><th>Pendências</th><th /></tr></thead><tbody>{resumo.map((item) => <tr key={item.usuarioId}><td>{item.nome}</td><td>{horas(item.minutosRealizados)}</td><td>{horas(item.minutosPrevistos)}</td><td>{horas(item.saldoOperacionalMinutos)}</td><td>{item.pendente ? item.diasPendentes : '—'}</td><td><Button size="sm" variant="outline-primary" onClick={() => { setUsuarioId(String(item.usuarioId)); void consultarEspelhoRh(item.usuarioId); }}>Ver espelho</Button></td></tr>)}</tbody></Table>
+          <Table responsive className="mt-3"><thead><tr><th>Colaborador</th><th>Realizado</th><th>Previsto</th><th>Saldo</th><th>Pendências</th><th /></tr></thead><tbody>{resumo.map((item) => <tr key={item.usuarioId}><td>{item.nome}</td><td>{horas(item.minutosRealizados)}</td><td>{horas(item.minutosPrevistos)}</td><td>{horas(item.saldoOperacionalMinutos)}</td><td>{item.pendente ? item.diasPendentes : '—'}</td><td><Button size="sm" variant="outline-primary" onClick={() => { setUsuarioId(String(item.usuarioId)); void consultarEspelhoRh(item.usuarioId); }}>Ver espelho</Button></td></tr>)}</tbody></Table>
+          {usuarioId && <><Row className="g-2 align-items-end"><Col md={3}><Form.Group controlId="correcao-data"><Form.Label>Data</Form.Label><Form.Control type="date" value={dataBatida} onChange={(e) => setDataBatida(e.target.value)} /></Form.Group></Col><Col md={2}><Form.Group controlId="correcao-hora"><Form.Label>Hora</Form.Label><Form.Control type="time" value={horaBatida} onChange={(e) => setHoraBatida(e.target.value)} /></Form.Group></Col><Col md={5}><Form.Group controlId="correcao-motivo"><Form.Label>Motivo auditável</Form.Label><Form.Control value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={255} /></Form.Group></Col></Row><Table responsive className="mt-2 mb-0"><thead><tr><th>Batida</th><th>Horário</th><th>Versão</th><th /></tr></thead><tbody>{batidas.map((batida) => <tr key={batida.id}><td>{batida.tipo}</td><td>{new Date(batida.registradoEm).toLocaleString('pt-BR')}</td><td>{batida.versao}</td><td><Button size="sm" onClick={() => void corrigirBatida(batida.id, batida.versao)}>Corrigir</Button>{' '}<Button size="sm" variant="outline-danger" onClick={() => void corrigirBatida(batida.id, batida.versao, true)}>Remover</Button></td></tr>)}</tbody></Table></>}
+          <small className="text-muted">Correções registram autor, data, motivo, antes e depois.</small>
         </Card.Body>
       </Card>
       <Row className="g-3">

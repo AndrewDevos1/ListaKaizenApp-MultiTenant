@@ -144,6 +144,7 @@ model Restaurante {
   notificacoes                        Notificacao[]
   conviteTokens                       ConviteToken[]
   registrosPonto                      RegistroPonto[]
+  correcoesPonto                      CorrecaoPonto[]
   escalasTrabalho                     EscalaTrabalho[]
   lancamentosBancoHoras               LancamentoBancoHoras[]
   classificacoesAusencia              ClassificacaoAusencia[]
@@ -209,6 +210,7 @@ model Usuario {
   lotesConsolidadosAprovados          SubmissaoConsolidadaLote[]           @relation("LoteConsolidadoAprovadoPor")
   submissoesCanceladas                Submissao[]                          @relation("SubmissaoCanceladaPor")
   registrosPonto                      RegistroPonto[]
+  correcoesPontoFeitas                CorrecaoPonto[] @relation("CorrecaoPontoAtor")
   escalasTrabalho                     EscalaTrabalho[]
   escalasTrabalhoCriadas              EscalaTrabalho[]                     @relation("EscalaTrabalhoCriadaPor")
   lancamentosBancoHoras               LancamentoBancoHoras[]               @relation("LancamentoBancoHorasUsuario")
@@ -233,16 +235,38 @@ model RegistroPonto {
   registradoEm    DateTime  @default(now()) @map("registrado_em")
   dataOperacional DateTime  @map("data_operacional") @db.Date
   observacoes     String?
+  versao          Int       @default(1)
+  removidoEm      DateTime? @map("removido_em")
   criadoEm        DateTime  @default(now()) @map("criado_em")
 
   usuario     Usuario     @relation(fields: [usuarioId], references: [id])
   restaurante Restaurante @relation(fields: [restauranteId], references: [id])
+  correcoes   CorrecaoPonto[]
 
   @@index([restauranteId, registradoEm])
   @@index([usuarioId, registradoEm])
   @@index([restauranteId, dataOperacional])
   @@index([usuarioId, dataOperacional])
   @@map("registros_ponto")
+}
+
+model CorrecaoPonto {
+  id              Int      @id @default(autoincrement())
+  registroPontoId Int?     @map("registro_ponto_id")
+  restauranteId   Int      @map("restaurante_id")
+  atorId          Int      @map("ator_id")
+  acao            String
+  motivo          String
+  antes           Json?
+  depois          Json?
+  criadoEm        DateTime @default(now()) @map("criado_em")
+
+  registroPonto RegistroPonto? @relation(fields: [registroPontoId], references: [id])
+  restaurante   Restaurante    @relation(fields: [restauranteId], references: [id])
+  ator          Usuario        @relation("CorrecaoPontoAtor", fields: [atorId], references: [id])
+
+  @@index([restauranteId, registroPontoId])
+  @@map("correcoes_ponto")
 }
 
 model EscalaTrabalho {
