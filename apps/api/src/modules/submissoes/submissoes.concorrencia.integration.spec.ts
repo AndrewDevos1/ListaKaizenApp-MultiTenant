@@ -81,6 +81,22 @@ d("SubmissoesService.editarSubmissao (PostgreSQL real)", () => {
     return { promessa: new Promise<void>((resolve) => { resolver = resolve; }), resolver };
   }
 
+  async function esperarBEmLock(applicationName: string) {
+    const limite = Date.now() + 5_000;
+    do {
+      const bloqueadas = await prisma.$queryRaw<Array<{ application_name: string }>>`
+        SELECT application_name
+        FROM pg_stat_activity
+        WHERE application_name = ${applicationName}
+          AND state = 'active'
+          AND wait_event_type = 'Lock'
+      `;
+      if (bloqueadas.length === 1) return;
+      await new Promise<void>((resolve) => setTimeout(resolve, 10));
+    } while (Date.now() < limite);
+    throw new Error(`B não aguardou lock PostgreSQL: ${applicationName}`);
+  }
+
   function serviceComHookDeLock(
     client: PrismaClient,
     hook: { antes?: () => void; depois?: () => void; segurar?: Promise<void> },
@@ -115,8 +131,11 @@ d("SubmissoesService.editarSubmissao (PostgreSQL real)", () => {
     verificar: (c: Awaited<ReturnType<typeof criarCenario>>) => Promise<void>,
   ) {
     const c = await criarCenario();
+    const nomeB = `${tag}_b_${c.submissaoId}`;
+    const urlB = new URL(url!);
+    urlB.searchParams.set("application_name", nomeB);
     const prismaA = new PrismaClient({ datasources: { db: { url } } });
-    const prismaB = new PrismaClient({ datasources: { db: { url } } });
+    const prismaB = new PrismaClient({ datasources: { db: { url: urlB.toString() } } });
     await Promise.all([prismaA.$connect(), prismaB.$connect()]);
     const aAdquiriu = adiar();
     const liberarA = adiar();
@@ -136,7 +155,7 @@ d("SubmissoesService.editarSubmissao (PostgreSQL real)", () => {
         () => { bFinalizou = true; },
       );
       await bTentou.promessa;
-      await Promise.resolve();
+      await esperarBEmLock(nomeB);
       expect(bFinalizou).toBe(false);
       liberarA.resolver();
       await editar;
@@ -260,8 +279,11 @@ d("SubmissoesService.editarSubmissao (PostgreSQL real)", () => {
     verificar: (c: Awaited<ReturnType<typeof criarCenario>>) => Promise<void>,
   ) {
     const c = await criarCenario();
+    const nomeB = `${tag}_b_${c.submissaoId}`;
+    const urlB = new URL(url!);
+    urlB.searchParams.set("application_name", nomeB);
     const prismaA = new PrismaClient({ datasources: { db: { url } } });
-    const prismaB = new PrismaClient({ datasources: { db: { url } } });
+    const prismaB = new PrismaClient({ datasources: { db: { url: urlB.toString() } } });
     await Promise.all([prismaA.$connect(), prismaB.$connect()]);
     const aAdquiriu = adiar();
     const liberarA = adiar();
@@ -279,7 +301,7 @@ d("SubmissoesService.editarSubmissao (PostgreSQL real)", () => {
         () => { bFinalizou = true; },
       );
       await bTentou.promessa;
-      await Promise.resolve();
+      await esperarBEmLock(nomeB);
       expect(bFinalizou).toBe(false);
       liberarA.resolver();
       await a;
