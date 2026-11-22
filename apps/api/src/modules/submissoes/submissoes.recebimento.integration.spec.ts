@@ -10,6 +10,7 @@ import {
 } from "@prisma/client";
 import { randomUUID } from "crypto";
 import { SubmissoesService } from "./submissoes.service";
+import { ListasService } from "../listas/listas.service";
 import { isDisposableTestDatabaseUrl } from "./disposable-test-db";
 
 const url = process.env.TEST_DATABASE_URL;
@@ -94,8 +95,10 @@ d("SubmissoesService recebimento com saldo (PostgreSQL real)", () => {
       r: restaurante.id,
       colab: colab.id,
       admin: admin.id,
+      lista: lista.id,
       sub: submissao.id,
       pedidos,
+      itens,
       refs: itens.map((i) => i.refId),
     };
   }
@@ -157,6 +160,49 @@ d("SubmissoesService recebimento com saldo (PostgreSQL real)", () => {
     await expect(
       s.confirmarRecebimentoColaborador(c.sub, c.colab, c.r, { itensConfirmados: [c.pedidos[0]] }, chave),
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it("move espera recebimento concorrente e leva o saldo confirmado", async () => {
+    const c = await cenario();
+    const destino = await prisma.lista.create({
+      data: { nome: `${tag}_dest_${Math.random()}`, restauranteId: c.r },
+    });
+    const locker = new PrismaClient({ datasources: { db: { url } } });
+    let liberar!: () => void;
+    let travado!: () => void;
+    const lockAdquirido = new Promise<void>((resolve) => { travado = resolve; });
+    const lockLiberado = new Promise<void>((resolve) => { liberar = resolve; });
+    const bloqueio = locker.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM lista_item_ref WHERE id = ${c.itens[0].refId} FOR UPDATE`;
+      travado();
+      await lockLiberado;
+    });
+    await lockAdquirido;
+    const recebimento = service().confirmarRecebimentoColaborador(
+      c.sub, c.colab, c.r, { itensConfirmados: [c.pedidos[0]] }, randomUUID(),
+    );
+    for (let tentativas = 0; tentativas < 100; tentativas++) {
+      const esperando = await prisma.$queryRaw<{ existe: boolean }[]>`
+        SELECT EXISTS(
+          SELECT 1 FROM pg_stat_activity
+          WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%lista_item_ref%'
+        ) AS existe
+      `;
+      if (esperando[0].existe) break;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      if (tentativas === 99) throw new Error('recebimento não bloqueou na ref');
+    }
+    const movimento = new ListasService(prisma as any).moveItems(
+      c.lista, { itemRefIds: [c.itens[0].refId], listaDestinoId: destino.id }, c.r,
+    );
+    liberar();
+    await Promise.all([bloqueio, recebimento, movimento]);
+    await locker.$disconnect();
+
+    expect(await prisma.listaItemRef.findUnique({ where: { id: c.itens[0].refId } })).toBeNull();
+    expect(await prisma.listaItemRef.findFirstOrThrow({
+      where: { listaId: destino.id, itemId: c.itens[0].id },
+    })).toMatchObject({ quantidadeAtual: 10 });
   });
 
   it("corrida colaborador x admin aplica uma vez e a outra repete semanticamente", async () => {
