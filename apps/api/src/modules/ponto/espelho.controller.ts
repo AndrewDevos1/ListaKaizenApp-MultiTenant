@@ -21,3 +21,27 @@ export class EspelhoController {
     return this.service.consultar(restauranteId, usuarioId, competencia);
   }
 }
+
+@ApiTags('Admin — Espelho de ponto')
+@Controller('v1/admin/espelho-ponto')
+@Modulo('moduloPonto')
+@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard, ModuloGuard)
+@Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
+@ApiBearerAuth()
+export class EspelhoRhController {
+  constructor(private readonly service: EspelhoService) {}
+
+  @Get('resumo')
+  @ApiOperation({ summary: 'Resumo mensal do time sem mutar registros' })
+  resumir(@TenantId() restauranteId: number, @Query('competencia') competencia: string) {
+    return this.service.resumirRh(restauranteId, competencia);
+  }
+
+  @Get()
+  @ApiOperation({ summary: 'Consultar espelho mensal de colaborador do tenant' })
+  consultar(@TenantId() restauranteId: number, @Query('usuarioId') usuarioId: string, @Query('competencia') competencia: string) {
+    const id = Number(usuarioId);
+    if (!Number.isInteger(id) || id <= 0) throw new ForbiddenException('Colaborador inválido');
+    return this.service.consultarRh(restauranteId, id, competencia);
+  }
+}

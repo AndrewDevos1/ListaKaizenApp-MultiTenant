@@ -1,9 +1,32 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 
 @Injectable()
 export class EspelhoService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async consultarRh(restauranteId: number, usuarioId: number, competencia: string) {
+    await this.exigirColaborador(restauranteId, usuarioId);
+    return this.consultar(restauranteId, usuarioId, competencia);
+  }
+
+  async resumirRh(restauranteId: number, competencia: string) {
+    competenciaMes(competencia);
+    const usuarios = await this.prisma.usuario.findMany({
+      where: { restauranteId, role: 'COLLABORATOR', ativo: true },
+      select: { id: true, nome: true }, orderBy: { nome: 'asc' },
+    });
+    const colaboradores = await Promise.all(usuarios.map(async (usuario) => {
+      const espelho = await this.consultar(restauranteId, usuario.id, competencia);
+      return { usuarioId: usuario.id, nome: usuario.nome, pendente: espelho.totais.diasPendentes > 0, ...espelho.totais };
+    }));
+    return { competencia, totalColaboradores: colaboradores.length, totalPendentes: colaboradores.filter((item) => item.pendente).length, colaboradores };
+  }
+
+  private async exigirColaborador(restauranteId: number, usuarioId: number) {
+    const usuario = await this.prisma.usuario.findFirst({ where: { id: usuarioId, restauranteId, role: 'COLLABORATOR', ativo: true }, select: { id: true } });
+    if (!usuario) throw new NotFoundException('Colaborador não encontrado');
+  }
 
   async consultar(restauranteId: number, usuarioId: number, competencia: string) {
     const { inicio, fim } = competenciaMes(competencia);

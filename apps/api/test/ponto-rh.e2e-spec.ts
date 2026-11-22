@@ -449,6 +449,38 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
     });
   });
 
+  it('J7 RH consulta espelho individual e resumo do time sem mutar dados', async () => {
+    const rh = await mkTenant(prisma, 'E2E RH Espelho');
+    const admin = await mkUser(prisma, 'Admin RH Espelho', UserRole.ADMIN, rh.id);
+    const adminRh = await login(app, admin.email);
+    const primeiro = await colaborador('RH Espelho Primeiro', rh.id);
+    const segundo = await colaborador('RH Espelho Segundo', rh.id);
+    const externo = await colaborador('RH Espelho Externo', B.id);
+    await post(adminRh, '/admin/escalas-trabalho', { usuarioId: primeiro.u.id, ...escalaSemana('2026-10-01', '18:00', '02:00', []) }).expect(201);
+    await post(adminRh, '/admin/escalas-trabalho', { usuarioId: segundo.u.id, ...escalaSemana('2026-10-01') }).expect(201);
+    await batida(primeiro.token, '2026-10-31T21:00:00Z', { tipo: 'ENTRADA' }).expect(201);
+    await batida(primeiro.token, '2026-11-01T05:00:00Z', { tipo: 'SAIDA' }).expect(201);
+    await batida(segundo.token, '2026-10-30T11:00:00Z', { tipo: 'ENTRADA' }).expect(201);
+    const antes = await prisma.registroPonto.count({ where: { restauranteId: rh.id } });
+
+    const individual = await get(adminRh, `/admin/espelho-ponto?competencia=2026-10&usuarioId=${primeiro.u.id}`);
+    expect(individual.status).toBe(200);
+    expect(individual.body.dias.find((x: any) => x.data === '2026-10-31')).toMatchObject({ minutosRealizados: 480, pendente: false });
+    expect((await get(superT, `/admin/espelho-ponto?restauranteId=${rh.id}&competencia=2026-10&usuarioId=${primeiro.u.id}`)).status).toBe(200);
+    expect((await get(primeiro.token, `/admin/espelho-ponto?competencia=2026-10&usuarioId=${primeiro.u.id}`)).status).toBe(403);
+    expect((await get(adminRh, `/admin/espelho-ponto?competencia=2026-10&usuarioId=${externo.u.id}`)).status).toBe(404);
+
+    const resumo = await get(adminRh, '/admin/espelho-ponto/resumo?competencia=2026-10');
+    expect(resumo.status).toBe(200);
+    expect(resumo.body).toMatchObject({ competencia: '2026-10', totalColaboradores: 2, totalPendentes: 1 });
+    expect(resumo.body.colaboradores).toEqual(expect.arrayContaining([
+      expect.objectContaining({ usuarioId: primeiro.u.id, nome: primeiro.u.nome, pendente: false, minutosRealizados: 480 }),
+      expect.objectContaining({ usuarioId: segundo.u.id, nome: segundo.u.nome, pendente: true }),
+    ]));
+    expect(resumo.body.colaboradores.some((x: any) => x.usuarioId === externo.u.id)).toBe(false);
+    expect(await prisma.registroPonto.count({ where: { restauranteId: rh.id } })).toBe(antes);
+  });
+
   it('J6 governança: módulo desativado bloqueia API, preserva dados, AppLog auditável, SUPER_ADMIN respeita tenant', async () => {
     const t = await mkTenant(prisma, 'E2E Governanca');
     const admin = await mkUser(prisma, 'Admin Gov', UserRole.ADMIN, t.id);

@@ -13,6 +13,9 @@ type Escala = {
   vigenciaInicio: string;
   vigenciaFim: string | null;
 };
+type EspelhoResumo = { usuarioId: number; nome: string; pendente: boolean; minutosRealizados: number; minutosPrevistos: number; saldoOperacionalMinutos: number; diasPendentes: number };
+type Espelho = { totais: { minutosRealizados: number; minutosPrevistos: number; saldoOperacionalMinutos: number; diasPendentes: number } };
+
 type Lancamento = {
   id: number;
   tipo: string;
@@ -54,6 +57,9 @@ export default function AdminPontoPage() {
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [escalas, setEscalas] = useState<Escala[]>([]);
   const [lancamentos, setLancamentos] = useState<Lancamento[]>([]);
+  const [competencia, setCompetencia] = useState(dataHojeLocal().slice(0, 7));
+  const [resumo, setResumo] = useState<EspelhoResumo[]>([]);
+  const [espelho, setEspelho] = useState<Espelho | null>(null);
   const [erro, setErro] = useState('');
   const [ok, setOk] = useState('');
   const [carregando, setCarregando] = useState(true);
@@ -86,6 +92,18 @@ export default function AdminPontoPage() {
       setCarregando(false);
     }
   }, []);
+
+  const consultarEspelhoRh = useCallback(async (id?: number) => {
+    setErro('');
+    try {
+      if (id) {
+        const resposta = await api.get<Espelho>(`/v1/admin/espelho-ponto?competencia=${competencia}&usuarioId=${id}`);
+        setEspelho(resposta.data);
+      }
+      const resposta = await api.get<{ colaboradores: EspelhoResumo[] }>(`/v1/admin/espelho-ponto/resumo?competencia=${competencia}`);
+      setResumo(resposta.data.colaboradores);
+    } catch { setErro('Não foi possível consultar o espelho do período.'); }
+  }, [competencia]);
 
   useEffect(() => { void carregar(); }, [carregar]);
 
@@ -157,6 +175,18 @@ export default function AdminPontoPage() {
       <h2>Ponto e banco de horas</h2>
       {erro && <Alert variant="danger">{erro}</Alert>}
       {ok && <Alert variant="success">{ok}</Alert>}
+      <Card className="mb-3">
+        <Card.Body>
+          <Card.Title>Espelho RH por período</Card.Title>
+          <Row className="align-items-end g-2">
+            <Col md={3}><Form.Group controlId="espelho-colaborador"><Form.Label>Colaborador</Form.Label><Form.Select value={usuarioId} onChange={(e) => setUsuarioId(e.target.value)}><option value="">Somente resumo do time</option>{usuarios.map((usuario) => <option key={usuario.id} value={usuario.id}>{usuario.nome}</option>)}</Form.Select></Form.Group></Col>
+            <Col md={3}><Form.Group controlId="espelho-competencia"><Form.Label>Competência</Form.Label><Form.Control type="month" value={competencia} onChange={(e) => setCompetencia(e.target.value)} /></Form.Group></Col>
+            <Col md={3}><Button onClick={() => void consultarEspelhoRh(Number(usuarioId) || undefined)}>Consultar período</Button></Col>
+          </Row>
+          {espelho && <Alert className="mt-3 mb-0" variant="info">Espelho individual: realizado {horas(espelho.totais.minutosRealizados)}, previsto {horas(espelho.totais.minutosPrevistos)}, saldo {horas(espelho.totais.saldoOperacionalMinutos)}, pendências {espelho.totais.diasPendentes}.</Alert>}
+          <Table responsive className="mt-3 mb-0"><thead><tr><th>Colaborador</th><th>Realizado</th><th>Previsto</th><th>Saldo</th><th>Pendências</th><th /></tr></thead><tbody>{resumo.map((item) => <tr key={item.usuarioId}><td>{item.nome}</td><td>{horas(item.minutosRealizados)}</td><td>{horas(item.minutosPrevistos)}</td><td>{horas(item.saldoOperacionalMinutos)}</td><td>{item.pendente ? item.diasPendentes : '—'}</td><td><Button size="sm" variant="outline-primary" onClick={() => { setUsuarioId(String(item.usuarioId)); void consultarEspelhoRh(item.usuarioId); }}>Ver espelho</Button></td></tr>)}</tbody></Table>
+        </Card.Body>
+      </Card>
       <Row className="g-3">
         <Col lg={6}>
           <Card>
