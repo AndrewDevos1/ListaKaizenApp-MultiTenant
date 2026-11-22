@@ -17,4 +17,3 @@
 - E2E PostgreSQL cobre round-trip com vírgula/aspas/quebra de linha, sintaxe CSV inválida, cabeçalhos inválidos, atomicidade e isolamento entre tenants.
 - Gates executados: unit service (24 testes) e E2E listas/compras (11 testes) em PostgreSQL descartável `listas_csv72fix_test`.
 - Browser autenticado: BLOCKED, indisponível neste ambiente.
-
