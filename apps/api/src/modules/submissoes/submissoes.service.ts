@@ -1132,16 +1132,21 @@ export class SubmissoesService {
 
   async mergeWhatsApp(submissaoIds: number[], restauranteId: number, criadoPorId: number, titulo?: string, chaveBruta?: string) {
     const chave = this.validarChaveIdempotencia(chaveBruta);
+    const ids = Array.from(new Set(submissaoIds)).sort((a, b) => a - b);
+    const tituloNormalizado = titulo?.trim().replace(/\s+/g, ' ') ?? '';
+    const hashPayload = createHash('sha256').update(JSON.stringify({ submissaoIds: ids, titulo: tituloNormalizado })).digest('hex');
     return this.prisma.$transaction(async (tx) => {
-      const ids = Array.from(new Set(submissaoIds)).sort((a, b) => a - b);
       for (const id of ids) await this.lockSubmissaoOrFail(tx, id, restauranteId);
-      const existente = await tx.mesclagemSubmissao.findFirst({ where: { restauranteId, chaveIdempotencia: chave }, include: { participantes: true } });
-      if (existente) return { id: existente.id, texto: existente.texto, replay: true };
+      const existente = await tx.mesclagemSubmissao.findFirst({ where: { restauranteId, chaveIdempotencia: chave } });
+      if (existente) {
+        if (existente.hashPayload !== hashPayload) throw new ConflictException('Idempotency-Key já usada com payload diferente');
+        return { id: existente.id, texto: existente.texto, replay: true };
+      }
       const itens = await this.validarEAgruparMesclagem(tx, submissaoIds, restauranteId);
       let texto = `*Pedido — ${new Date().toLocaleDateString('pt-BR')}*\n`;
-      if (titulo) texto += `${titulo}\n`;
+      if (tituloNormalizado) texto += `${tituloNormalizado}\n`;
       texto += '\n' + itens.map((g) => `• *${g.nome}*: ${g.qtdTotal} ${g.unidade}`).join('\n');
-      const mesclagem = await tx.mesclagemSubmissao.create({ data: { restauranteId, criadoPorId, chaveIdempotencia: chave, texto, snapshot: { itens }, participantes: { create: ids.map((submissaoId) => ({ submissaoId })) } } });
+      const mesclagem = await tx.mesclagemSubmissao.create({ data: { restauranteId, criadoPorId, chaveIdempotencia: chave, hashPayload, texto, snapshot: { itens }, participantes: { create: ids.map((submissaoId) => ({ submissaoId })) } } });
       await tx.appLog.create({ data: { acao: 'GERAR_MESCLAGEM_SUBMISSOES', entidade: 'MesclagemSubmissao', entidadeId: mesclagem.id, restauranteId, usuarioId: criadoPorId, detalhes: { submissaoIds: ids } } });
       return { id: mesclagem.id, texto, replay: false };
     });

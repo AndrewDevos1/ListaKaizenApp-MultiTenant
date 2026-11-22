@@ -624,6 +624,7 @@ model MesclagemSubmissao {
   restauranteId     Int                              @map("restaurante_id")
   criadoPorId       Int                              @map("criado_por_id")
   chaveIdempotencia String                           @map("chave_idempotencia") @db.Uuid
+  hashPayload       String                           @map("hash_payload")
   texto             String
   snapshot          Json
   criadoEm          DateTime                         @default(now()) @map("criado_em")

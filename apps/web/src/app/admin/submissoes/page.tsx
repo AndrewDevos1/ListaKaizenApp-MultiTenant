@@ -39,6 +39,7 @@ interface SubmissaoSummary {
   status: StatusSubmissao;
   criadoEm: string;
   arquivada: boolean;
+  canceladaEm?: string | null;
   lista: { id: number; nome: string };
   usuario: { id: number; nome: string; email: string };
   _count: { pedidos: number };
@@ -114,6 +115,8 @@ function formatDate(dateStr: string) {
     minute: '2-digit',
   });
 }
+
+const isMergeEligible = (s: SubmissaoSummary) => s.status === 'APROVADO' && !s.arquivada && !s.canceladaEm;
 
 export default function AdminSubmissoesPage() {
   const [submissoes, setSubmissoes] = useState<SubmissaoSummary[]>([]);
@@ -353,6 +356,7 @@ export default function AdminSubmissoesPage() {
   };
 
   const toggleSelect = (id: number) => {
+    if (!submissoes.find((s) => s.id === id && isMergeEligible(s))) return;
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) {
@@ -365,12 +369,16 @@ export default function AdminSubmissoesPage() {
   };
 
   const toggleSelectAll = () => {
-    const allFilteredSelected = filteredSubmissoes.every((s) => selectedIds.has(s.id));
-    if (allFilteredSelected) {
-      setSelectedIds(new Set());
-    } else {
-      setSelectedIds(new Set(filteredSubmissoes.map((s) => s.id)));
-    }
+    const elegiveisFiltradas = filteredSubmissoes.filter(isMergeEligible);
+    const todasElegiveisSelecionadas = elegiveisFiltradas.length > 0 && elegiveisFiltradas.every((s) => selectedIds.has(s.id));
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      for (const submissao of elegiveisFiltradas) {
+        if (todasElegiveisSelecionadas) next.delete(submissao.id);
+        else next.add(submissao.id);
+      }
+      return next;
+    });
   };
 
   const openMergeModal = () => {
@@ -434,8 +442,7 @@ export default function AdminSubmissoesPage() {
   };
 
   const selectedSubmissoes = submissoes.filter((s) => selectedIds.has(s.id));
-  const eligible = (s: SubmissaoSummary) => s.status === 'APROVADO' && !s.arquivada;
-  const eligibleSelectedCount = selectedSubmissoes.filter(eligible).length;
+  const eligibleSelectedCount = selectedSubmissoes.filter(isMergeEligible).length;
 
   const filteredSubmissoes = useMemo(() => {
     if (!searchQuery.trim()) return submissoes;
@@ -868,11 +875,11 @@ export default function AdminSubmissoesPage() {
                       <Form.Check
                         type="checkbox"
                         checked={
-                          filteredSubmissoes.length > 0 &&
-                          filteredSubmissoes.every((s) => selectedIds.has(s.id))
+                          filteredSubmissoes.filter(isMergeEligible).length > 0 &&
+                          filteredSubmissoes.filter(isMergeEligible).every((s) => selectedIds.has(s.id))
                         }
                         onChange={toggleSelectAll}
-                        aria-label="Selecionar todas"
+                        aria-label="Selecionar todas as elegíveis"
                       />
                     </th>
                     <th className={styles.tableHeaderCell}>#</th>
@@ -891,6 +898,7 @@ export default function AdminSubmissoesPage() {
                         <Form.Check
                           type="checkbox"
                           checked={selectedIds.has(s.id)}
+                          disabled={!isMergeEligible(s)}
                           onChange={() => toggleSelect(s.id)}
                           aria-label={`Selecionar submissão ${s.id}`}
                         />
