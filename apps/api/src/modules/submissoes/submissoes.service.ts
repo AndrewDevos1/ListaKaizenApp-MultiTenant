@@ -1105,77 +1105,46 @@ export class SubmissoesService {
 
   // ─── Merge endpoints ───────────────────────────────────────────────────────
 
-  async mergePreview(submissaoIds: number[], restauranteId: number) {
-    const submissoes = await this.prisma.submissao.findMany({
-      where: { id: { in: submissaoIds }, restauranteId },
-      include: {
-        usuario: { select: { id: true, nome: true } },
-        pedidos: {
-          where: { status: StatusPedido.APROVADO },
-          include: {
-            item: { select: { id: true, nome: true, unidadeMedida: true } },
-          },
-        },
-      },
+  private async validarEAgruparMesclagem(prisma: any, submissaoIds: number[], restauranteId: number) {
+    const ids = Array.from(new Set(submissaoIds)).sort((a, b) => a - b);
+    if (ids.length < 2 || ids.length !== submissaoIds.length) throw new BadRequestException('Selecione ao menos duas submissões distintas');
+    const submissoes = await prisma.submissao.findMany({
+      where: { id: { in: ids }, restauranteId, status: StatusSubmissao.APROVADO, arquivada: false, canceladaEm: null },
+      include: { usuario: { select: { nome: true } }, lista: { select: { id: true, nome: true } }, pedidos: { include: { item: { select: { id: true, nome: true, unidadeMedida: true } } } } },
     });
-
-    // Agrupar por item.nome
-    const grupos = new Map<
-      string,
-      {
-        itemNome: string;
-        unidade: string;
-        qtdTotal: number;
-        breakdown: { submissaoId: number; colaboradorNome: string; qtd: number }[];
-      }
-    >();
-
+    if (submissoes.length !== ids.length) throw new BadRequestException('Todas as submissões devem existir no restaurante, estar APROVADAS e ativas');
+    const grupos = new Map<number, any>();
     for (const submissao of submissoes) {
+      if (submissao.pedidos.length === 0 || submissao.pedidos.some((p: any) => p.status !== StatusPedido.APROVADO)) throw new BadRequestException('Todas as submissões selecionadas devem ter somente pedidos APROVADOS');
       for (const pedido of submissao.pedidos) {
-        const chave = pedido.item.nome;
-        if (!grupos.has(chave)) {
-          grupos.set(chave, {
-            itemNome: pedido.item.nome,
-            unidade: pedido.item.unidadeMedida,
-            qtdTotal: 0,
-            breakdown: [],
-          });
-        }
-        const grupo = grupos.get(chave)!;
-        grupo.qtdTotal += pedido.qtdSolicitada;
-        grupo.breakdown.push({
-          submissaoId: submissao.id,
-          colaboradorNome: submissao.usuario.nome,
-          qtd: pedido.qtdSolicitada,
-        });
+        const existente = grupos.get(pedido.itemId) ?? { itemId: pedido.item.id, nome: pedido.item.nome, unidade: pedido.item.unidadeMedida, qtdTotal: 0, fontes: [] };
+        existente.qtdTotal += pedido.qtdSolicitada;
+        existente.fontes.push({ submissaoId: submissao.id, listaId: submissao.lista.id, listaNome: submissao.lista.nome, colaboradorNome: submissao.usuario.nome, qtd: pedido.qtdSolicitada });
+        grupos.set(pedido.itemId, existente);
       }
     }
-
-    return Array.from(grupos.values()).sort((a, b) =>
-      a.itemNome.localeCompare(b.itemNome, 'pt-BR'),
-    );
+    return Array.from(grupos.values()).sort((x, y) => x.itemId - y.itemId);
   }
 
-  async mergeWhatsApp(
-    submissaoIds: number[],
-    restauranteId: number,
-    titulo?: string,
-  ) {
-    const grupos = await this.mergePreview(submissaoIds, restauranteId);
-    const data = new Date().toLocaleDateString('pt-BR');
+  async mergePreview(submissaoIds: number[], restauranteId: number) {
+    return this.validarEAgruparMesclagem(this.prisma, submissaoIds, restauranteId);
+  }
 
-    let texto = `*Pedido — ${data}*\n`;
-    if (titulo) texto += `${titulo}\n`;
-    texto += '\n';
-
-    for (const g of grupos) {
-      texto += `• *${g.itemNome}*: ${g.qtdTotal} ${g.unidade}\n`;
-      if (g.breakdown.length > 1) {
-        texto += `  _(${g.breakdown.map((b) => `${b.colaboradorNome}: ${b.qtd}`).join(', ')})_\n`;
-      }
-    }
-
-    return { texto };
+  async mergeWhatsApp(submissaoIds: number[], restauranteId: number, criadoPorId: number, titulo?: string, chaveBruta?: string) {
+    const chave = this.validarChaveIdempotencia(chaveBruta);
+    return this.prisma.$transaction(async (tx) => {
+      const ids = Array.from(new Set(submissaoIds)).sort((a, b) => a - b);
+      for (const id of ids) await this.lockSubmissaoOrFail(tx, id, restauranteId);
+      const existente = await tx.mesclagemSubmissao.findFirst({ where: { restauranteId, chaveIdempotencia: chave }, include: { participantes: true } });
+      if (existente) return { id: existente.id, texto: existente.texto, replay: true };
+      const itens = await this.validarEAgruparMesclagem(tx, submissaoIds, restauranteId);
+      let texto = `*Pedido — ${new Date().toLocaleDateString('pt-BR')}*\n`;
+      if (titulo) texto += `${titulo}\n`;
+      texto += '\n' + itens.map((g) => `• *${g.nome}*: ${g.qtdTotal} ${g.unidade}`).join('\n');
+      const mesclagem = await tx.mesclagemSubmissao.create({ data: { restauranteId, criadoPorId, chaveIdempotencia: chave, texto, snapshot: { itens }, participantes: { create: ids.map((submissaoId) => ({ submissaoId })) } } });
+      await tx.appLog.create({ data: { acao: 'GERAR_MESCLAGEM_SUBMISSOES', entidade: 'MesclagemSubmissao', entidadeId: mesclagem.id, restauranteId, usuarioId: criadoPorId, detalhes: { submissaoIds: ids } } });
+      return { id: mesclagem.id, texto, replay: false };
+    });
   }
 
   // ─── Colaborador endpoints ─────────────────────────────────────────────────

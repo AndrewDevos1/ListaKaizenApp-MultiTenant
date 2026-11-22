@@ -50,10 +50,11 @@ interface SubmissaoSummary {
 }
 
 interface MergePreviewItem {
-  itemNome: string;
+  itemId: number;
+  nome: string;
   unidade: string;
   qtdTotal: number;
-  breakdown: { submissaoId: number; colaboradorNome: string; qtd: number }[];
+  fontes: { submissaoId: number; listaId: number; listaNome: string; colaboradorNome: string; qtd: number }[];
 }
 
 interface ConsolidadoSummary {
@@ -137,6 +138,7 @@ export default function AdminSubmissoesPage() {
   const [mergeTexto, setMergeTexto] = useState('');
   const [mergeLoading, setMergeLoading] = useState(false);
   const [mergeError, setMergeError] = useState('');
+  const [mergeKey, setMergeKey] = useState('');
   const [copySuccess, setCopySuccess] = useState(false);
 
   const fetchSubmissoes = async (status: StatusFiltro, arquivada: boolean) => {
@@ -377,6 +379,7 @@ export default function AdminSubmissoesPage() {
     setMergePreview([]);
     setMergeTexto('');
     setMergeError('');
+    setMergeKey(crypto.randomUUID());
     setCopySuccess(false);
     setShowMergeModal(true);
   };
@@ -410,7 +413,7 @@ export default function AdminSubmissoesPage() {
         submissaoIds: Array.from(selectedIds),
       };
       if (mergeTitulo.trim()) body.titulo = mergeTitulo.trim();
-      const { data } = await api.post('/v1/admin/submissoes/merge-whatsapp', body);
+      const { data } = await api.post('/v1/admin/submissoes/merge-whatsapp', body, { headers: { 'Idempotency-Key': mergeKey } });
       setMergeTexto(data.texto);
       setMergeStep(3);
     } catch (err) {
@@ -431,6 +434,8 @@ export default function AdminSubmissoesPage() {
   };
 
   const selectedSubmissoes = submissoes.filter((s) => selectedIds.has(s.id));
+  const eligible = (s: SubmissaoSummary) => s.status === 'APROVADO' && !s.arquivada;
+  const eligibleSelectedCount = selectedSubmissoes.filter(eligible).length;
 
   const filteredSubmissoes = useMemo(() => {
     if (!searchQuery.trim()) return submissoes;
@@ -533,7 +538,7 @@ export default function AdminSubmissoesPage() {
             </p>
           </div>
           {tipoFiltro === 'TRADICIONAIS' && !showArchived && selectedIds.size > 0 && (
-            <Button variant="success" onClick={openMergeModal}>
+            <Button variant="success" onClick={openMergeModal} disabled={eligibleSelectedCount < 2 || eligibleSelectedCount !== selectedIds.size}>
               <FaWhatsapp style={{ marginRight: '0.4rem' }} />
               Merge WhatsApp ({selectedIds.size} selecionada{selectedIds.size !== 1 ? 's' : ''})
             </Button>
@@ -1095,11 +1100,11 @@ export default function AdminSubmissoesPage() {
                   <tbody>
                     {mergePreview.map((item, idx) => (
                       <tr key={idx}>
-                        <td><strong>{item.itemNome}</strong></td>
+                        <td><strong>{item.nome}</strong></td>
                         <td>{item.unidade}</td>
                         <td><Badge bg="primary">{item.qtdTotal}</Badge></td>
                         <td style={{ fontSize: '0.85rem', color: '#666' }}>
-                          {item.breakdown.map((b) => `${b.colaboradorNome}: ${b.qtd}`).join(' | ')}
+                          {item.fontes.map((b) => `${b.listaNome} / ${b.colaboradorNome}: ${b.qtd}`).join(' | ')}
                         </td>
                       </tr>
                     ))}
@@ -1120,7 +1125,7 @@ export default function AdminSubmissoesPage() {
           {mergeStep === 3 && (
             <div>
               <p className="text-muted mb-2">
-                Texto pronto para envio via WhatsApp:
+                Texto gerado. Copie manualmente; entrega não confirmada.
               </p>
               <Form.Control
                 as="textarea"

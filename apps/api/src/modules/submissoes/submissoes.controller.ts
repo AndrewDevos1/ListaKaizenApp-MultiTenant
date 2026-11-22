@@ -60,12 +60,10 @@ export class AdminSubmissoesController {
   mergeWhatsApp(
     @TenantId() restauranteId: number,
     @Body() dto: MergePreviewDto,
+    @CurrentUser() user: any,
+    @Headers('idempotency-key') chaveIdempotencia: string,
   ) {
-    return this.submissoesService.mergeWhatsApp(
-      dto.submissaoIds,
-      restauranteId,
-      dto.titulo,
-    );
+    return this.submissoesService.mergeWhatsApp(dto.submissaoIds, restauranteId, user.id, dto.titulo, chaveIdempotencia ?? dto.chaveIdempotencia);
   }
 
   @Get('submissoes/:id')

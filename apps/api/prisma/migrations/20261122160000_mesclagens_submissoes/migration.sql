@@ -1,0 +1,8 @@
+CREATE TABLE "mesclagens_submissoes" ("id" SERIAL NOT NULL, "restaurante_id" INTEGER NOT NULL, "criado_por_id" INTEGER NOT NULL, "chave_idempotencia" UUID NOT NULL, "texto" TEXT NOT NULL, "snapshot" JSONB NOT NULL, "criado_em" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP, CONSTRAINT "mesclagens_submissoes_pkey" PRIMARY KEY ("id"));
+CREATE TABLE "mesclagens_submissoes_participantes" ("id" SERIAL NOT NULL, "mesclagem_id" INTEGER NOT NULL, "submissao_id" INTEGER NOT NULL, CONSTRAINT "mesclagens_submissoes_participantes_pkey" PRIMARY KEY ("id"));
+CREATE UNIQUE INDEX "mesclagens_submissoes_restaurante_id_chave_idempotencia_key" ON "mesclagens_submissoes"("restaurante_id", "chave_idempotencia");
+CREATE UNIQUE INDEX "mesclagens_submissoes_participantes_mesclagem_id_submissao_id_key" ON "mesclagens_submissoes_participantes"("mesclagem_id", "submissao_id");
+ALTER TABLE "mesclagens_submissoes" ADD CONSTRAINT "mesclagens_submissoes_restaurante_id_fkey" FOREIGN KEY ("restaurante_id") REFERENCES "restaurantes"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "mesclagens_submissoes" ADD CONSTRAINT "mesclagens_submissoes_criado_por_id_fkey" FOREIGN KEY ("criado_por_id") REFERENCES "usuarios"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "mesclagens_submissoes_participantes" ADD CONSTRAINT "mesclagens_submissoes_participantes_mesclagem_id_fkey" FOREIGN KEY ("mesclagem_id") REFERENCES "mesclagens_submissoes"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "mesclagens_submissoes_participantes" ADD CONSTRAINT "mesclagens_submissoes_participantes_submissao_id_fkey" FOREIGN KEY ("submissao_id") REFERENCES "submissoes"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
