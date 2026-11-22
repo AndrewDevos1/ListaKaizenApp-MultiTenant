@@ -675,7 +675,10 @@ export class ListasService {
   }
 
   private async importarCsv(tx: Prisma.TransactionClient, listaId: number, restauranteId: number, itens: Array<{ nome: string; unidade: string; quantidadeAtual: number; quantidadeMinima: number }>, modo: 'add' | 'replace') {
-    if (modo === 'replace') await tx.listaItemRef.deleteMany({ where: { listaId } });
+    if (modo === 'replace') {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`lista-csv:${listaId}`}, 0))`;
+      await tx.listaItemRef.deleteMany({ where: { listaId } });
+    }
     let adicionados = 0;
     for (const linha of itens) {
       const chaveItem = `${restauranteId}:${linha.nome.toLocaleLowerCase()}`;
@@ -693,9 +696,12 @@ export class ListasService {
 
   // Importar CSV legado (4 colunas) ou moderno (3 colunas).
   async importFromCsv(listaId: number, texto: string, restauranteId: number, modo: 'add' | 'replace' = 'add') {
-    await this.findOne(listaId, restauranteId);
     const itens = this.csvItems(texto);
-    return this.prisma.$transaction((tx) => this.importarCsv(tx, listaId, restauranteId, itens, modo));
+    return this.prisma.$transaction(async (tx) => {
+      const lista = await tx.lista.findFirst({ where: { id: listaId, restauranteId, deletado: false }, select: { id: true } });
+      if (!lista) throw new NotFoundException('Lista não encontrada');
+      return this.importarCsv(tx, listaId, restauranteId, itens, modo);
+    });
   }
 
   async createFromCsv(nome: string, texto: string, restauranteId: number) {

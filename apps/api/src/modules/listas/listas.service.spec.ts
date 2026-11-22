@@ -468,6 +468,21 @@ describe('ListasService', () => {
     });
   });
 
+  it('CSV replace bloqueia lista validada dentro da transação antes de remover refs', async () => {
+    const { prisma, service } = makeService();
+    prisma.lista.findFirst.mockResolvedValue({ id: 1 });
+    prisma.listaItemRef.deleteMany.mockResolvedValue({ count: 1 });
+    prisma.listaItemRef.create.mockResolvedValue({ id: 1 });
+
+    await service.importFromCsv(1, 'nome,unidade,quantidade_minima\nArroz,kg,1', 7, 'replace');
+
+    const lock = prisma.$executeRaw.mock.invocationCallOrder[0];
+    const remove = prisma.listaItemRef.deleteMany.mock.invocationCallOrder[0];
+    expect(lock).toBeLessThan(remove);
+    expect(String(prisma.$executeRaw.mock.calls[0][0])).toContain('hashtextextended');
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
   it('submeterLista recusa nova submissão enquanto há PENDENTE da mesma lista/usuário', async () => {
     const { prisma, service } = makeService();
     prisma.listaColaborador.findFirst.mockResolvedValue({ id: 1 });

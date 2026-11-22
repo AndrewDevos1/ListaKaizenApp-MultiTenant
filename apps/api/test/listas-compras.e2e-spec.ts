@@ -155,6 +155,27 @@ describeDb('E2E Listas de Compras (API + PostgreSQL descartável)', () => {
   });
 
 
+  it('CSV replace simultâneo é serializável: uma lista recebe integralmente um único CSV', async () => {
+    const lista = await post(adm1, '/listas', { nome: 'CSV replace concorrente E2E' });
+    expect(lista.status).toBe(201);
+    const csvA = 'nome,unidade,quantidade_atual,quantidade_minima\nConcorrente A1,kg,11,1\nConcorrente A2,un,12,2';
+    const csvB = 'nome,unidade,quantidade_atual,quantidade_minima\nConcorrente B1,caixa,21,3\nConcorrente B2,litro,22,4';
+
+    const respostas = await Promise.all([
+      post(adm1, `/listas/${lista.body.id}/import-csv`, { modo: 'replace', texto: csvA }),
+      post(adm1, `/listas/${lista.body.id}/import-csv`, { modo: 'replace', texto: csvB }),
+    ]);
+
+    expect(respostas.map((r) => r.status)).toEqual([201, 201]);
+    const estado = (await prisma.listaItemRef.findMany({
+      where: { listaId: lista.body.id }, include: { item: true }, orderBy: { item: { nome: 'asc' } },
+    })).map((ref) => [ref.item.nome, ref.item.unidadeMedida, ref.quantidadeAtual, ref.quantidadeMinima]);
+    expect([
+      [['Concorrente A1', 'kg', 11, 1], ['Concorrente A2', 'un', 12, 2]],
+      [['Concorrente B1', 'caixa', 21, 3], ['Concorrente B2', 'litro', 22, 4]],
+    ]).toContainEqual(estado);
+  });
+
   it('CSV valida antes de mutar, add preserva existente, replace troca somente refs da lista e cria lista moderna', async () => {
     const alvo = await post(adm1, '/listas', { nome: 'CSV alvo E2E' });
     const outra = await post(adm1, '/listas', { nome: 'CSV outra E2E' });

@@ -72,7 +72,7 @@
 | Metodo | Endpoint | Auth | Observacao |
 |--------|----------|------|------------|
 | GET | `/v1/listas/:id/export-csv` | ADMIN | Exportar itens da lista |
-| POST | `/v1/listas/:id/import-csv` | ADMIN | Importar itens por texto CSV |
+| POST | `/v1/listas/:id/import-csv` | ADMIN | Importar itens por texto CSV; `modo: replace` serializa substituições da mesma lista |
 | GET | `/v1/admin/fornecedores/exportar-csv` | ADMIN | Exportar fornecedores |
 | GET | `/v1/items/exportar-csv` | ADMIN | Exportar itens |
 
