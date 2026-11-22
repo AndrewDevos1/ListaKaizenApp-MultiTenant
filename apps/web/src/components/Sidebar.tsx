@@ -593,6 +593,12 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
           icon: <FaTruck />,
           status: 'available',
         },
+        {
+          label: 'Cotações',
+          href: '/admin/cotacoes',
+          icon: <FaShoppingCart />,
+          status: 'available',
+        },
         ...(roleIsSuperAdmin
           ? [
               {

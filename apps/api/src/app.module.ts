@@ -19,6 +19,7 @@ import { AtestadosModule } from './modules/atestados/atestados.module';
 import { CatalogoFornecedorModule } from './modules/catalogo-fornecedor/catalogo-fornecedor.module';
 import { FornecedoresModule } from './modules/fornecedores/fornecedores.module';
 import { EntregasEpiModule } from './modules/entregas-epi/entregas-epi.module';
+import { CotacoesModule } from './modules/cotacoes/cotacoes.module';
 
 @Module({
   imports: [
@@ -34,6 +35,7 @@ import { EntregasEpiModule } from './modules/entregas-epi/entregas-epi.module';
     FornecedoresModule,
     CatalogoFornecedorModule,
     EntregasEpiModule,
+    CotacoesModule,
     NotificacoesModule,
     ConvitesModule,
     LogsModule,

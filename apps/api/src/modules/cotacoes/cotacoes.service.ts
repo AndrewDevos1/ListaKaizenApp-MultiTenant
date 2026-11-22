@@ -1,8 +1,4 @@
-import {
-  Injectable,
-  NotFoundException,
-  BadRequestException,
-} from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, ConflictException } from '@nestjs/common';
 import { StatusPedido, StatusCotacao } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateCotacaoDto } from './dto/create-cotacao.dto';
@@ -13,157 +9,59 @@ export class CotacoesService {
   constructor(private prisma: PrismaService) {}
 
   async create(restauranteId: number, dto: CreateCotacaoDto) {
+    if (dto.fornecedorId) return this.createPorDeficit(restauranteId, dto);
     const { titulo, submissaoIds } = dto;
-
-    // Se submissaoIds fornecido: buscar pedidos APROVADOS e agrupar por item
-    let cotacaoItensData: {
-      itemId: number;
-      fornecedorId?: number | null;
-      qtdSolicitada: number;
-    }[] = [];
-
-    if (submissaoIds && submissaoIds.length > 0) {
-      const submissaoIdsUnicos = Array.from(new Set(submissaoIds));
-
-      const submissoesDoRestaurante = await this.prisma.submissao.findMany({
-        where: {
-          id: { in: submissaoIdsUnicos },
-          restauranteId,
-        },
-        select: { id: true },
-      });
-
-      if (submissoesDoRestaurante.length !== submissaoIdsUnicos.length) {
-        throw new NotFoundException(
-          'Uma ou mais submissões não pertencem ao restaurante informado',
-        );
-      }
-
-      const pedidos = await this.prisma.pedido.findMany({
-        where: {
-          submissao: { id: { in: submissaoIdsUnicos }, restauranteId },
-          status: StatusPedido.APROVADO,
-        },
-        include: {
-          item: { select: { id: true, fornecedorId: true } },
-        },
-      });
-
-      // Agrupar por itemId: somar qtds, manter fornecedorId do item
-      const agrupado = new Map<
-        number,
-        { itemId: number; fornecedorId: number | null; qtdSolicitada: number }
-      >();
-
+    let itens: { itemId: number; fornecedorId?: number | null; qtdSolicitada: number }[] = [];
+    if (submissaoIds?.length) {
+      const ids = [...new Set(submissaoIds)];
+      const submissoes = await this.prisma.submissao.findMany({ where: { id: { in: ids }, restauranteId }, select: { id: true } });
+      if (submissoes.length !== ids.length) throw new NotFoundException('Uma ou mais submissões não pertencem ao restaurante informado');
+      const pedidos = await this.prisma.pedido.findMany({ where: { submissao: { id: { in: ids }, restauranteId }, status: StatusPedido.APROVADO }, include: { item: { select: { fornecedorId: true } } } });
+      const soma = new Map<number, { itemId: number; fornecedorId: number | null; qtdSolicitada: number }>();
       for (const pedido of pedidos) {
-        const itemId = pedido.itemId;
-        if (!agrupado.has(itemId)) {
-          agrupado.set(itemId, {
-            itemId,
-            fornecedorId: pedido.item.fornecedorId,
-            qtdSolicitada: 0,
-          });
-        }
-        agrupado.get(itemId)!.qtdSolicitada += pedido.qtdSolicitada;
+        const atual = soma.get(pedido.itemId) ?? { itemId: pedido.itemId, fornecedorId: pedido.item.fornecedorId, qtdSolicitada: 0 };
+        atual.qtdSolicitada += pedido.qtdSolicitada;
+        soma.set(pedido.itemId, atual);
       }
-
-      cotacaoItensData = Array.from(agrupado.values());
+      itens = [...soma.values()];
     }
+    return this.prisma.$transaction((tx) => tx.cotacao.create({ data: { titulo, restauranteId, itens: { create: itens.map((item) => ({ ...item, fornecedorId: item.fornecedorId ?? undefined })) } }, include: { itens: { include: { item: { select: { id: true, nome: true, unidadeMedida: true } }, fornecedor: { select: { id: true, nome: true } } } } } }));
+  }
 
+  private async createPorDeficit(restauranteId: number, dto: CreateCotacaoDto) {
     return this.prisma.$transaction(async (tx) => {
-      const cotacao = await tx.cotacao.create({
-        data: {
-          titulo,
-          restauranteId,
-          itens: {
-            create: cotacaoItensData.map((ci) => ({
-              itemId: ci.itemId,
-              fornecedorId: ci.fornecedorId ?? undefined,
-              qtdSolicitada: ci.qtdSolicitada,
-            })),
-          },
-        },
-        include: {
-          itens: {
-            include: {
-              item: { select: { id: true, nome: true, unidadeMedida: true } },
-              fornecedor: { select: { id: true, nome: true } },
-            },
-          },
-        },
-      });
-      return cotacao;
+      const fornecedor = await tx.fornecedor.findFirst({ where: { id: dto.fornecedorId, restauranteId, ativo: true }, select: { id: true } });
+      if (!fornecedor) throw new NotFoundException('Fornecedor não encontrado');
+      const refs = await tx.listaItemRef.findMany({ where: { lista: { restauranteId }, item: { fornecedorId: fornecedor.id } }, select: { id: true, itemId: true, quantidadeMinima: true, quantidadeAtual: true, item: { select: { fornecedorId: true } } }, orderBy: { id: 'asc' } });
+      for (const ref of refs) await tx.$executeRaw`SELECT id FROM lista_item_ref WHERE id = ${ref.id} FOR UPDATE`;
+      const deficits = new Map<number, number>();
+      for (const ref of refs) {
+        if (ref.item.fornecedorId !== fornecedor.id) continue;
+        const deficit = Math.max(ref.quantidadeMinima - ref.quantidadeAtual, 0);
+        if (deficit) deficits.set(ref.itemId, (deficits.get(ref.itemId) ?? 0) + deficit);
+      }
+      if (!deficits.size) throw new ConflictException('Nenhum déficit de estoque para este fornecedor');
+      const existente = await tx.cotacao.findFirst({ where: { restauranteId, status: StatusCotacao.ABERTA, itens: { some: { fornecedorId: fornecedor.id } } }, select: { id: true } });
+      if (existente) throw new ConflictException('Já existe uma cotação aberta para este fornecedor');
+      return tx.cotacao.create({ data: { titulo: dto.titulo, restauranteId, itens: { create: [...deficits].map(([itemId, qtdSolicitada]) => ({ itemId, fornecedorId: fornecedor.id, qtdSolicitada })) } }, include: { itens: { include: { item: { select: { id: true, nome: true, unidadeMedida: true } }, fornecedor: { select: { id: true, nome: true } } } } } });
     });
   }
 
-  async findAll(restauranteId: number) {
-    return this.prisma.cotacao.findMany({
-      where: { restauranteId },
-      include: {
-        _count: { select: { itens: true } },
-      },
-      orderBy: { criadoEm: 'desc' },
-    });
-  }
-
+  async findAll(restauranteId: number) { return this.prisma.cotacao.findMany({ where: { restauranteId }, include: { _count: { select: { itens: true } } }, orderBy: { criadoEm: 'desc' } }); }
   async findOne(id: number, restauranteId: number) {
-    const cotacao = await this.prisma.cotacao.findFirst({
-      where: { id, restauranteId },
-      include: {
-        itens: {
-          include: {
-            item: { select: { id: true, nome: true, unidadeMedida: true } },
-            fornecedor: { select: { id: true, nome: true } },
-          },
-        },
-      },
-    });
-    if (!cotacao) {
-      throw new NotFoundException('Cotação não encontrada');
-    }
+    const cotacao = await this.prisma.cotacao.findFirst({ where: { id, restauranteId }, include: { itens: { include: { item: { select: { id: true, nome: true, unidadeMedida: true } }, fornecedor: { select: { id: true, nome: true } } } } } });
+    if (!cotacao) throw new NotFoundException('Cotação não encontrada');
     return cotacao;
   }
-
-  async updateCotacaoItem(
-    cotacaoItemId: number,
-    dto: UpdateCotacaoItemDto,
-    restauranteId: number,
-  ) {
-    // Verificar que o item pertence a uma cotação do restaurante
-    const cotacaoItem = await this.prisma.cotacaoItem.findFirst({
-      where: {
-        id: cotacaoItemId,
-        cotacao: { restauranteId },
-      },
-    });
-    if (!cotacaoItem) {
-      throw new NotFoundException('Item de cotação não encontrado');
-    }
-
-    return this.prisma.cotacaoItem.update({
-      where: { id: cotacaoItemId },
-      data: { precoUnitario: dto.precoUnitario },
-      include: {
-        item: { select: { id: true, nome: true, unidadeMedida: true } },
-        fornecedor: { select: { id: true, nome: true } },
-      },
-    });
+  async updateCotacaoItem(cotacaoItemId: number, dto: UpdateCotacaoItemDto, restauranteId: number) {
+    const cotacaoItem = await this.prisma.cotacaoItem.findFirst({ where: { id: cotacaoItemId, cotacao: { restauranteId } } });
+    if (!cotacaoItem) throw new NotFoundException('Item de cotação não encontrado');
+    return this.prisma.cotacaoItem.update({ where: { id: cotacaoItemId }, data: { precoUnitario: dto.precoUnitario }, include: { item: { select: { id: true, nome: true, unidadeMedida: true } }, fornecedor: { select: { id: true, nome: true } } } });
   }
-
   async fechar(id: number, restauranteId: number) {
-    const cotacao = await this.prisma.cotacao.findFirst({
-      where: { id, restauranteId },
-    });
-    if (!cotacao) {
-      throw new NotFoundException('Cotação não encontrada');
-    }
-    if (cotacao.status === StatusCotacao.FECHADA) {
-      throw new BadRequestException('Cotação já está fechada');
-    }
-
-    return this.prisma.cotacao.update({
-      where: { id },
-      data: { status: StatusCotacao.FECHADA },
-    });
+    const cotacao = await this.prisma.cotacao.findFirst({ where: { id, restauranteId } });
+    if (!cotacao) throw new NotFoundException('Cotação não encontrada');
+    if (cotacao.status === StatusCotacao.FECHADA) throw new BadRequestException('Cotação já está fechada');
+    return this.prisma.cotacao.update({ where: { id }, data: { status: StatusCotacao.FECHADA } });
   }
 }
