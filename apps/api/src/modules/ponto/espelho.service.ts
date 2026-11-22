@@ -1,5 +1,12 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+
+type UsuarioIdFiltro = number | Prisma.IntFilter;
+type RegistroEspelho = Pick<Prisma.RegistroPontoGetPayload<Record<string, never>>, 'usuarioId' | 'tipo' | 'registradoEm' | 'dataOperacional'>;
+type AtestadoEspelho = Pick<Prisma.AtestadoGetPayload<Record<string, never>>, 'usuarioId' | 'inicio' | 'fim' | 'horaInicio' | 'horaFim'>;
+type AusenciaEspelho = Pick<Prisma.ClassificacaoAusenciaGetPayload<Record<string, never>>, 'usuarioId' | 'data' | 'tipo' | 'motivo'>;
+type BancoHorasEspelho = Pick<Prisma.LancamentoBancoHorasGetPayload<Record<string, never>>, 'usuarioId' | 'dataReferencia' | 'tipo' | 'minutosDelta' | 'motivo'>;
 
 @Injectable()
 export class EspelhoService {
@@ -42,17 +49,17 @@ export class EspelhoService {
     return this.apurarEspelho(competencia, registros, escalas, atestados, ausencias, bancoHoras);
   }
 
-  private consultarDados(restauranteId: number, usuarioId: any, inicio: Date, fim: Date) {
+  private consultarDados(restauranteId: number, usuarioId: UsuarioIdFiltro, inicio: Date, fim: Date): Promise<[RegistroEspelho[], EscalaComDias[], AtestadoEspelho[], AusenciaEspelho[], BancoHorasEspelho[]]> {
     return Promise.all([
-      this.prisma.registroPonto.findMany({ where: { restauranteId, usuarioId, dataOperacional: { gte: inicio, lte: fim } }, orderBy: [{ dataOperacional: 'asc' }, { registradoEm: 'asc' }, { id: 'asc' }] }),
-      this.prisma.escalaTrabalho.findMany({ where: { restauranteId, usuarioId, vigenciaInicio: { lte: fim }, OR: [{ vigenciaFim: null }, { vigenciaFim: { gte: inicio } }] }, include: { dias: true }, orderBy: { vigenciaInicio: 'desc' } }),
+      this.prisma.registroPonto.findMany({ where: { restauranteId, usuarioId, dataOperacional: { gte: inicio, lte: fim } }, select: { usuarioId: true, tipo: true, registradoEm: true, dataOperacional: true }, orderBy: [{ dataOperacional: 'asc' }, { registradoEm: 'asc' }, { id: 'asc' }] }),
+      this.prisma.escalaTrabalho.findMany({ where: { restauranteId, usuarioId, vigenciaInicio: { lte: fim }, OR: [{ vigenciaFim: null }, { vigenciaFim: { gte: inicio } }] }, select: { usuarioId: true, vigenciaInicio: true, vigenciaFim: true, dias: { select: { diaSemana: true, trabalha: true, entradaPrevista: true, saidaPrevista: true, toleranciaMinutos: true } } }, orderBy: { vigenciaInicio: 'desc' } }),
       this.prisma.atestado.findMany({ where: { restauranteId, usuarioId, situacao: 'APROVADO', inicio: { lte: fim }, fim: { gte: inicio } }, select: { usuarioId: true, inicio: true, fim: true, horaInicio: true, horaFim: true } }),
       this.prisma.classificacaoAusencia.findMany({ where: { restauranteId, usuarioId, data: { gte: inicio, lte: fim } }, select: { usuarioId: true, data: true, tipo: true, motivo: true } }),
       this.prisma.lancamentoBancoHoras.findMany({ where: { restauranteId, usuarioId, dataReferencia: { gte: inicio, lte: fim } }, select: { usuarioId: true, dataReferencia: true, tipo: true, minutosDelta: true, motivo: true } }),
     ]);
   }
 
-  private apurarEspelho(competencia: string, registros: any[], escalas: any[], atestados: any[], ausencias: any[], bancoHoras: any[]) {
+  private apurarEspelho(competencia: string, registros: RegistroEspelho[], escalas: EscalaComDias[], atestados: AtestadoEspelho[], ausencias: AusenciaEspelho[], bancoHoras: BancoHorasEspelho[]) {
     const { inicio, fim } = competenciaMes(competencia);
     const hoje = new Date(Date.now()).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
     const porDia = new Map<string, typeof registros>();
@@ -83,7 +90,7 @@ function competenciaMes(value: string) { if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(val
 function dataCivil(data: Date) { return data.toISOString().slice(0, 10); }
 function diasDoMes(inicio: Date, fim: Date) { const dias: string[] = []; for (let d = new Date(inicio); d <= fim; d = new Date(d.valueOf() + 86_400_000)) dias.push(dataCivil(d)); return dias; }
 function weekday(data: string) { return new Date(`${data}T00:00:00.000Z`).getUTCDay(); }
-type EscalaComDias = { vigenciaInicio: Date; vigenciaFim: Date | null; dias: Array<{ diaSemana: number; trabalha: boolean; entradaPrevista: string | null; saidaPrevista: string | null; toleranciaMinutos: number }> };
+type EscalaComDias = { usuarioId: number; vigenciaInicio: Date; vigenciaFim: Date | null; dias: Array<{ diaSemana: number; trabalha: boolean; entradaPrevista: string | null; saidaPrevista: string | null; toleranciaMinutos: number }> };
 function escalaDaData(escalas: EscalaComDias[], data: string) { const dia = new Date(`${data}T00:00:00.000Z`); return escalas.find((e) => e.vigenciaInicio <= dia && (!e.vigenciaFim || e.vigenciaFim >= dia)); }
 function minutos(inicio: string, fim: string) { const [hi, mi] = inicio.split(':').map(Number); const [hf, mf] = fim.split(':').map(Number); const diferenca = hf * 60 + mf - hi * 60 - mi; return diferenca < 0 ? diferenca + 1_440 : diferenca; }
 function cobertura(atestados: Array<{ inicio: Date; fim: Date; horaInicio: string | null; horaFim: string | null }>, data: string, inicio: string, fim: string) {
