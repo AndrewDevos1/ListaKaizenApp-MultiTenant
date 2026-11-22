@@ -18,7 +18,7 @@ import styles from '@/app/admin/listas/[id]/ListaDetail.module.css';
 import { FaClipboardCheck, FaWhatsapp, FaCopy, FaCheck } from 'react-icons/fa';
 
 type StatusSubmissao = 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'PARCIAL' | 'ARQUIVADO' | 'CANCELADO';
-type StatusFiltro = 'TODOS' | 'PENDENTE' | 'APROVADO' | 'REJEITADO';
+type StatusFiltro = 'TODOS' | 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'CANCELADO';
 type TipoFiltro = 'TRADICIONAIS' | 'CONSOLIDADAS';
 type StatusConsolidado =
   | 'AGUARDANDO_SUBLISTAS'
@@ -182,7 +182,8 @@ export default function AdminSubmissoesPage() {
       storedStatusFilter === 'TODOS' ||
       storedStatusFilter === 'PENDENTE' ||
       storedStatusFilter === 'APROVADO' ||
-      storedStatusFilter === 'REJEITADO'
+      storedStatusFilter === 'REJEITADO' ||
+      storedStatusFilter === 'CANCELADO'
     ) {
       setStatusFilter(storedStatusFilter);
     }
@@ -651,6 +652,13 @@ export default function AdminSubmissoesPage() {
                   onClick={() => handleStatusFilterChange('REJEITADO')}
                 >
                   Rejeitados
+                </Button>
+                <Button
+                  size="sm"
+                  variant={statusFilter === 'CANCELADO' ? 'secondary' : 'outline-secondary'}
+                  onClick={() => handleStatusFilterChange('CANCELADO')}
+                >
+                  Cancelados
                 </Button>
               </ButtonGroup>
             )}
