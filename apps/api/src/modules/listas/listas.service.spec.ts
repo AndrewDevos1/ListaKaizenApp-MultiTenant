@@ -38,6 +38,7 @@ describe('ListasService', () => {
         findFirst: jest.fn().mockResolvedValue({ id: 100 }),
       },
       $executeRaw: jest.fn(),
+      $queryRaw: jest.fn(),
       $transaction: jest.fn(),
     } as any;
     prisma.$transaction.mockImplementation((cb: any) => cb(prisma));

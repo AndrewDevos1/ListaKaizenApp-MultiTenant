@@ -917,6 +917,12 @@ export class ListasService {
         });
       }
 
+      // Serializa com recebimento antes de capturar o saldo que será copiado ao destino.
+      await tx.$queryRaw(Prisma.sql`
+        SELECT id FROM lista_item_ref
+        WHERE lista_id = ${listaId} AND id IN (${Prisma.join(itemRefIds)})
+        ORDER BY id FOR UPDATE
+      `);
       const refs = await tx.listaItemRef.findMany({
         where: { id: { in: itemRefIds }, listaId },
         include: { item: { select: { nome: true } } },
