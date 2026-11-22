@@ -427,6 +427,7 @@ describeDb('E2E Listas de Compras (API + PostgreSQL descartável)', () => {
   });
 
   it('L7 copiar/mover: persiste estado, isola tenant, rejeita entradas inválidas e serializa corrida', async () => {
+    await prisma.restaurante.update({ where: { id: L2.id }, data: { moduloFuncionarios: true } });
     const origem = await post(adm1, '/listas', { nome: 'Origem cópia E2E' });
     const destino = await post(adm1, '/listas', { nome: 'Destino cópia E2E' });
     const externa = await post(adm2, '/listas', { nome: 'Destino externo cópia E2E' });
@@ -457,7 +458,8 @@ describeDb('E2E Listas de Compras (API + PostgreSQL descartável)', () => {
       const cross = await post(adm1, `/listas/${origem.body.id}/itens/copiar`, { itemRefIds: [ref.body.id], listaDestinoId: externa.body.id });
       const missing = await post(adm1, `/listas/${origem.body.id}/itens/copiar`, { itemRefIds: [999999999], listaDestinoId: destino.body.id });
       const duplicate = await post(adm1, `/listas/${origem.body.id}/itens/copiar`, { itemRefIds: [ref.body.id, ref.body.id], nomeNovaLista: 'Não criada' });
-      expect([cross.status, missing.status, duplicate.status]).toEqual([404, 404, 400]);
+      expect([cross.status, missing.status]).toEqual([404, 404]);
+      expect(duplicate.status).toBe(400);
       expect(await prisma.lista.count({ where: { restauranteId: L1.id, nome: 'Não criada' } })).toBe(0);
       expect(await prisma.listaItemRef.count({ where: { listaId: origem.body.id } })).toBe(before);
       return { http: '404/404/400', efeito: 'tenant, origem e duplicatas barrados sem efeitos' };
