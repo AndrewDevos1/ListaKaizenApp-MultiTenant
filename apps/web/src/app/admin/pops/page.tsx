@@ -93,7 +93,7 @@ export default function POPsAdminPage() {
     await run(() =>
       api.put(`/v1/admin/pop/listas/${list.id}`, {
         nome: name,
-        descricao: description || undefined,
+        descricao: description.trim() || null,
         categoriaId: category ? Number(category) : null,
         publico: list.publico,
       }),

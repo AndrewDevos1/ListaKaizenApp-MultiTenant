@@ -2,7 +2,6 @@ import {
   Body,
   Controller,
   Delete,
-  ForbiddenException,
   Get,
   HttpCode,
   Param,
@@ -15,6 +14,7 @@ import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Roles, TenantId } from '../../common/decorators';
 import { RolesGuard, TenantGuard } from '../../common/guards';
+import { SuperAdminTenantGuard } from '../almoxarifado/super-admin-tenant.guard';
 import { CreatePOPTemplateDto } from './dto/create-pop-template.dto';
 import { UpdatePOPTemplateDto } from './dto/update-pop-template.dto';
 import { AddPassoDto } from './dto/add-passo.dto';
@@ -27,7 +27,7 @@ import { AlterarColaboradorPOPListaDto, CreatePOPCategoriaDto, CreatePOPListaDto
 
 @ApiTags('Admin — POP')
 @Controller('v1/admin/pop')
-@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard)
+@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard, SuperAdminTenantGuard)
 @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
 @ApiBearerAuth()
 export class AdminPOPController {
@@ -134,7 +134,7 @@ export class AdminPOPController {
 
 @ApiTags('Colaborador — POP')
 @Controller('v1/collaborator/pop')
-@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard)
+@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard, SuperAdminTenantGuard)
 @Roles('COLLABORATOR' as any, 'ADMIN' as any, 'SUPER_ADMIN' as any)
 @ApiBearerAuth()
 export class CollaboratorPOPController {
@@ -156,13 +156,11 @@ export class CollaboratorPOPController {
   }
 
   @Get('listas')
-  listListas(@TenantId() restauranteId: number, @CurrentUser('id') userId: number) { return this.service.listListas(restauranteId, userId); }
+  listListas(@TenantId() restauranteId: number, @CurrentUser('id') userId: number) { return this.service.listListasColaborador(restauranteId, userId); }
 
   @Get('listas/:id')
-  async getLista(@Param('id', ParseIntPipe) id: number, @TenantId() restauranteId: number, @CurrentUser('id') userId: number) {
-    const list = await this.service.getLista(id, restauranteId);
-    if (!list.publico && !list.colaboradores.some((row: { usuarioId: number }) => row.usuarioId === userId)) throw new ForbiddenException('Lista POP não atribuída');
-    return list;
+  getLista(@Param('id', ParseIntPipe) id: number, @TenantId() restauranteId: number, @CurrentUser('id') userId: number) {
+    return this.service.getListaColaborador(id, restauranteId, userId);
   }
 
   @Post('execucoes')
@@ -189,8 +187,9 @@ export class CollaboratorPOPController {
   findOneExecucao(
     @Param('id', ParseIntPipe) id: number,
     @TenantId() restauranteId: number,
+    @CurrentUser('id') userId: number,
   ) {
-    return this.service.findOneExecucao(id, restauranteId);
+    return this.service.findOneExecucao(id, restauranteId, userId);
   }
 
   @Put('execucoes/:id/passos/:passoId/marcar')

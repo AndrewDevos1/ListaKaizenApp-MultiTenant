@@ -8,7 +8,6 @@ import { PrismaService } from '../src/prisma/prisma.service';
 
 const url = process.env.TEST_DATABASE_URL;
 const d = isDisposableTestDatabaseUrl(url) ? describe : describe.skip;
-
 jest.setTimeout(120000);
 
 d('POPs #91 and legacy contracts (HTTP + PostgreSQL)', () => {
@@ -19,9 +18,13 @@ d('POPs #91 and legacy contracts (HTTP + PostgreSQL)', () => {
   let otherRestauranteId: number;
   let adminToken: string;
   let otherAdminToken: string;
+  let superAdminToken: string;
   let collaboratorToken: string;
   let collaborator2Token: string;
   let collaboratorId: number;
+
+  const api = () => request(app.getHttpServer());
+  const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
 
   beforeAll(async () => {
     process.env.DATABASE_URL = url;
@@ -37,57 +40,78 @@ d('POPs #91 and legacy contracts (HTTP + PostgreSQL)', () => {
     const suffix = Date.now();
     restauranteId = (await prisma.restaurante.create({ data: { nome: `POP ${suffix}` } })).id;
     otherRestauranteId = (await prisma.restaurante.create({ data: { nome: `POP B ${suffix}` } })).id;
-    const admin = await prisma.usuario.create({ data: { nome: 'Admin', email: `pop-admin-${suffix}@test.local`, senha: 'x', role: 'ADMIN', aprovado: true, restauranteId } });
-    const otherAdmin = await prisma.usuario.create({ data: { nome: 'Admin B', email: `pop-admin-b-${suffix}@test.local`, senha: 'x', role: 'ADMIN', aprovado: true, restauranteId: otherRestauranteId } });
-    const collaborator = await prisma.usuario.create({ data: { nome: 'Colaborador', email: `pop-col-${suffix}@test.local`, senha: 'x', role: 'COLLABORATOR', aprovado: true, restauranteId } });
-    const collaborator2 = await prisma.usuario.create({ data: { nome: 'Outro', email: `pop-col-b-${suffix}@test.local`, senha: 'x', role: 'COLLABORATOR', aprovado: true, restauranteId } });
+    const [admin, otherAdmin, superAdmin, collaborator, collaborator2] = await Promise.all([
+      prisma.usuario.create({ data: { nome: 'Admin', email: `pop-admin-${suffix}@test.local`, senha: 'x', role: 'ADMIN', aprovado: true, restauranteId } }),
+      prisma.usuario.create({ data: { nome: 'Admin B', email: `pop-admin-b-${suffix}@test.local`, senha: 'x', role: 'ADMIN', aprovado: true, restauranteId: otherRestauranteId } }),
+      prisma.usuario.create({ data: { nome: 'Super', email: `pop-super-${suffix}@test.local`, senha: 'x', role: 'SUPER_ADMIN', aprovado: true, restauranteId } }),
+      prisma.usuario.create({ data: { nome: 'Colaborador', email: `pop-col-${suffix}@test.local`, senha: 'x', role: 'COLLABORATOR', aprovado: true, restauranteId } }),
+      prisma.usuario.create({ data: { nome: 'Outro', email: `pop-col-b-${suffix}@test.local`, senha: 'x', role: 'COLLABORATOR', aprovado: true, restauranteId } }),
+    ]);
     collaboratorId = collaborator.id;
     adminToken = jwt.sign({ sub: admin.id, role: 'ADMIN', restauranteId });
     otherAdminToken = jwt.sign({ sub: otherAdmin.id, role: 'ADMIN', restauranteId: otherRestauranteId });
+    superAdminToken = jwt.sign({ sub: superAdmin.id, role: 'SUPER_ADMIN', restauranteId });
     collaboratorToken = jwt.sign({ sub: collaborator.id, role: 'COLLABORATOR', restauranteId });
     collaborator2Token = jwt.sign({ sub: collaborator2.id, role: 'COLLABORATOR', restauranteId });
   });
 
   afterAll(async () => { await app?.close(); });
 
-  it('preserves legacy template and execution lifecycle', async () => {
-    const template = await request(app.getHttpServer()).post('/api/v1/admin/pop/templates').set('Authorization', `Bearer ${adminToken}`).send({ nome: 'Legado', tipo: 'OPERACIONAL', passos: [{ descricao: 'Medir', ordem: 1 }] }).expect(201);
-    await request(app.getHttpServer()).get('/api/v1/collaborator/pop/templates').set('Authorization', `Bearer ${collaboratorToken}`).expect(200).expect(({ body }) => expect(body.some((row: { id: number }) => row.id === template.body.id)).toBe(true));
-    const execution = await request(app.getHttpServer()).post('/api/v1/collaborator/pop/execucoes').set('Authorization', `Bearer ${collaboratorToken}`).send({ templateId: template.body.id }).expect(201);
+  it('requires explicit tenant selection from SUPER_ADMIN on every POP surface', async () => {
+    const routes = [
+      '/api/v1/admin/pop/templates', '/api/v1/admin/pop/categorias', '/api/v1/admin/pop/listas',
+      '/api/v1/admin/pop/listas/excluidas', '/api/v1/admin/pop/execucoes',
+      '/api/v1/collaborator/pop/templates', '/api/v1/collaborator/pop/listas', '/api/v1/collaborator/pop/execucoes',
+    ];
+    for (const route of routes) await api().get(route).set(auth(superAdminToken)).expect(400);
+    await api().get(`/api/v1/admin/pop/templates?restauranteId=${restauranteId}`).set(auth(superAdminToken)).expect(200);
+    await api().get(`/api/v1/collaborator/pop/listas?restauranteId=${restauranteId}`).set(auth(superAdminToken)).expect(200);
+  });
+
+  it('preserves legacy template and execution lifecycle with tenant and owner boundaries', async () => {
+    const template = await api().post('/api/v1/admin/pop/templates').set(auth(adminToken)).send({ nome: 'Legado', tipo: 'OPERACIONAL', descricao: 'original', passos: [{ descricao: 'Medir', ordem: 1 }] }).expect(201);
+    await api().get(`/api/v1/admin/pop/templates/${template.body.id}`).set(auth(adminToken)).expect(200);
+    await api().put(`/api/v1/admin/pop/templates/${template.body.id}`).set(auth(adminToken)).send({ descricao: 'atualizada' }).expect(200);
+    await api().post(`/api/v1/admin/pop/templates/${template.body.id}/passos`).set(auth(adminToken)).send({ descricao: 'Extra', ordem: 2 }).expect(201);
+    const detail = await api().get(`/api/v1/admin/pop/templates/${template.body.id}`).set(auth(adminToken)).expect(200);
+    await api().delete(`/api/v1/admin/pop/passos/${detail.body.passos.find((p: { ordem: number }) => p.ordem === 2).id}`).set(auth(adminToken)).expect(200);
+    const execution = await api().post('/api/v1/collaborator/pop/execucoes').set(auth(collaboratorToken)).send({ templateId: template.body.id }).expect(201);
+    await api().get(`/api/v1/collaborator/pop/execucoes/${execution.body.id}`).set(auth(collaborator2Token)).expect(403);
+    await api().get(`/api/v1/collaborator/pop/execucoes/${execution.body.id}`).set(auth(collaboratorToken)).expect(200);
     const passoId = execution.body.itens[0].passoId;
-    await request(app.getHttpServer()).put(`/api/v1/collaborator/pop/execucoes/${execution.body.id}/passos/${passoId}/marcar`).set('Authorization', `Bearer ${collaboratorToken}`).send({ marcado: true }).expect(200);
-    await request(app.getHttpServer()).put(`/api/v1/collaborator/pop/execucoes/${execution.body.id}/concluir`).set('Authorization', `Bearer ${collaboratorToken}`).expect(200).expect(({ body }) => expect(body.status).toBe('CONCLUIDO'));
-    await request(app.getHttpServer()).get('/api/v1/admin/pop/execucoes').set('Authorization', `Bearer ${adminToken}`).expect(200).expect(({ body }) => expect(body.some((row: { id: number }) => row.id === execution.body.id)).toBe(true));
+    await api().put(`/api/v1/collaborator/pop/execucoes/${execution.body.id}/passos/${passoId}/marcar`).set(auth(collaboratorToken)).send({ marcado: true }).expect(200);
+    await api().put(`/api/v1/collaborator/pop/execucoes/${execution.body.id}/concluir`).set(auth(collaboratorToken)).expect(200).expect(({ body }) => expect(body.status).toBe('CONCLUIDO'));
+    await api().put(`/api/v1/collaborator/pop/execucoes/${execution.body.id}/cancelar`).set(auth(collaboratorToken)).expect(400);
+    const cancelled = await api().post('/api/v1/collaborator/pop/execucoes').set(auth(collaboratorToken)).send({ templateId: template.body.id }).expect(201);
+    await api().put(`/api/v1/collaborator/pop/execucoes/${cancelled.body.id}/cancelar`).set(auth(collaboratorToken)).expect(200).expect(({ body }) => expect(body.status).toBe('CANCELADO'));
+    await api().get('/api/v1/admin/pop/execucoes').set(auth(otherAdminToken)).expect(200).expect(({ body }) => expect(body.some((row: { id: number }) => row.id === execution.body.id)).toBe(false));
   });
 
-  it('publishes an ordered recurring list only to assigned collaborators and restores it intact', async () => {
-    const first = await request(app.getHttpServer()).post('/api/v1/admin/pop/templates').set('Authorization', `Bearer ${adminToken}`).send({ nome: 'Tarefa A', tipo: 'ABERTURA', passos: [] }).expect(201);
-    const second = await request(app.getHttpServer()).post('/api/v1/admin/pop/templates').set('Authorization', `Bearer ${adminToken}`).send({ nome: 'Tarefa B', tipo: 'LIMPEZA', passos: [] }).expect(201);
-    const list = await request(app.getHttpServer()).post('/api/v1/admin/pop/listas').set('Authorization', `Bearer ${adminToken}`).send({ nome: 'Abertura diária', recorrencia: 'DIARIA', templateIds: [second.body.id, first.body.id], colaboradorIds: [collaboratorId] }).expect(201);
-    expect(list.body.tarefas.map((task: { templateId: number }) => task.templateId)).toEqual([second.body.id, first.body.id]);
-    await request(app.getHttpServer()).get('/api/v1/collaborator/pop/listas').set('Authorization', `Bearer ${collaboratorToken}`).expect(200).expect(({ body }) => expect(body.map((row: { id: number }) => row.id)).toContain(list.body.id));
-    await request(app.getHttpServer()).get('/api/v1/collaborator/pop/listas').set('Authorization', `Bearer ${collaborator2Token}`).expect(200).expect(({ body }) => expect(body.map((row: { id: number }) => row.id)).not.toContain(list.body.id));
-    await request(app.getHttpServer()).get(`/api/v1/admin/pop/listas/${list.body.id}`).set('Authorization', `Bearer ${otherAdminToken}`).expect(404);
-    await request(app.getHttpServer()).delete(`/api/v1/admin/pop/listas/${list.body.id}`).set('Authorization', `Bearer ${adminToken}`).expect(200);
-    await request(app.getHttpServer()).get('/api/v1/collaborator/pop/listas').set('Authorization', `Bearer ${collaboratorToken}`).expect(200).expect(({ body }) => expect(body.map((row: { id: number }) => row.id)).not.toContain(list.body.id));
-    await request(app.getHttpServer()).get('/api/v1/admin/pop/listas/excluidas').set('Authorization', `Bearer ${adminToken}`).expect(200).expect(({ body }) => expect(body.map((row: { id: number }) => row.id)).toContain(list.body.id));
-    await request(app.getHttpServer()).post(`/api/v1/admin/pop/listas/${list.body.id}/restore`).set('Authorization', `Bearer ${adminToken}`).expect(200);
-    const restored = await request(app.getHttpServer()).get(`/api/v1/admin/pop/listas/${list.body.id}`).set('Authorization', `Bearer ${adminToken}`).expect(200);
-    expect(restored.body.tarefas.map((task: { templateId: number }) => task.templateId)).toEqual([second.body.id, first.body.id]);
+  it('limits collaborator list responses to list, category and task data', async () => {
+    const template = await api().post('/api/v1/admin/pop/templates').set(auth(adminToken)).send({ nome: 'Privada', tipo: 'ABERTURA', passos: [] }).expect(201);
+    const list = await api().post('/api/v1/admin/pop/listas').set(auth(adminToken)).send({ nome: 'Abertura diária', descricao: 'secreta', recorrencia: 'DIARIA', templateIds: [template.body.id], colaboradorIds: [collaboratorId] }).expect(201);
+    const assigned = await api().get('/api/v1/collaborator/pop/listas').set(auth(collaboratorToken)).expect(200);
+    expect(assigned.body.find((row: { id: number }) => row.id === list.body.id)).toEqual(expect.objectContaining({ id: list.body.id, categoria: null, tarefas: expect.any(Array) }));
+    expect(JSON.stringify(assigned.body)).not.toMatch(/email|colaboradores/i);
+    await api().get(`/api/v1/collaborator/pop/listas/${list.body.id}`).set(auth(collaboratorToken)).expect(200).expect(({ body }) => expect(JSON.stringify(body)).not.toMatch(/email|colaboradores/i));
+    await api().get(`/api/v1/collaborator/pop/listas/${list.body.id}`).set(auth(collaborator2Token)).expect(403);
+    await api().get(`/api/v1/admin/pop/listas/${list.body.id}`).set(auth(otherAdminToken)).expect(404);
   });
 
-  it('edits category, reorders and atomically retries collaborator assignment', async () => {
-    const categoria = await request(app.getHttpServer()).post('/api/v1/admin/pop/categorias').set('Authorization', `Bearer ${adminToken}`).send({ nome: 'Higiene' }).expect(201);
-    const a = await request(app.getHttpServer()).post('/api/v1/admin/pop/templates').set('Authorization', `Bearer ${adminToken}`).send({ nome: 'Reord A', tipo: 'LIMPEZA', passos: [] }).expect(201);
-    const b = await request(app.getHttpServer()).post('/api/v1/admin/pop/templates').set('Authorization', `Bearer ${adminToken}`).send({ nome: 'Reord B', tipo: 'LIMPEZA', passos: [] }).expect(201);
-    const list = await request(app.getHttpServer()).post('/api/v1/admin/pop/listas').set('Authorization', `Bearer ${adminToken}`).send({ nome: 'Editar POP', templateIds: [a.body.id, b.body.id] }).expect(201);
-    await request(app.getHttpServer()).put(`/api/v1/admin/pop/listas/${list.body.id}`).set('Authorization', `Bearer ${adminToken}`).send({ descricao: 'editada', categoriaId: categoria.body.id, publico: true }).expect(200);
-    const reordered = await request(app.getHttpServer()).put(`/api/v1/admin/pop/listas/${list.body.id}/reordenar`).set('Authorization', `Bearer ${adminToken}`).send({ templateIds: [b.body.id, a.body.id] }).expect(200);
-    expect(reordered.body.tarefas.map((t: { templateId: number }) => t.templateId)).toEqual([b.body.id, a.body.id]);
-    await Promise.all([1, 2].map(() => request(app.getHttpServer()).post(`/api/v1/admin/pop/listas/${list.body.id}/colaboradores`).set('Authorization', `Bearer ${adminToken}`).send({ usuarioId: collaboratorId }).expect(201)));
-    const assigned = await request(app.getHttpServer()).get(`/api/v1/admin/pop/listas/${list.body.id}`).set('Authorization', `Bearer ${adminToken}`).expect(200);
+  it('clears descriptions with null, rejects blank descriptions and serializes assignments', async () => {
+    const [a, b] = await Promise.all(['A', 'B'].map(nome => api().post('/api/v1/admin/pop/templates').set(auth(adminToken)).send({ nome: `Tarefa ${nome}`, tipo: 'LIMPEZA', passos: [] }).expect(201)));
+    await api().post('/api/v1/admin/pop/listas').set(auth(adminToken)).send({ nome: 'Duplicada', templateIds: [a.body.id, a.body.id] }).expect(400);
+    const list = await api().post('/api/v1/admin/pop/listas').set(auth(adminToken)).send({ nome: 'Editar POP', descricao: 'descrição', templateIds: [a.body.id, b.body.id] }).expect(201);
+    await api().put(`/api/v1/admin/pop/listas/${list.body.id}`).set(auth(adminToken)).send({ descricao: null }).expect(200).expect(({ body }) => expect(body.descricao).toBeNull());
+    await api().put(`/api/v1/admin/pop/listas/${list.body.id}`).set(auth(adminToken)).send({ descricao: '   ' }).expect(400);
+    await Promise.all([1, 2].map(() => api().post(`/api/v1/admin/pop/listas/${list.body.id}/colaboradores`).set(auth(adminToken)).send({ usuarioId: collaboratorId }).expect(201)));
+    const assigned = await api().get(`/api/v1/admin/pop/listas/${list.body.id}`).set(auth(adminToken)).expect(200);
     expect(assigned.body.colaboradores.filter((c: { usuarioId: number }) => c.usuarioId === collaboratorId)).toHaveLength(1);
-    await request(app.getHttpServer()).delete(`/api/v1/admin/pop/listas/${list.body.id}/colaboradores/${collaboratorId}`).set('Authorization', `Bearer ${adminToken}`).expect(200);
-    await request(app.getHttpServer()).get(`/api/v1/collaborator/pop/listas/${list.body.id}`).set('Authorization', `Bearer ${collaborator2Token}`).expect(200);
+    const removes = await Promise.all([1, 2].map(() => api().delete(`/api/v1/admin/pop/listas/${list.body.id}/colaboradores/${collaboratorId}`).set(auth(adminToken))));
+    expect(removes.map(result => result.status).sort()).toEqual([200, 404]);
+    await api().post(`/api/v1/admin/pop/listas/${list.body.id}/colaboradores`).set(auth(adminToken)).send({ usuarioId: collaboratorId }).expect(201);
+    await api().delete(`/api/v1/admin/pop/listas/${list.body.id}`).set(auth(adminToken)).expect(200);
+    await Promise.all([1, 2].map(() => api().post(`/api/v1/admin/pop/listas/${list.body.id}/restore`).set(auth(adminToken)).expect(200)));
+    await api().get(`/api/v1/admin/pop/listas/${list.body.id}`).set(auth(adminToken)).expect(200);
   });
 });

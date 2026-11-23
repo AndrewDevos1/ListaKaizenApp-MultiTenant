@@ -18,7 +18,7 @@ export class CreatePOPListaDto {
 
 export class UpdatePOPListaDto {
   @IsOptional() @IsString() @IsNotEmpty() @Matches(/\S/) @MaxLength(160) nome?: string;
-  @IsOptional() @IsString() @IsNotEmpty() @Matches(/\S/) descricao?: string;
+  @IsOptional() @ValidateIf((_o, value) => value !== null) @IsString() @IsNotEmpty() @Matches(/\S/) descricao?: string | null;
   @IsOptional() @IsEnum(RecorrenciaPOP) recorrencia?: RecorrenciaPOP;
   @IsOptional() @IsBoolean() publico?: boolean;
   @IsOptional() @ValidateIf((_o, value) => value !== null) @Type(() => Number) @IsInt() @Min(1) categoriaId?: number | null;
