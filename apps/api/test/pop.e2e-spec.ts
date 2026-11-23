@@ -184,9 +184,11 @@ d('#116 list operational execution', () => {
     await api().put(`/api/v1/admin/pop/templates/${template.body.id}`).set(auth(admin)).send({ nome: 'alterado', descricao: 'alterada' }).expect(200);
     const item = execution.itens[0];
     await api().put(`/api/v1/collaborator/pop/listas/execucoes/${execution.id}/itens/${item.id}`).set(auth(col)).send({ concluido: false, medicao: '4.2' }).expect(200).expect(({ body }) => expect(Number(body.medicao)).toBe(4.2));
+    await api().put(`/api/v1/collaborator/pop/listas/execucoes/${execution.id}/itens/${item.id}`).set(auth(col)).send({ concluido: false, desvio: 'texto' }).expect(200).expect(({ body }) => expect(Number(body.medicao)).toBe(4.2));
     await api().put(`/api/v1/collaborator/pop/listas/execucoes/${execution.id}/itens/${item.id}`).set(auth(col)).send({ concluido: false, medicao: null }).expect(200).expect(({ body }) => expect(body.medicao).toBeNull());
+    await api().put(`/api/v1/collaborator/pop/listas/execucoes/${execution.id}/itens/${item.id}`).set(auth(col)).send({ concluido: true }).expect(200).expect(({ body }) => expect(body.medicao).toBeNull());
     const cleared = await api().get(`/api/v1/collaborator/pop/listas/execucoes/${execution.id}`).set(auth(col)).expect(200);
-    expect(cleared.body.itens[0].historico.at(-1).dados).toEqual(expect.objectContaining({ antes: expect.objectContaining({ medicao: 4.2 }), depois: expect.objectContaining({ medicao: null }) }));
+    expect(cleared.body.itens[0].historico.map((h: { dados: unknown }) => h.dados)).toContainEqual(expect.objectContaining({ antes: expect.objectContaining({ medicao: 4.2 }), depois: expect.objectContaining({ medicao: null }) }));
     for (const medicao of ['', 'Infinity', 'abc']) await api().put(`/api/v1/collaborator/pop/listas/execucoes/${execution.id}/itens/${item.id}`).set(auth(col)).send({ concluido: false, medicao }).expect(400);
     const detail = await api().get(`/api/v1/collaborator/pop/listas/execucoes/${execution.id}`).set(auth(col)).expect(200);
     expect(detail.body.snapshot).toEqual(expect.objectContaining({ nome: '116 snapshot' }));

@@ -5,7 +5,7 @@ const trimOrUndefined = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() || undefined : value;
 
 const parseMedicao = ({ value }: { value: unknown }) => {
-  if (value === null) return null;
+  if (value === undefined || value === null) return value;
   if (typeof value === 'string' && value.trim() === '') return NaN;
   return Number(value);
 };
