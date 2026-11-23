@@ -7,7 +7,7 @@ import React, {
   useCallback,
   useEffect,
 } from 'react';
-import api, { invalidateTokenCache } from '@/lib/api';
+import api, { clearOfflineTenant, invalidateTokenCache } from '@/lib/api';
 import { AuthUser, LoginResponse } from 'shared';
 
 interface AuthContextType {
@@ -84,6 +84,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
+    clearOfflineTenant();
     invalidateTokenCache();
     localStorage.removeItem('accessToken');
     localStorage.removeItem('user');
