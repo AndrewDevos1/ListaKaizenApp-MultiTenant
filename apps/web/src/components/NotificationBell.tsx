@@ -45,6 +45,8 @@ export default function NotificationBell() {
   const [loadingList, setLoadingList] = useState(false);
   const [markingAll, setMarkingAll] = useState(false);
   const [clearingAll, setClearingAll] = useState(false);
+  const [page, setPage] = useState(1);
+  const [pages, setPages] = useState(1);
   const [dropdownPos, setDropdownPos] = useState({ top: 0, left: 0 });
   const wrapperRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -78,11 +80,13 @@ export default function NotificationBell() {
     }
   }, []);
 
-  const fetchNotificacoes = useCallback(async () => {
+  const fetchNotificacoes = useCallback(async (pagina = 1) => {
     setLoadingList(true);
     try {
-      const { data } = await api.get<Notificacao[]>('/v1/notificacoes');
-      setNotificacoes(data);
+      const { data } = await api.get<{ data: Notificacao[]; pages: number }>('/v1/notificacoes', { params: { page: pagina, limit: 20 } });
+      setNotificacoes(data.data);
+      setPage(pagina);
+      setPages(data.pages);
     } catch {
       setNotificacoes([]);
     } finally {
@@ -265,6 +269,13 @@ export default function NotificationBell() {
                 ))
               )}
             </div>
+            {pages > 1 && (
+              <div className={styles.headerActions}>
+                <button className={styles.markAllBtn} type="button" disabled={page === 1 || loadingList} onClick={() => fetchNotificacoes(page - 1)}>Anterior</button>
+                <span>{page}/{pages}</span>
+                <button className={styles.markAllBtn} type="button" disabled={page === pages || loadingList} onClick={() => fetchNotificacoes(page + 1)}>Próxima</button>
+              </div>
+            )}
           </div>,
           document.body,
         )}

@@ -14,10 +14,14 @@ import { UpdateItemRefDto } from './dto/update-item-ref.dto';
 import { UpdateMaeItemDto } from './dto/update-mae-item.dto';
 import { CopyMoveItemsDto } from './dto/copy-move-items.dto';
 import { registrarSubmissaoEmLoteConsolidado } from '../submissoes/lote-consolidado.helper';
+import { NotificacoesService } from '../notificacoes/notificacoes.service';
 
 @Injectable()
 export class ListasService {
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private notificacoes: NotificacoesService,
+  ) {}
 
   private normalizarNomeGrupo(nomeGrupo: string) {
     const nome = (nomeGrupo || '').trim();
@@ -1038,7 +1042,7 @@ export class ListasService {
           'Já existe uma submissão pendente desta lista',
         );
       }
-      return tx.submissao.create({
+      const criada = await tx.submissao.create({
         data: {
           listaId,
           usuarioId,
@@ -1057,6 +1061,8 @@ export class ListasService {
           },
         },
       });
+      await this.notificacoes.notificarSubmissaoPendenteNaTransacao(tx, restauranteId, criada.id);
+      return criada;
     });
 
     await registrarSubmissaoEmLoteConsolidado(this.prisma, {

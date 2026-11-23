@@ -6,6 +6,7 @@ import {
   Param,
   ParseIntPipe,
   UseGuards,
+  Query,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -26,8 +27,12 @@ export class NotificacoesController {
   findAll(
     @CurrentUser('id') usuarioId: number,
     @TenantId() restauranteId: number | null,
+    @Query('page') page?: string,
+    @Query('limit') limit?: string,
   ) {
-    return this.notificacoesService.findAll(usuarioId, restauranteId);
+    const pageNumber = Math.max(1, Number(page) || 1);
+    const pageLimit = Math.min(100, Math.max(1, Number(limit) || 20));
+    return this.notificacoesService.findAll(usuarioId, restauranteId, pageNumber, pageLimit);
   }
 
   @Get('count')

@@ -26,6 +26,26 @@ export class NotificacoesService {
     return tx.notificacao.create({ data: { usuarioId: input.usuarioId, restauranteId: input.restauranteId, tipo: input.tipo, mensagem: input.mensagem, referenciaId: input.referenciaId, deepLink: input.deepLink, lida: false } });
   }
 
+  async notificarSubmissaoPendenteNaTransacao(tx: any, restauranteId: number, submissaoId: number) {
+    const admins = await tx.usuario.findMany({
+      where: { restauranteId, role: { in: ['ADMIN', 'SUPER_ADMIN'] }, ativo: true, aprovado: true },
+      select: { id: true },
+    });
+    if (!admins.length) return;
+    await tx.notificacao.createMany({
+      data: admins.map(({ id }: { id: number }) => ({
+        usuarioId: id,
+        restauranteId,
+        tipo: TipoNotificacao.SUBMISSAO_PENDENTE,
+        mensagem: `Nova submissão #${submissaoId} pendente de aprovação.`,
+        referenciaId: submissaoId,
+        deepLink: `/admin/submissoes/${submissaoId}`,
+        lida: false,
+      })),
+      skipDuplicates: true,
+    });
+  }
+
   async criar(
     usuarioId: number,
     restauranteId: number,
@@ -44,12 +64,13 @@ export class NotificacoesService {
     return notificacao;
   }
 
-  async findAll(usuarioId: number, restauranteId?: number | null) {
-    const whereBase = this.buildWhereUsuario(usuarioId, restauranteId);
-    return this.prisma.notificacao.findMany({
-      where: whereBase,
-      orderBy: { criadoEm: 'desc' },
-    });
+  async findAll(usuarioId: number, restauranteId?: number | null, page = 1, limit = 20) {
+    const where = this.buildWhereUsuario(usuarioId, restauranteId);
+    const [data, total] = await this.prisma.$transaction([
+      this.prisma.notificacao.findMany({ where, orderBy: [{ criadoEm: 'desc' }, { id: 'desc' }], skip: (page - 1) * limit, take: limit }),
+      this.prisma.notificacao.count({ where }),
+    ]);
+    return { data, total, page, limit, pages: Math.ceil(total / limit) };
   }
 
   async contarNaoLidas(usuarioId: number, restauranteId?: number | null) {

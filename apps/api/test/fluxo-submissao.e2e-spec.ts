@@ -346,6 +346,37 @@ describe('Fluxo E2E — colaborador -> submissao -> admin', () => {
       .set('Authorization', `Bearer ${adminToken}`).expect(201);
   });
 
+  it('notifica somente admins ativos e aprovados, sem duplicar histórico paginado', async () => {
+    const restaurante = await prisma.restaurante.findFirstOrThrow({ where: { nome: 'Restaurante E2E' } });
+    const senhaHash = await bcrypt.hash(senha, 10);
+    const adminAtivo = await prisma.usuario.create({ data: { nome: 'Admin ativo', email: `admin.ativo.${Date.now()}@kaizen.test`, senha: senhaHash, role: UserRole.ADMIN, aprovado: true, ativo: true, restauranteId: restaurante.id } });
+    const adminInativo = await prisma.usuario.create({ data: { nome: 'Admin inativo', email: `admin.inativo.${Date.now()}@kaizen.test`, senha: senhaHash, role: UserRole.ADMIN, aprovado: true, ativo: false, restauranteId: restaurante.id } });
+    const adminNaoAprovado = await prisma.usuario.create({ data: { nome: 'Admin não aprovado', email: `admin.nao.aprovado.${Date.now()}@kaizen.test`, senha: senhaHash, role: UserRole.ADMIN, aprovado: false, ativo: true, restauranteId: restaurante.id } });
+    const collabToken = (await request(app.getHttpServer()).post('/api/v1/auth/login').send({ email: collabEmail, senha }).expect(201)).body.accessToken as string;
+    const adminToken = (await request(app.getHttpServer()).post('/api/v1/auth/login').send({ email: adminEmail, senha }).expect(201)).body.accessToken as string;
+
+    const enviada = await request(app.getHttpServer()).post(`/api/v1/collaborator/listas/${listaId}/submeter`).set('Authorization', `Bearer ${collabToken}`).expect(201);
+    expect(enviada.body.id).toBeTruthy();
+    await request(app.getHttpServer()).post(`/api/v1/collaborator/listas/${listaId}/submeter`).set('Authorization', `Bearer ${collabToken}`).expect(409);
+
+    const pagina = await request(app.getHttpServer()).get('/api/v1/notificacoes?page=1&limit=1').set('Authorization', `Bearer ${adminToken}`).expect(200);
+    expect(pagina.body).toMatchObject({ page: 1, limit: 1 });
+    expect(pagina.body.total).toBeGreaterThanOrEqual(1);
+    expect(pagina.body.data[0]).toMatchObject({ usuarioId: expect.any(Number), referenciaId: enviada.body.id, deepLink: `/admin/submissoes/${enviada.body.id}`, lida: false });
+    expect(await prisma.notificacao.count({ where: { referenciaId: enviada.body.id } })).toBe(2);
+    expect(await prisma.notificacao.count({ where: { usuarioId: adminInativo.id, referenciaId: enviada.body.id } })).toBe(0);
+    expect(await prisma.notificacao.count({ where: { usuarioId: adminNaoAprovado.id, referenciaId: enviada.body.id } })).toBe(0);
+    expect(await prisma.notificacao.findFirst({ where: { usuarioId: adminAtivo.id, referenciaId: enviada.body.id } })).toBeTruthy();
+
+    await request(app.getHttpServer()).put(`/api/v1/notificacoes/${pagina.body.data[0].id}/lida`).set('Authorization', `Bearer ${adminToken}`).expect(200);
+    const relida = await request(app.getHttpServer()).get('/api/v1/notificacoes?page=1&limit=1').set('Authorization', `Bearer ${adminToken}`).expect(200);
+    expect(relida.body.data[0].lida).toBe(true);
+
+    const outroToken = (await request(app.getHttpServer()).post('/api/v1/auth/login').send({ email: collabOutroRestauranteEmail, senha }).expect(201)).body.accessToken as string;
+    await request(app.getHttpServer()).get('/api/v1/notificacoes').set('Authorization', `Bearer ${outroToken}`).expect(200).expect(({ body }: { body: { data: unknown[] } }) => expect(body.data).toHaveLength(0));
+    await request(app.getHttpServer()).post(`/api/v1/admin/submissoes/${enviada.body.id}/aprovar`).set('Authorization', `Bearer ${adminToken}`).expect(201);
+  });
+
   it('deve executar o fluxo completo de submissao e aprovacao', async () => {
     const collabLogin = await request(app.getHttpServer())
       .post('/api/v1/auth/login')

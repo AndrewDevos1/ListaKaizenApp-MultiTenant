@@ -43,7 +43,7 @@ describe('ListasService', () => {
     } as any;
     prisma.$transaction.mockImplementation((cb: any) => cb(prisma));
 
-    return { prisma, service: new ListasService(prisma) };
+    return { prisma, service: new ListasService(prisma, { notificarSubmissaoPendenteNaTransacao: jest.fn() } as any) };
   };
 
   it('deve validar se todos os itemRefIds pertencem a lista informada', async () => {

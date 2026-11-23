@@ -6,9 +6,10 @@ import {
 } from './listas.controller';
 import { ListasService } from './listas.service';
 import { RestaurantesModule } from '../restaurantes/restaurantes.module';
+import { NotificacoesModule } from '../notificacoes/notificacoes.module';
 
 @Module({
-  imports: [RestaurantesModule],
+  imports: [RestaurantesModule, NotificacoesModule],
   controllers: [
     ListasController,
     CollaboratorListasController,

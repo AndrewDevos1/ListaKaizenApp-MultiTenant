@@ -1104,6 +1104,8 @@ model Notificacao {
   referenciaId Int?        @map("referencia_id")
   deepLink     String?     @map("deep_link")
 
+  @@unique([usuarioId, restauranteId, tipo, referenciaId])
+  @@index([usuarioId, restauranteId, criadoEm, id])
   @@map("notificacoes")
 }
 
