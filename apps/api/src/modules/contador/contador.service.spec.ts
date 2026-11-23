@@ -5,8 +5,8 @@ describe('ContadorService', () => {
   const tx = {
     $executeRaw: jest.fn(),
     appLog: { create: jest.fn() },
-    contadorRestaurante: { upsert: jest.fn() },
-    contadorFuncionario: { upsert: jest.fn(), deleteMany: jest.fn(), findFirst: jest.fn() },
+    contadorRestaurante: { upsert: jest.fn(), findMany: jest.fn(), findFirst: jest.fn() },
+    contadorFuncionario: { upsert: jest.fn(), deleteMany: jest.fn(), findFirst: jest.fn(), findMany: jest.fn() },
     usuario: { findFirst: jest.fn() },
     registroPonto: { findMany: jest.fn() },
   };
@@ -29,11 +29,24 @@ describe('ContadorService', () => {
     expect(tx.registroPonto.findMany).not.toHaveBeenCalled();
   });
 
-  it('lista somente metadados de funcionário ativo vinculado', async () => {
-    prisma.contadorRestaurante.findFirst.mockResolvedValue({ id: 1 });
-    prisma.contadorFuncionario.findMany.mockResolvedValue([{ funcionario: { id: 99, nome: 'Ana' } }]);
+  it('lista restaurantes sob locks ordenados das associações atuais', async () => {
+    tx.contadorRestaurante.findMany = jest.fn()
+      .mockResolvedValueOnce([{ restauranteId: 20 }, { restauranteId: 10 }])
+      .mockResolvedValueOnce([{ restaurante: { id: 10, nome: 'A' }, permissoes: ['PONTO'] }]);
+    await expect(service.restaurantes(7)).resolves.toEqual([{ restaurante: { id: 10, nome: 'A' }, permissoes: ['PONTO'] }]);
+    expect(prisma.$transaction).toHaveBeenCalled();
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(2);
+    expect(tx.contadorRestaurante.findMany).toHaveBeenLastCalledWith(expect.objectContaining({ where: { contadorId: 7, restauranteId: { in: [10, 20] }, permissoes: { isEmpty: false } } }));
+  });
+
+  it('lista funcionários sob lock e revalida permissão antes de retornar', async () => {
+    tx.contadorRestaurante.findFirst = jest.fn().mockResolvedValue({ id: 1 });
+    tx.contadorFuncionario.findMany = jest.fn().mockResolvedValue([{ funcionario: { id: 99, nome: 'Ana' } }]);
     await expect(service.funcionarios(7, 10)).resolves.toEqual([{ id: 99, nome: 'Ana' }]);
-    expect(prisma.contadorFuncionario.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ contadorId: 7, restauranteId: 10, funcionario: { restauranteId: 10, role: 'COLLABORATOR', ativo: true } }) }));
+    expect(prisma.$transaction).toHaveBeenCalled();
+    expect(tx.$executeRaw).toHaveBeenCalled();
+    expect(tx.contadorRestaurante.findFirst).toHaveBeenCalledTimes(2);
+    expect(tx.contadorFuncionario.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ contadorId: 7, restauranteId: 10, funcionario: { restauranteId: 10, role: 'COLLABORATOR', ativo: true } }) }));
   });
 
   it('não lista documentos sem permissão DOCUMENTOS', async () => {

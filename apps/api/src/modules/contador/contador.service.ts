@@ -12,22 +12,31 @@ export class ContadorService {
     private readonly documentosFuncionario: DocumentosFuncionarioService,
   ) {}
 
-  restaurantes(contadorId: number) {
-    return this.prisma.contadorRestaurante.findMany({
-      where: { contadorId, permissoes: { isEmpty: false } },
-      select: { restaurante: { select: { id: true, nome: true } }, permissoes: true },
-      orderBy: { restaurante: { nome: 'asc' } },
+  async restaurantes(contadorId: number) {
+    return this.prisma.$transaction(async (tx) => {
+      const associacoes = await tx.contadorRestaurante.findMany({ where: { contadorId }, select: { restauranteId: true } });
+      const restauranteIds = [...new Set(associacoes.map(({ restauranteId }) => restauranteId))].sort((a, b) => a - b);
+      for (const restauranteId of restauranteIds) await this.lock(tx, contadorId, restauranteId);
+      return tx.contadorRestaurante.findMany({
+        where: { contadorId, restauranteId: { in: restauranteIds }, permissoes: { isEmpty: false } },
+        select: { restaurante: { select: { id: true, nome: true } }, permissoes: true },
+        orderBy: { restaurante: { nome: 'asc' } },
+      });
     });
   }
 
   async funcionarios(contadorId: number, restauranteId: number) {
-    await this.requireAnyPermission(contadorId, restauranteId);
-    const rows = await this.prisma.contadorFuncionario.findMany({
-      where: { contadorId, restauranteId, funcionario: { restauranteId, role: 'COLLABORATOR', ativo: true } },
-      select: { funcionario: { select: { id: true, nome: true } } },
-      orderBy: { funcionario: { nome: 'asc' } },
+    return this.prisma.$transaction(async (tx) => {
+      await this.lock(tx, contadorId, restauranteId);
+      await this.requireAnyPermission(contadorId, restauranteId, tx);
+      const rows = await tx.contadorFuncionario.findMany({
+        where: { contadorId, restauranteId, funcionario: { restauranteId, role: 'COLLABORATOR', ativo: true } },
+        select: { funcionario: { select: { id: true, nome: true } } },
+        orderBy: { funcionario: { nome: 'asc' } },
+      });
+      await this.requireAnyPermission(contadorId, restauranteId, tx);
+      return rows.map(({ funcionario }) => funcionario);
     });
-    return rows.map(({ funcionario }) => funcionario);
   }
 
   async ponto(contadorId: number, restauranteId: number, funcionarioId: number, inicio?: Date, fim?: Date) {
@@ -101,8 +110,8 @@ export class ContadorService {
 
   private async lock(tx: Prisma.TransactionClient, contadorId: number, restauranteId: number) { await tx.$executeRaw`SELECT pg_advisory_xact_lock(${contadorId}::int, ${restauranteId}::int)`; }
 
-  private async requireAnyPermission(contadorId: number, restauranteId: number) {
-    const acesso = await this.prisma.contadorRestaurante.findFirst({ where: { contadorId, restauranteId, permissoes: { isEmpty: false } }, select: { id: true } });
+  private async requireAnyPermission(contadorId: number, restauranteId: number, prisma: PrismaService | Prisma.TransactionClient = this.prisma) {
+    const acesso = await prisma.contadorRestaurante.findFirst({ where: { contadorId, restauranteId, permissoes: { isEmpty: false } }, select: { id: true } });
     if (!acesso) throw new ForbiddenException('Contador sem permissão neste restaurante');
   }
 }

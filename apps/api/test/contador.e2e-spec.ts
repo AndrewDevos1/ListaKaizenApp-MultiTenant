@@ -42,4 +42,40 @@ describeDb('E2E portal contador', () => {
     expect(await prisma.contadorFuncionario.count({ where: { contadorId: contador.id, restauranteId: a.id } })).toBe(0);
     await get(`/contador/funcionarios/${funcionario.id}/documentos?restauranteId=${a.id}`).expect(403);
   });
+
+  it('não entrega listas iniciadas após revogação enfileirada no mesmo lock', async () => {
+    const configurar = (permissoes: ContadorPermissao[]) => api(app).post('/api/v1/admin/contador/vinculos').set(bearer(adminToken)).send({ contadorId: contador.id, funcionarioId: funcionario.id, permissoes });
+    const aguardarRevogacao = async () => {
+      for (let tentativa = 0; tentativa < 100; tentativa++) {
+        const [{ esperando }] = await prisma.$queryRaw<{ esperando: bigint }[]>`SELECT count(*)::bigint AS esperando FROM pg_locks WHERE locktype = 'advisory' AND classid = ${contador.id} AND objid = ${a.id} AND NOT granted`;
+        if (esperando) return;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      throw new Error('Revogação não aguardou o lock');
+    };
+    const segurarLock = async () => {
+      let soltar!: () => void; let travado!: () => void;
+      const pronto = new Promise<void>((resolve) => { travado = resolve; });
+      const transacao = prisma.$transaction(async (tx) => { await tx.$executeRaw`SELECT pg_advisory_xact_lock(${contador.id}::int, ${a.id}::int)`; travado(); await new Promise<void>((resolve) => { soltar = resolve; }); });
+      await pronto;
+      return { soltar, transacao };
+    };
+    const aposRevogacao = async (listar: () => Promise<{ status: number; body: unknown }>, esperado: number, corpo?: unknown) => {
+      const lock = await segurarLock();
+      const revogar = configurar([]).then((res) => res);
+      await aguardarRevogacao();
+      const leitura = listar();
+      lock.soltar();
+      await revogar;
+      const resposta = await leitura;
+      expect(resposta.status).toBe(esperado);
+      if (corpo !== undefined) expect(resposta.body).toEqual(corpo);
+      await lock.transacao;
+    };
+
+    await configurar([ContadorPermissao.PONTO]).expect(201);
+    await aposRevogacao(() => get('/contador/restaurantes'), 200, []);
+    await configurar([ContadorPermissao.PONTO]).expect(201);
+    await aposRevogacao(() => get(`/contador/funcionarios?restauranteId=${a.id}`), 403);
+  });
 });
