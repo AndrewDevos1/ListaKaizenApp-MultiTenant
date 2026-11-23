@@ -1,6 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { PrismaClient, UserRole } from '@prisma/client';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { api, bearer, bootApp, describeDb, login, mkTenant, mkUser } from './helpers/e2e-app';
@@ -46,5 +46,31 @@ describeDb('E2E documentos de funcionário fail-closed (API + PostgreSQL descart
     const antes = await prisma.documentoFuncionario.count({ where: { restauranteId: tenantA.id } });
     await api(app).post(`/api/v1/admin/prontuarios/${funcionario.id}/documentos`).set(bearer(adminA)).attach('file', Buffer.from('<html>'), { filename: 'x.pdf', contentType: 'application/pdf' }).expect(400);
     expect(await prisma.documentoFuncionario.count({ where: { restauranteId: tenantA.id } })).toBe(antes);
+    expect(await readdir(storage, { recursive: true })).not.toContain(expect.stringMatching(/\.(pdf|png|jpg)$/));
+  });
+
+  it('falha fechado sem storage antes de escrever banco ou arquivo', async () => {
+    const antes = await prisma.documentoFuncionario.count();
+    const arquivosAntes = await readdir(storage, { recursive: true });
+    delete process.env.PRIVATE_DOCUMENT_STORAGE;
+    await app.close();
+    ({ app, prisma } = await bootApp());
+    await api(app).post(`/api/v1/admin/prontuarios/${funcionario.id}/documentos`).set(bearer(adminA)).attach('file', pdf, { filename: 'atestado.pdf', contentType: 'application/pdf' }).expect(503);
+    expect(await prisma.documentoFuncionario.count()).toBe(antes);
+    expect(await readdir(storage, { recursive: true })).toEqual(arquivosAntes);
+    process.env.PRIVATE_DOCUMENT_STORAGE = storage;
+    await app.close();
+    ({ app, prisma } = await bootApp());
+  });
+
+  it('exige seleção explícita do tenant para SUPER_ADMIN em lista e upload', async () => {
+    await get(superAdmin, `/admin/prontuarios/${funcionario.id}/documentos`).expect(403);
+    await api(app).post(`/api/v1/admin/prontuarios/${funcionario.id}/documentos`).set(bearer(superAdmin)).attach('file', pdf, { filename: 'atestado.pdf', contentType: 'application/pdf' }).expect(403);
+    await get(superAdmin, `/admin/prontuarios/${funcionario.id}/documentos?restauranteId=${tenantA.id}`).expect(200);
+    await api(app).post(`/api/v1/admin/prontuarios/${funcionario.id}/documentos?restauranteId=${tenantA.id}`).set(bearer(superAdmin)).attach('file', pdf, { filename: 'atestado.pdf', contentType: 'application/pdf' }).expect(201);
+  });
+
+  it('nega upload cross-tenant', async () => {
+    await api(app).post(`/api/v1/admin/prontuarios/${funcionario.id}/documentos`).set(bearer(adminB)).attach('file', pdf, { filename: 'atestado.pdf', contentType: 'application/pdf' }).expect(404);
   });
 });
