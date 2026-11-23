@@ -352,11 +352,18 @@ export class POPService {
     });
   }
 
+  private executionInclude = { itens: { include: { historico: { orderBy: { criadoEm: 'asc' as const } } }, orderBy: { ordem: 'asc' as const } }, revisoes: { orderBy: { criadoEm: 'asc' as const } } };
   async findListaExecucao(id: number, usuarioId: number, restauranteId: number) {
-    const execution = await this.prisma.pOPListaExecucao.findFirst({ where: { id, usuarioId, restauranteId }, include: { itens: { include: { historico: { orderBy: { criadoEm: 'asc' } } }, orderBy: { ordem: 'asc' } } } });
+    const execution = await this.prisma.pOPListaExecucao.findFirst({ where: { id, usuarioId, restauranteId }, include: this.executionInclude });
     if (!execution) throw new NotFoundException('Execução POP não encontrada');
     return execution;
   }
+  async findAllListaExecucoesAdmin(restauranteId: number) { return this.prisma.pOPListaExecucao.findMany({ where: { restauranteId }, include: { _count: { select: { itens: true, revisoes: true } } }, orderBy: { criadoEm: 'desc' } }); }
+  async findListaExecucaoAdmin(id: number, restauranteId: number) { const execution = await this.prisma.pOPListaExecucao.findFirst({ where: { id, restauranteId }, include: this.executionInclude }); if (!execution) throw new NotFoundException('Execução POP não encontrada'); return execution; }
+  private async adminExecutionTransition(id: number, restauranteId: number, adminId: number, action: 'REVISADA' | 'ARQUIVADA' | 'DESARQUIVADA', observacao?: string) { return this.prisma.$transaction(async tx => { const [execution] = await tx.$queryRaw<Array<{ id: number; arquivada: boolean }>>`SELECT "id", "arquivada" FROM "pop_lista_execucoes" WHERE "id"=${id} AND "restaurante_id"=${restauranteId} FOR UPDATE`; if (!execution) throw new NotFoundException('Execução POP não encontrada'); if (action === 'ARQUIVADA' && !execution.arquivada) await tx.pOPListaExecucao.update({ where: { id }, data: { arquivada: true, arquivadaEm: new Date() } }); if (action === 'DESARQUIVADA' && execution.arquivada) await tx.pOPListaExecucao.update({ where: { id }, data: { arquivada: false, arquivadaEm: null } }); await tx.pOPListaExecucaoHistorico.create({ data: { execucaoId: id, restauranteId, administradorId: adminId, acao: action, observacao } }); return tx.pOPListaExecucao.findUniqueOrThrow({ where: { id }, include: this.executionInclude }); }); }
+  async reviewListaExecucao(id: number, restauranteId: number, adminId: number, observacao?: string) { return this.adminExecutionTransition(id, restauranteId, adminId, 'REVISADA', observacao); }
+  async archiveListaExecucao(id: number, restauranteId: number, adminId: number) { return this.adminExecutionTransition(id, restauranteId, adminId, 'ARQUIVADA'); }
+  async unarchiveListaExecucao(id: number, restauranteId: number, adminId: number) { return this.adminExecutionTransition(id, restauranteId, adminId, 'DESARQUIVADA'); }
 
   async atualizarItemLista(execucaoId: number, itemId: number, usuarioId: number, restauranteId: number, dto: UpdatePOPListaExecucaoItemDto) {
     return this.prisma.$transaction(async tx => {

@@ -7,6 +7,8 @@ import api, { getApiErrorMessage } from "@/lib/api";
 type Template = { id: number; nome: string };
 type Category = { id: number; nome: string };
 type User = { id: number; nome: string; role: string };
+type Execution = { id: number; status: string; arquivada: boolean; _count: { itens: number; revisoes: number } };
+
 type List = {
   id: number;
   nome: string;
@@ -21,6 +23,7 @@ type List = {
 export default function POPsAdminPage() {
   const [lists, setLists] = useState<List[]>([]);
   const [deleted, setDeleted] = useState<List[]>([]);
+  const [executions, setExecutions] = useState<Execution[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [users, setUsers] = useState<User[]>([]);
@@ -37,15 +40,17 @@ export default function POPsAdminPage() {
   const load = useCallback(async () => {
     try {
       setLoading(true);
-      const [l, d, t, c, u] = await Promise.all([
+      const [l, d, e, t, c, u] = await Promise.all([
         api.get("/v1/admin/pop/listas"),
         api.get("/v1/admin/pop/listas/excluidas"),
+        api.get("/v1/admin/pop/execucoes-listas"),
         api.get("/v1/admin/pop/templates"),
         api.get("/v1/admin/pop/categorias"),
         api.get("/v1/admin/usuarios"),
       ]);
       setLists(l.data);
       setDeleted(d.data);
+      setExecutions(e.data);
       setTemplates(t.data);
       setCategories(c.data);
       setUsers(u.data.filter((x: User) => x.role === "COLLABORATOR"));
@@ -334,6 +339,16 @@ export default function POPsAdminPage() {
           ))}
         </ListGroup>
       )}
+      <section className="mt-4">
+        <h2>Execuções POP</h2>
+        {executions.map((execution) => (
+          <div key={execution.id} className="mb-2">
+            #{execution.id} · {execution.status} · {execution._count.itens} itens · {execution._count.revisoes} revisões
+            <Button size="sm" className="ms-2" onClick={() => run(() => api.post(`/v1/admin/pop/execucoes-listas/${execution.id}/revisar`, { observacao: "Revisado administrativamente" }))}>Revisar</Button>
+            <Button size="sm" className="ms-2" variant="outline-secondary" onClick={() => run(() => api.post(`/v1/admin/pop/execucoes-listas/${execution.id}/${execution.arquivada ? "desarquivar" : "arquivar"}`))}>{execution.arquivada ? "Desarquivar" : "Arquivar"}</Button>
+          </div>
+        ))}
+      </section>
       {deleted.length > 0 && (
         <section className="mt-4">
           <h2>Arquivadas</h2>

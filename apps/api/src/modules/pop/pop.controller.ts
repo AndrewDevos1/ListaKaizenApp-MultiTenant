@@ -130,6 +130,24 @@ export class AdminPOPController {
   findAllExecucoes(@TenantId() restauranteId: number) {
     return this.service.findAllExecucoesAdmin(restauranteId);
   }
+
+  @Get('execucoes-listas')
+  findAllListaExecucoes(@TenantId() restauranteId: number) { return this.service.findAllListaExecucoesAdmin(restauranteId); }
+
+  @Get('execucoes-listas/:id')
+  findListaExecucao(@Param('id', ParseIntPipe) id: number, @TenantId() restauranteId: number) { return this.service.findListaExecucaoAdmin(id, restauranteId); }
+
+  @Post('execucoes-listas/:id/revisar')
+  @HttpCode(200)
+  reviewListaExecucao(@Param('id', ParseIntPipe) id: number, @TenantId() restauranteId: number, @CurrentUser('id') adminId: number, @Body('observacao') observacao?: string) { return this.service.reviewListaExecucao(id, restauranteId, adminId, observacao); }
+
+  @Post('execucoes-listas/:id/arquivar')
+  @HttpCode(200)
+  archiveListaExecucao(@Param('id', ParseIntPipe) id: number, @TenantId() restauranteId: number, @CurrentUser('id') adminId: number) { return this.service.archiveListaExecucao(id, restauranteId, adminId); }
+
+  @Post('execucoes-listas/:id/desarquivar')
+  @HttpCode(200)
+  unarchiveListaExecucao(@Param('id', ParseIntPipe) id: number, @TenantId() restauranteId: number, @CurrentUser('id') adminId: number) { return this.service.unarchiveListaExecucao(id, restauranteId, adminId); }
 }
 
 // ─── Colaborador Controller ──────────────────────────────────────────────────
