@@ -54,6 +54,16 @@ describeDb('E2E contagem sem compra (PostgreSQL)', () => {
     expect((await get(admin, `/admin/submissoes/${id}`)).body.comprovanteSemCompra.snapshot).toMatchObject({ status: 'CONCLUIDO_SEM_COMPRA' });
   });
 
+  it('rejeita payload vazio sem criar submissão, comprovante ou alterar estoque', async () => {
+    const { l, ref } = await lista('Payload vazio sem compra');
+    const before = await prisma.listaItemRef.findUniqueOrThrow({ where: { id: ref.id } });
+
+    expect((await post(colab, `/collaborator/listas/${l.id}/concluir-contagem`, { itens: [] })).status).toBe(400);
+    expect(await prisma.listaItemRef.findUnique({ where: { id: ref.id } })).toEqual(before);
+    expect(await prisma.submissao.count({ where: { listaId: l.id } })).toBe(0);
+    expect(await prisma.comprovanteContagemSemCompra.count({ where: { submissao: { listaId: l.id } } })).toBe(0);
+  });
+
   it('nega não autenticado, não atribuído e outro tenant sem escrita', async () => {
     const { l, ref } = await lista('Autorização sem compra');
     const body = { itens: [{ itemRefId: ref.id, quantidadeAtual: 10 }] };

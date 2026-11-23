@@ -17,4 +17,8 @@ describe('AtualizarEstoqueDto', () => {
     expect(await erros(0)).toHaveLength(0);
     expect(await erros(5.5)).toHaveLength(0);
   });
+
+  it('rejeita lista de itens vazia', async () => {
+    expect(await validate(plainToInstance(AtualizarEstoqueDto, { itens: [] }))).not.toHaveLength(0);
+  });
 });

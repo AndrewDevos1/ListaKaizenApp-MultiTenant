@@ -978,7 +978,7 @@ export default function AdminSubmissoesPage() {
                             </>
                           )}
 
-                          {!s.arquivada && s.status !== 'PENDENTE' && s.status !== 'CANCELADO' && (
+                          {!s.arquivada && s.status !== 'PENDENTE' && s.status !== 'CANCELADO' && s.status !== 'CONCLUIDO_SEM_COMPRA' && (
                             <Button
                               size="sm"
                               variant="outline-warning"
@@ -993,7 +993,7 @@ export default function AdminSubmissoesPage() {
                             </Button>
                           )}
 
-                          {!s.arquivada && s.status !== 'CANCELADO' && (
+                          {!s.arquivada && s.status !== 'CANCELADO' && s.status !== 'CONCLUIDO_SEM_COMPRA' && (
                             <Button
                               size="sm"
                               variant="outline-secondary"

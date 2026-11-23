@@ -1,4 +1,4 @@
-import { IsInt, IsNumber, Min, ValidateNested, IsArray } from 'class-validator';
+import { IsInt, IsNumber, Min, ValidateNested, IsArray, ArrayMinSize } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
 
@@ -16,6 +16,7 @@ export class AtualizarEstoqueItemDto {
 export class AtualizarEstoqueDto {
   @ApiProperty({ type: [AtualizarEstoqueItemDto] })
   @IsArray()
+  @ArrayMinSize(1)
   @ValidateNested({ each: true })
   @Type(() => AtualizarEstoqueItemDto)
   itens: AtualizarEstoqueItemDto[];
