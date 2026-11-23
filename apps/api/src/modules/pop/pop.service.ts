@@ -205,7 +205,7 @@ export class POPService {
     });
   }
 
-  async findOneExecucao(id: number, restauranteId: number, usuarioId?: number) {
+  async findOneExecucao(id: number, restauranteId: number, usuarioId?: number, role?: string) {
     const execucao = await this.prisma.pOPExecucao.findFirst({
       where: { id, restauranteId },
       include: {
@@ -220,7 +220,7 @@ export class POPService {
     if (!execucao) {
       throw new NotFoundException('Execução POP não encontrada');
     }
-    if (usuarioId !== undefined && execucao.usuarioId !== usuarioId) {
+    if (role === 'COLLABORATOR' && execucao.usuarioId !== usuarioId) {
       throw new ForbiddenException('Você não é o dono desta execução');
     }
     return execucao;

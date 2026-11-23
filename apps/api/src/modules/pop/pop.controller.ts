@@ -188,8 +188,9 @@ export class CollaboratorPOPController {
     @Param('id', ParseIntPipe) id: number,
     @TenantId() restauranteId: number,
     @CurrentUser('id') userId: number,
+    @CurrentUser('role') role: string,
   ) {
-    return this.service.findOneExecucao(id, restauranteId, userId);
+    return this.service.findOneExecucao(id, restauranteId, userId, role);
   }
 
   @Put('execucoes/:id/passos/:passoId/marcar')

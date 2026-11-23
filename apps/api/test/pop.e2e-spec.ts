@@ -78,6 +78,8 @@ d('POPs #91 and legacy contracts (HTTP + PostgreSQL)', () => {
     const execution = await api().post('/api/v1/collaborator/pop/execucoes').set(auth(collaboratorToken)).send({ templateId: template.body.id }).expect(201);
     await api().get(`/api/v1/collaborator/pop/execucoes/${execution.body.id}`).set(auth(collaborator2Token)).expect(403);
     await api().get(`/api/v1/collaborator/pop/execucoes/${execution.body.id}`).set(auth(collaboratorToken)).expect(200);
+    await api().get(`/api/v1/collaborator/pop/execucoes/${execution.body.id}`).set(auth(adminToken)).expect(200);
+    await api().get(`/api/v1/collaborator/pop/execucoes/${execution.body.id}?restauranteId=${restauranteId}`).set(auth(superAdminToken)).expect(200);
     const passoId = execution.body.itens[0].passoId;
     await api().put(`/api/v1/collaborator/pop/execucoes/${execution.body.id}/passos/${passoId}/marcar`).set(auth(collaboratorToken)).send({ marcado: true }).expect(200);
     await api().put(`/api/v1/collaborator/pop/execucoes/${execution.body.id}/concluir`).set(auth(collaboratorToken)).expect(200).expect(({ body }) => expect(body.status).toBe('CONCLUIDO'));
