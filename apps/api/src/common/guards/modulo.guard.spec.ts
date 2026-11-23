@@ -1,4 +1,4 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { ForbiddenException } from '@nestjs/common';
 import { ModuloGuard } from './modulo.guard';
 
 describe('ModuloGuard', () => {
@@ -26,9 +26,11 @@ describe('ModuloGuard', () => {
       .rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it('SUPER_ADMIN sem tenant deixa o decorator retornar 400', async () => {
+  it('bloqueia SUPER_ADMIN sem tenant sem alterar o contrato global do módulo', async () => {
     const { guard, restaurantes } = guardFor('moduloPonto', { moduloPonto: false });
-    await expect(guard.canActivate(context({ role: 'SUPER_ADMIN' }))).rejects.toBeInstanceOf(BadRequestException);
+    await expect(guard.canActivate(context({ role: 'SUPER_ADMIN' }))).rejects.toEqual(
+      new ForbiddenException('Usuário não está vinculado a nenhum restaurante'),
+    );
     expect(restaurantes.findEnabled).not.toHaveBeenCalled();
   });
 

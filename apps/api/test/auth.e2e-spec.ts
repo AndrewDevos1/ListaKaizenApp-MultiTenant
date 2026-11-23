@@ -99,7 +99,7 @@ describe('Auth and password reset (e2e)', () => {
     const alvoAntes = await prisma.usuario.findUniqueOrThrow({ where: { id: alvoB.id } });
     await request(app.getHttpServer())
       .post(`/api/v1/admin/usuarios/${alvoB.id}/resetar-senha`)
-      .set('Authorization', `Bearer ${superAdminToken}`).expect(400);
+      .set('Authorization', `Bearer ${superAdminToken}`).expect(403);
     await expect(prisma.usuario.findUnique({ where: { id: alvoB.id } })).resolves.toEqual(alvoAntes);
     const response = await request(app.getHttpServer())
       .post(`/api/v1/admin/usuarios/${alvoB.id}/resetar-senha?restauranteId=${restauranteB}`)
