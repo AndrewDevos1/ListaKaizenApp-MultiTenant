@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Form, Spinner, Table } from 'react-bootstrap';
 import ProtectedRoute from '@/components/ProtectedRoute';
 import api, { getApiErrorMessage } from '@/lib/api';
@@ -9,54 +9,23 @@ type Restaurante = { restaurante: { id: number; nome: string } };
 type Funcionario = { id: number; nome: string };
 type Documento = { id: number; nome: string; tipo: string; tamanho: number; criadoEm: string };
 type Ponto = { id: number; tipo: string; registradoEm: string; dataOperacional: string };
+type Espelho = { competencia: string; dias: { data: string; minutosRealizados: number; minutosPrevistos: number; saldoOperacionalMinutos: number | null; pendente: boolean }[]; totais: { minutosRealizados: number; minutosPrevistos: number; minutosAbonados: number; minutosBancoHoras: number; saldoOperacionalMinutos: number; diasPendentes: number } };
+const horas = (minutos: number | null) => minutos == null ? '—' : `${minutos < 0 ? '-' : ''}${String(Math.floor(Math.abs(minutos) / 60)).padStart(2, '0')}:${String(Math.abs(minutos) % 60).padStart(2, '0')}`;
 
 export default function ContadorPage() {
-  const [restaurantes, setRestaurantes] = useState<Restaurante[]>([]);
-  const [restauranteId, setRestauranteId] = useState('');
-  const [funcionarios, setFuncionarios] = useState<Funcionario[]>([]);
-  const [funcionarioId, setFuncionarioId] = useState('');
-  const [pontos, setPontos] = useState<Ponto[]>([]);
-  const [documentos, setDocumentos] = useState<Documento[]>([]);
-  const [espelho, setEspelho] = useState<string | null>(null);
-  const [erro, setErro] = useState<string | null>(null);
-  const [carregando, setCarregando] = useState(true);
-  const [consultando, setConsultando] = useState(false);
+  const [restaurantes, setRestaurantes] = useState<Restaurante[]>([]); const [restauranteId, setRestauranteId] = useState(''); const [funcionarios, setFuncionarios] = useState<Funcionario[]>([]); const [funcionarioId, setFuncionarioId] = useState('');
+  const [pontos, setPontos] = useState<Ponto[]>([]); const [documentos, setDocumentos] = useState<Documento[]>([]); const [espelho, setEspelho] = useState<Espelho | null>(null); const [competencia, setCompetencia] = useState(() => new Date().toISOString().slice(0, 7));
+  const [erro, setErro] = useState<string | null>(null); const [carregando, setCarregando] = useState(true); const [consultando, setConsultando] = useState(false); const request = useRef<AbortController | null>(null);
+  const limpar = () => { request.current?.abort(); setFuncionarioId(''); setFuncionarios([]); setPontos([]); setDocumentos([]); setEspelho(null); setErro(null); };
 
-  useEffect(() => {
-    api.get<Restaurante[]>('/v1/contador/restaurantes').then(({ data }) => {
-      setRestaurantes(data); setRestauranteId(String(data[0]?.restaurante.id ?? ''));
-    }).catch((e) => setErro(getApiErrorMessage(e, 'Não foi possível consultar os restaurantes autorizados.'))).finally(() => setCarregando(false));
-  }, []);
-
-  useEffect(() => {
-    if (!restauranteId) return;
-    setFuncionarioId(''); setPontos([]); setDocumentos([]); setEspelho(null); setErro(null);
-    api.get<Funcionario[]>('/v1/contador/funcionarios', { params: { restauranteId } }).then(({ data }) => setFuncionarios(data)).catch((e) => setErro(getApiErrorMessage(e, 'Não foi possível consultar os funcionários autorizados.')));
-  }, [restauranteId]);
+  useEffect(() => { const controller = new AbortController(); api.get<Restaurante[]>('/v1/contador/restaurantes', { signal: controller.signal }).then(({ data }) => { setRestaurantes(data); setRestauranteId(String(data[0]?.restaurante.id ?? '')); }).catch((e) => { if (e.code !== 'ERR_CANCELED') setErro(getApiErrorMessage(e, 'Não foi possível consultar os restaurantes autorizados.')); }).finally(() => { if (!controller.signal.aborted) setCarregando(false); }); return () => controller.abort(); }, []);
+  useEffect(() => { limpar(); if (!restauranteId) return; const controller = new AbortController(); api.get<Funcionario[]>('/v1/contador/funcionarios', { params: { restauranteId }, signal: controller.signal }).then(({ data }) => setFuncionarios(data)).catch((e) => { if (e.code !== 'ERR_CANCELED') setErro(getApiErrorMessage(e, 'Não foi possível consultar os funcionários autorizados.')); }); return () => controller.abort(); }, [restauranteId]);
 
   async function consultar(tipo: 'ponto' | 'espelho' | 'documentos') {
-    if (!funcionarioId) return;
-    setConsultando(true); setErro(null); setPontos([]); setDocumentos([]); setEspelho(null);
-    try {
-      const { data } = await api.get(`/v1/contador/funcionarios/${funcionarioId}/${tipo}`, { params: { restauranteId, ...(tipo === 'espelho' ? { competencia: new Date().toISOString().slice(0, 7) } : {}) } });
-      if (tipo === 'ponto') setPontos(data); else if (tipo === 'documentos') setDocumentos(data); else setEspelho(`Competência ${new Date().toISOString().slice(0, 7)} consultada.`);
-    } catch (e) { setErro(getApiErrorMessage(e, `Não foi possível consultar ${tipo}.`)); } finally { setConsultando(false); }
+    if (!funcionarioId || !restauranteId) return; request.current?.abort(); const controller = new AbortController(); request.current = controller; setConsultando(true); setErro(null); setPontos([]); setDocumentos([]); setEspelho(null);
+    try { const { data } = await api.get(`/v1/contador/funcionarios/${funcionarioId}/${tipo}`, { params: { restauranteId, ...(tipo === 'espelho' ? { competencia } : {}) }, signal: controller.signal }); if (controller.signal.aborted) return; if (tipo === 'ponto') setPontos(data); else if (tipo === 'documentos') setDocumentos(data); else setEspelho(data); } catch (e) { if ((e as { code?: string }).code !== 'ERR_CANCELED') setErro(getApiErrorMessage(e, `Não foi possível consultar ${tipo}.`)); } finally { if (!controller.signal.aborted) setConsultando(false); }
   }
+  async function baixar(documento: Documento) { try { const resposta = await api.get(`/v1/contador/funcionarios/${funcionarioId}/documentos/${documento.id}`, { params: { restauranteId }, responseType: 'blob' }); const url = URL.createObjectURL(resposta.data); try { const link = document.createElement('a'); link.href = url; link.download = documento.nome; link.click(); } finally { URL.revokeObjectURL(url); } } catch (e) { setErro(getApiErrorMessage(e, 'Não foi possível baixar o documento.')); } }
 
-  async function baixar(documento: Documento) {
-    try {
-      const resposta = await api.get(`/v1/contador/funcionarios/${funcionarioId}/documentos/${documento.id}`, { params: { restauranteId }, responseType: 'blob' });
-      const url = URL.createObjectURL(resposta.data); const link = document.createElement('a'); link.href = url; link.download = documento.nome; link.click(); URL.revokeObjectURL(url);
-    } catch (e) { setErro(getApiErrorMessage(e, 'Não foi possível baixar o documento.')); }
-  }
-
-  return <ProtectedRoute><Card><Card.Body><Card.Title>Consultas do contador</Card.Title>
-    {carregando && <Spinner animation="border" size="sm" />} {erro && <Alert variant="danger">{erro}</Alert>}
-    <Form.Select aria-label="Restaurante" value={restauranteId} onChange={(e) => setRestauranteId(e.target.value)} className="mb-3"><option value="">Selecione um restaurante</option>{restaurantes.map(({ restaurante }) => <option key={restaurante.id} value={restaurante.id}>{restaurante.nome}</option>)}</Form.Select>
-    <Form.Select aria-label="Funcionário" value={funcionarioId} onChange={(e) => setFuncionarioId(e.target.value)} className="mb-3"><option value="">Selecione um funcionário</option>{funcionarios.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}</Form.Select>
-    <div className="d-flex gap-2 flex-wrap mb-3"><Button disabled={!funcionarioId || consultando} onClick={() => consultar('ponto')}>Ponto</Button><Button disabled={!funcionarioId || consultando} onClick={() => consultar('espelho')}>Espelho mensal</Button><Button disabled={!funcionarioId || consultando} onClick={() => consultar('documentos')}>Documentos</Button></div>
-    {espelho && <Alert variant="info">{espelho}</Alert>}
-    {!!pontos.length && <Table responsive striped><thead><tr><th>Tipo</th><th>Registrado em</th><th>Data operacional</th></tr></thead><tbody>{pontos.map((p) => <tr key={p.id}><td>{p.tipo}</td><td>{new Date(p.registradoEm).toLocaleString('pt-BR')}</td><td>{new Date(p.dataOperacional).toLocaleDateString('pt-BR')}</td></tr>)}</tbody></Table>}
-    {!!documentos.length && <Table responsive striped><thead><tr><th>Documento</th><th>Tipo</th><th>Tamanho</th><th /></tr></thead><tbody>{documentos.map((d) => <tr key={d.id}><td>{d.nome}</td><td>{d.tipo}</td><td>{d.tamanho} bytes</td><td><Button size="sm" onClick={() => baixar(d)}>Baixar</Button></td></tr>)}</tbody></Table>}
-  </Card.Body></Card></ProtectedRoute>;
+  return <ProtectedRoute><Card><Card.Body><Card.Title>Consultas do contador</Card.Title>{carregando && <Spinner animation="border" size="sm" />} {erro && <Alert variant="danger">{erro}</Alert>}<Form.Select aria-label="Restaurante" value={restauranteId} onChange={(e) => setRestauranteId(e.target.value)} className="mb-3"><option value="">Selecione um restaurante</option>{restaurantes.map(({ restaurante }) => <option key={restaurante.id} value={restaurante.id}>{restaurante.nome}</option>)}</Form.Select><Form.Select aria-label="Funcionário" value={funcionarioId} onChange={(e) => setFuncionarioId(e.target.value)} className="mb-3"><option value="">Selecione um funcionário</option>{funcionarios.map((f) => <option key={f.id} value={f.id}>{f.nome}</option>)}</Form.Select><Form.Control aria-label="Competência" type="month" value={competencia} onChange={(e) => setCompetencia(e.target.value)} className="mb-3" /><div className="d-flex gap-2 flex-wrap mb-3"><Button disabled={!funcionarioId || consultando} onClick={() => consultar('ponto')}>Ponto</Button><Button disabled={!funcionarioId || consultando} onClick={() => consultar('espelho')}>Espelho mensal</Button><Button disabled={!funcionarioId || consultando} onClick={() => consultar('documentos')}>Documentos</Button></div>{espelho && <><Alert variant="info">Realizado: {horas(espelho.totais.minutosRealizados)} · Previsto: {horas(espelho.totais.minutosPrevistos)} · Saldo: {horas(espelho.totais.saldoOperacionalMinutos)} · Pendências: {espelho.totais.diasPendentes}</Alert><Table responsive striped><thead><tr><th>Data</th><th>Realizado</th><th>Previsto</th><th>Saldo</th><th>Pendente</th></tr></thead><tbody>{espelho.dias.map((dia) => <tr key={dia.data}><td>{new Date(`${dia.data}T00:00:00Z`).toLocaleDateString('pt-BR')}</td><td>{horas(dia.minutosRealizados)}</td><td>{horas(dia.minutosPrevistos)}</td><td>{horas(dia.saldoOperacionalMinutos)}</td><td>{dia.pendente ? 'Sim' : 'Não'}</td></tr>)}</tbody></Table></>}{!!pontos.length && <Table responsive striped><thead><tr><th>Tipo</th><th>Registrado em</th><th>Data operacional</th></tr></thead><tbody>{pontos.map((p) => <tr key={p.id}><td>{p.tipo}</td><td>{new Date(p.registradoEm).toLocaleString('pt-BR')}</td><td>{new Date(p.dataOperacional).toLocaleDateString('pt-BR')}</td></tr>)}</tbody></Table>}{!!documentos.length && <Table responsive striped><thead><tr><th>Documento</th><th>Tipo</th><th>Tamanho</th><th /></tr></thead><tbody>{documentos.map((d) => <tr key={d.id}><td>{d.nome}</td><td>{d.tipo}</td><td>{d.tamanho} bytes</td><td><Button size="sm" onClick={() => baixar(d)}>Baixar</Button></td></tr>)}</tbody></Table>}</Card.Body></Card></ProtectedRoute>;
 }

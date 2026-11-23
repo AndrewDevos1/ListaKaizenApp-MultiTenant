@@ -114,7 +114,7 @@ export class DocumentosFuncionarioService {
       try {
         const { directories, filename } = this.keyParts(documento.storageKey); handles = await this.descend(root, directories);
         const handle = await fs.open(this.fdPath(handles.at(-1)!, filename), constants.O_RDONLY | constants.O_NOFOLLOW);
-        try { if (!(await handle.stat()).isFile()) throw new Error('not regular'); bytes = await handle.readFile(); } finally { await handle.close(); }
+        try { if (!(await handle.stat()).isFile()) throw new Error('not regular'); bytes = await handle.readFile(); if (createHash('sha256').update(bytes).digest('hex') !== documento.sha256) throw new Error('checksum mismatch'); } finally { await handle.close(); }
       } catch (error) {
         if (error instanceof NotFoundException) throw error;
         throw new NotFoundException('Documento não encontrado');

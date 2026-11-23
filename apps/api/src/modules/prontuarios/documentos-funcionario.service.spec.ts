@@ -1,4 +1,5 @@
 import { BadRequestException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import { mkdtemp, mkdir, readdir, rm, symlink } from 'node:fs/promises';
@@ -89,10 +90,17 @@ describe('DocumentosFuncionarioService', () => {
 
   it('abre blob regular por descritor sem caminho bruto', async () => {
     const path = join(storage, 'funcionarios', '3', '7', 'x.pdf'); await mkdir(join(storage, 'funcionarios', '3', '7'), { recursive: true }); await fs.writeFile(path, pdf);
-    prisma.documentoFuncionario.findFirst.mockResolvedValue({ id: 11, storageKey: 'funcionarios/3/7/x.pdf', nome: 'x.pdf', mimeType: 'application/pdf', sha256: 'a' });
+    prisma.documentoFuncionario.findFirst.mockResolvedValue({ id: 11, storageKey: 'funcionarios/3/7/x.pdf', nome: 'x.pdf', mimeType: 'application/pdf', sha256: createHash('sha256').update(pdf).digest('hex') });
     const realOpen = fs.open; const openSpy = jest.spyOn(fs, 'open').mockImplementation((...args: any[]) => realOpen(...args as [any, any]));
     await expect(new DocumentosFuncionarioService(prisma, storage).obter(3, 7, 11, 9)).resolves.toMatchObject({ bytes: pdf });
     expect(openSpy.mock.calls.slice(1).every(([path]) => /^\/proc\/self\/fd\/\d+\//.test(String(path)))).toBe(true);
     expect(openSpy).toHaveBeenCalledWith(expect.stringMatching(/^\/proc\/self\/fd\/\d+\/x\.pdf$/), constants.O_RDONLY | constants.O_NOFOLLOW);
+  });
+
+  it('rejeita blob cujo hash não confere', async () => {
+    await mkdir(join(storage, 'funcionarios', '3', '7'), { recursive: true }); await fs.writeFile(join(storage, 'funcionarios', '3', '7', 'x.pdf'), pdf);
+    prisma.documentoFuncionario.findFirst.mockResolvedValue({ id: 11, storageKey: 'funcionarios/3/7/x.pdf', nome: 'x.pdf', mimeType: 'application/pdf', sha256: '0'.repeat(64) });
+    await expect(new DocumentosFuncionarioService(prisma, storage).obter(3, 7, 11, 9)).rejects.toBeInstanceOf(NotFoundException);
+    expect(prisma.appLog.create).not.toHaveBeenCalled();
   });
 });
