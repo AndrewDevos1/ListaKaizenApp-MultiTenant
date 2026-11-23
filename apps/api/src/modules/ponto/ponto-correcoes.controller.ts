@@ -5,11 +5,12 @@ import { CurrentUser, Modulo, Roles, TenantId } from '../../common/decorators';
 import { ModuloGuard, RolesGuard, TenantGuard } from '../../common/guards';
 import { CorrigirPontoDto, InserirPontoDto } from './dto/corrigir-ponto.dto';
 import { PontoCorrecoesService } from './ponto-correcoes.service';
+import { PontoCorrecoesTenantGuard } from './ponto-correcoes-tenant.guard';
 
 @ApiTags('Admin — Correções de ponto')
 @Controller('v1/admin/ponto/batidas')
 @Modulo('moduloPonto')
-@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard, ModuloGuard)
+@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard, PontoCorrecoesTenantGuard, ModuloGuard)
 @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
 @ApiBearerAuth()
 export class PontoCorrecoesController {

@@ -20,11 +20,15 @@ assert.equal(launcher, canonicalLauncher);
 assert.equal(createHash('sha256').update(await readFile(launcher)).digest('hex'), canonicalLauncherSha256);
 const launcherWin = process.platform === 'linux' ? (await execFileAsync('wslpath', ['-w', launcher])).stdout.trim() : launcher;
 const nextBin = resolve(repoDir, 'node_modules/next/dist/bin/next');
-import { after, before, test } from 'node:test';
+import { after, before, beforeEach, test } from 'node:test';
 
 const webPort = 31000 + (process.pid % 1000);
 const apiCalls = [];
 let falharEspelho = false;
+let proximaBatida = 10;
+let batidas = [];
+let conflitarPatch = false;
+const mutacoes = [];
 let apiServer;
 let next;
 let cdp;
@@ -51,8 +55,8 @@ function iniciarApi() {
       if (url.pathname === '/api/v1/admin/escalas-trabalho' || url.pathname === '/api/v1/admin/banco-horas/lancamentos') return resposta(res, 200, []);
       if (url.pathname === '/api/v1/admin/espelho-ponto') return resposta(res, 200, { totais: { minutosRealizados: 480, minutosPrevistos: 480, saldoOperacionalMinutos: 0, diasPendentes: 0 } });
       if (url.pathname === '/api/v1/admin/espelho-ponto/resumo') return resposta(res, 200, { colaboradores: [{ usuarioId: 7, nome: 'Ana', pendente: false, minutosRealizados: 480, minutosPrevistos: 480, saldoOperacionalMinutos: 0, diasPendentes: 0 }] });
-      if (url.pathname === '/api/v1/admin/ponto/batidas' && req.method === 'GET') return resposta(res, 200, []);
-      if (url.pathname === '/api/v1/admin/ponto/batidas' && req.method === 'POST') { let body = ''; req.on('data', (chunk) => { body += chunk; }); return req.on('end', () => resposta(res, 201, JSON.parse(body))); }
+      if (url.pathname === '/api/v1/admin/ponto/batidas' && req.method === 'GET') return resposta(res, 200, batidas.filter((b) => b.usuarioId === Number(url.searchParams.get('usuarioId'))));
+      if (url.pathname.startsWith('/api/v1/admin/ponto/batidas') && ['POST', 'PATCH', 'DELETE'].includes(req.method)) { let body = ''; req.on('data', (chunk) => { body += chunk; }); return req.on('end', () => { const payload = body ? JSON.parse(body) : {}; mutacoes.push({ method: req.method, path: url.pathname, payload }); if (req.method === 'POST') { const row = { id: proximaBatida++, versao: 1, ...payload }; batidas.push(row); return resposta(res, 201, row); } const id = Number(url.pathname.split('/').pop()), index = batidas.findIndex((b) => b.id === id); if (conflitarPatch && req.method === 'PATCH') { conflitarPatch = false; return resposta(res, 409, { message: 'conflito' }); } if (index < 0) return resposta(res, 404, { message: 'not found' }); if (req.method === 'PATCH') { batidas[index] = { ...batidas[index], ...payload, versao: batidas[index].versao + 1 }; return resposta(res, 200, batidas[index]); } batidas.splice(index, 1); return resposta(res, 200, { id }); }); }
       return resposta(res, 404, { message: 'not found' });
     }).listen(0, '127.0.0.1', () => resolve(apiServer.address().port));
   });
@@ -195,6 +199,10 @@ async function digitar(texto) {
   }
 }
 
+async function preencher(selector, valor) {
+  await clicar(selector); await cdp.comando('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17, nativeVirtualKeyCode: 17 }); await tecla('a', 'KeyA', 65, 2); await cdp.comando('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17, nativeVirtualKeyCode: 17 }); await tecla('Backspace', 'Backspace', 8); await digitar(valor); await tecla('Tab', 'Tab', 9);
+}
+
 async function esperarDom(texto, tentativas = 120) {
   for (let tentativa = 0; tentativa < tentativas; tentativa += 1) {
     try {
@@ -234,6 +242,12 @@ after(async () => {
   console.log(`CFT_LIFECYCLE=${lifecycle.join(',')}; browserIsolation=PASS`);
 });
 
+beforeEach(async () => {
+  falharEspelho = false; batidas = []; mutacoes.length = 0; conflitarPatch = false;
+  await cdp.comando('Page.navigate', { url: `http://127.0.0.1:${webPort}/admin/ponto` });
+  await esperarDom('Ponto e banco de horas');
+});
+
 test('consulta espelho RH pela UI renderizada e mostra resultado', async () => {
   apiCalls.length = 0;
   await clicar('#espelho-colaborador');
@@ -264,6 +278,23 @@ test('consulta espelho RH pela UI renderizada e mostra resultado', async () => {
     '/api/v1/admin/espelho-ponto?competencia=2026-11&usuarioId=7',
     '/api/v1/admin/espelho-ponto/resumo?competencia=2026-11',
   ].includes(url)), JSON.stringify(espelhoCalls));
+});
+
+test('CFT insere, corrige, recebe 409 e remove batida com mouse e teclado reais', async () => {
+  batidas = []; mutacoes.length = 0;
+  await clicar('#espelho-colaborador'); await tecla('ArrowDown', 'ArrowDown', 40); await tecla('Enter', 'Enter', 13);
+  assert.equal(await avaliar("document.querySelector('#espelho-colaborador').value"), '7');
+  await preencher('#correcao-motivo', 'Inserção auditável'); await clicar('button', 'Inserir batida');
+  for (let i = 0; i < 50 && !mutacoes.length; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(mutacoes.length, await avaliar('document.body.innerText'));
+  assert.equal(mutacoes[0].method, 'POST'); assert.match(mutacoes[0].payload.registradoEm, /T08:00:00-03:00$/);
+  await preencher('#correcao-motivo', 'Correção auditável'); await clicar('button', 'Corrigir');
+  for (let i = 0; i < 50 && mutacoes.length < 2; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(mutacoes[1].method, 'PATCH'); assert.match(mutacoes[1].payload.registradoEm, /T08:00:00-03:00$/);
+  conflitarPatch = true; await clicar('button', 'Corrigir'); await esperarDom('Batida alterada por outra pessoa; consulte novamente.');
+  await preencher('#correcao-motivo', 'Remoção auditável'); await clicar('button', 'Remover');
+  for (let i = 0; i < 50 && mutacoes.length < 4; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(mutacoes.at(-1).method, 'DELETE'); assert.equal(batidas.length, 0);
 });
 
 test('mostra erro quando a consulta real falha', async () => {

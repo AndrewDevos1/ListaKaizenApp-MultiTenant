@@ -5,6 +5,8 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Col, Form, Row, Spinner, Table } from 'react-bootstrap';
 import api from '@/lib/api';
 import { consultarEspelhoRh as consultarEspelho } from '@/lib/espelho-rh';
+import { dataHoraSaoPaulo } from '@/lib/ponto-hora';
+import { criarConsultaAtual } from '@/lib/consulta-atual';
 
 type Usuario = { id: number; nome: string; role: string; ativo?: boolean };
 type Escala = {
@@ -44,15 +46,6 @@ function dataHojeLocal() {
   return `${parte('year')}-${parte('month')}-${parte('day')}`;
 }
 
-function dataHoraSaoPaulo(data: string, hora: string) {
-  const local = `${data}T${hora}:00`;
-  const partes = (instante: Date) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'medium', hourCycle: 'h23' }).format(instante).replace(' ', 'T');
-  const candidatas = [-120, -180].map((offset) => new Date(Date.parse(`${local}Z`) - offset * 60_000)).filter((instante) => partes(instante) === local);
-  if (candidatas.length !== 1) throw new Error('Horário inexistente ou ambíguo em São Paulo.');
-  const offset = Math.round((Date.parse(`${local}Z`) - candidatas[0].valueOf()) / 60_000);
-  return `${local}${offset < 0 ? '-' : '+'}${String(Math.floor(Math.abs(offset) / 60)).padStart(2, '0')}:${String(Math.abs(offset) % 60).padStart(2, '0')}`;
-}
-
 function minutosEntre(entrada: string, saida: string) {
   const [he, me] = entrada.split(':').map(Number);
   const [hs, ms] = saida.split(':').map(Number);
@@ -86,7 +79,7 @@ export default function AdminPontoPage() {
   const [tipoBatida, setTipoBatida] = useState('ENTRADA');
   const [horaBatida, setHoraBatida] = useState('08:00');
   const [dataBatida, setDataBatida] = useState(dataHojeLocal);
-  const consultaAtual = useRef(0);
+  const consultaAtual = useRef(criarConsultaAtual());
   const duracao = minutosEntre(entrada, saida);
   const diaSeguinte = saida < entrada;
 
@@ -109,16 +102,16 @@ export default function AdminPontoPage() {
   }, []);
 
   const consultarEspelhoRh = useCallback(async (id?: number) => {
-    const consulta = ++consultaAtual.current;
+    const consulta = consultaAtual.current.iniciar();
     setErro('');
     const resultado = await consultarEspelho(api.get, competencia, id);
-    if (consulta !== consultaAtual.current) return;
+    if (!consultaAtual.current.atual(consulta)) return;
     if (resultado.erro) { setErro(resultado.erro); return; }
     if (resultado.espelho) setEspelho(resultado.espelho);
     setResumo(resultado.resumo);
     if (id) {
       const resposta = await api.get<{ id: number; tipo: string; registradoEm: string; versao: number }[]>('/v1/admin/ponto/batidas', { params: { usuarioId: id, data: dataBatida } });
-      if (consulta === consultaAtual.current) setBatidas(resposta.data);
+      if (consultaAtual.current.atual(consulta)) setBatidas(resposta.data);
     } else setBatidas([]);
   }, [competencia, dataBatida]);
 
