@@ -277,8 +277,9 @@ export default function ListasPage() {
         areaId: areaIdEditada || null,
       });
       if (listaPaiEditadaId !== listaEditando.listaPaiId) {
-        if (listaEditando.listaPaiId) await api.delete(`/v1/listas/${listaEditando.listaPaiId}/sublistas/${listaEditando.id}`);
-        if (listaPaiEditadaId) await api.post(`/v1/listas/${listaPaiEditadaId}/sublistas`, { sublistaId: listaEditando.id });
+        await api.put(`/v1/listas/${listaEditando.id}/lista-pai`, {
+          listaPaiId: listaPaiEditadaId || null,
+        });
       }
       setShowModalEditar(false);
       fetchListas();

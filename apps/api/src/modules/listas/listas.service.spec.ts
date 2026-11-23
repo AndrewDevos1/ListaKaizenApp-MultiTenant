@@ -547,9 +547,27 @@ describe('ListasService', () => {
     );
   });
 
+  it('troca lista mãe dentro da transação após travar e revalidar listas', async () => {
+    const { prisma, service } = makeService();
+    prisma.lista.findMany.mockResolvedValue([
+      { id: 1, listaPaiId: null, grupoId: null, _count: { sublistas: 0 } },
+      { id: 2, listaPaiId: 8, grupoId: null, _count: { sublistas: 0 } },
+    ]);
+    prisma.lista.update.mockResolvedValue({ id: 2, listaPaiId: 1 });
+
+    await expect(service.atualizarListaPai(2, 1, 99)).resolves.toEqual({ id: 2, listaPaiId: 1 });
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
+    expect(prisma.lista.update).toHaveBeenCalledWith({ where: { id: 2 }, data: { listaPaiId: 1 } });
+  });
+
   it('desvincula somente a relação pai preservando a sublista', async () => {
     const { prisma, service } = makeService();
     prisma.lista.findFirst.mockResolvedValue({ id: 2, listaPaiId: 1 });
+    prisma.lista.findMany.mockResolvedValue([
+      { id: 2, listaPaiId: 1, grupoId: null, _count: { sublistas: 0 } },
+    ]);
     prisma.lista.update.mockResolvedValue({ id: 2, listaPaiId: null });
     await expect(service.desvincularSublista(1, 2, 99)).resolves.toEqual({
       id: 2,

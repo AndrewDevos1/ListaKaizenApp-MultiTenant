@@ -30,6 +30,7 @@ import { CreateGrupoListaDto } from './dto/create-grupo-lista.dto';
 import { UpdateGrupoListaDto } from './dto/update-grupo-lista.dto';
 import { VincularListaGrupoDto } from './dto/vincular-lista-grupo.dto';
 import { VincularSublistaDto } from './dto/vincular-sublista.dto';
+import { AtualizarListaPaiDto } from './dto/atualizar-lista-pai.dto';
 
 @ApiTags('Listas')
 @Controller('v1/listas')
@@ -113,6 +114,21 @@ export class ListasController {
     @TenantId() restauranteId: number,
   ) {
     return this.listasService.update(id, dto, restauranteId);
+  }
+
+  @Put(':id/lista-pai')
+  @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
+  @ApiOperation({ summary: 'Trocar ou remover a lista mãe atomicamente' })
+  atualizarListaPai(
+    @Param('id', ParseIntPipe) listaId: number,
+    @Body() dto: AtualizarListaPaiDto,
+    @TenantId() restauranteId: number,
+  ) {
+    return this.listasService.atualizarListaPai(
+      listaId,
+      dto.listaPaiId,
+      restauranteId,
+    );
   }
 
   @Post(':id/sublistas')

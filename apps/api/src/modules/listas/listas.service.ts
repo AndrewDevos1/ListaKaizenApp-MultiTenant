@@ -178,30 +178,29 @@ export class ListasService {
     restauranteId: number,
   ) {
     const nome = this.normalizarNomeGrupo(nomeGrupo);
-    const idsValidos = await this.validarListasParaVinculoGrupo(
-      listaIds ?? [],
-      restauranteId,
-    );
+    const idsValidos = Array.from(new Set(listaIds ?? [])).sort((a, b) => a - b);
 
     const grupo = await this.prisma.$transaction(async (tx) => {
-      const criado = await tx.listaGrupo.create({
-        data: {
-          nome,
-          restauranteId,
-        },
+      for (const listaId of idsValidos) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(70::int, ${listaId}::int)`;
+      }
+      const listas = await tx.lista.findMany({
+        where: { id: { in: idsValidos }, restauranteId, deletado: false },
+        select: { id: true, grupoId: true, listaPaiId: true, _count: { select: { sublistas: true } } },
       });
-
+      if (listas.length !== idsValidos.length) {
+        throw new NotFoundException('Uma ou mais listas não foram encontradas');
+      }
+      if (listas.some((lista) => lista.listaPaiId || lista._count.sublistas > 0 || lista.grupoId)) {
+        throw new ConflictException('Listas em grupo ou hierarquia não podem ser agrupadas');
+      }
+      const criado = await tx.listaGrupo.create({ data: { nome, restauranteId } });
       if (idsValidos.length > 0) {
         await tx.lista.updateMany({
           where: { id: { in: idsValidos }, restauranteId },
-          data: {
-            grupoId: criado.id,
-            listaPaiId: null,
-            nomeGrupo: null,
-          },
+          data: { grupoId: criado.id, listaPaiId: null, nomeGrupo: null },
         });
       }
-
       return criado;
     });
 
@@ -254,16 +253,31 @@ export class ListasService {
     listaId: number,
     restauranteId: number,
   ) {
-    await this.findGrupoOrFail(grupoId, restauranteId);
-    await this.validarListasParaVinculoGrupo([listaId], restauranteId, grupoId);
-
-    await this.prisma.lista.update({
-      where: { id: listaId },
-      data: {
-        grupoId,
-        listaPaiId: null,
-        nomeGrupo: null,
-      },
+    await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(70::int, ${listaId}::int)`;
+      const [grupo, lista] = await Promise.all([
+        tx.listaGrupo.findFirst({ where: { id: grupoId, restauranteId } }),
+        tx.lista.findFirst({
+          where: { id: listaId, restauranteId, deletado: false },
+          select: {
+            id: true,
+            grupoId: true,
+            listaPaiId: true,
+            _count: { select: { sublistas: true } },
+          },
+        }),
+      ]);
+      if (!grupo || !lista) throw new NotFoundException('Grupo ou lista não encontrado');
+      if (lista.listaPaiId || lista._count.sublistas > 0) {
+        throw new ConflictException('Listas em hierarquia não podem participar de grupo');
+      }
+      if (lista.grupoId && lista.grupoId !== grupoId) {
+        throw new ConflictException('A lista já pertence a outro grupo');
+      }
+      await tx.lista.update({
+        where: { id: listaId },
+        data: { grupoId, listaPaiId: null, nomeGrupo: null },
+      });
     });
 
     return this.prisma.listaGrupo.findUnique({
@@ -315,45 +329,61 @@ export class ListasService {
     return { ok: true, grupoRemovido: removerGrupo };
   }
 
+  async atualizarListaPai(
+    listaId: number,
+    listaPaiId: number | null,
+    restauranteId: number,
+    manterPaiAtual = false,
+  ) {
+    if (listaPaiId === listaId) {
+      throw new ConflictException('Uma lista não pode ser sublista dela mesma');
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      for (const id of [listaId, listaPaiId].filter((id): id is number => id !== null).sort((a, b) => a - b)) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(70::int, ${id}::int)`;
+      }
+
+      const listas = await tx.lista.findMany({
+        where: {
+          id: { in: listaPaiId === null ? [listaId] : [listaId, listaPaiId] },
+          restauranteId,
+          deletado: false,
+        },
+        select: {
+          id: true,
+          grupoId: true,
+          listaPaiId: true,
+          _count: { select: { sublistas: true } },
+        },
+      });
+      const lista = listas.find((item) => item.id === listaId);
+      const pai = listas.find((item) => item.id === listaPaiId);
+      if (!lista || (listaPaiId !== null && !pai)) {
+        throw new NotFoundException('Lista pai ou sublista não encontrada');
+      }
+      if (manterPaiAtual && lista.listaPaiId) {
+        throw new ConflictException('Hierarquia permite somente lista mãe e sublistas diretas');
+      }
+      if (listaPaiId !== null) {
+        if (lista.grupoId || pai!.grupoId) {
+          throw new ConflictException('Listas em grupo não podem participar de hierarquia');
+        }
+        if (pai!.listaPaiId || lista._count.sublistas > 0) {
+          throw new ConflictException('Hierarquia permite somente lista mãe e sublistas diretas');
+        }
+      }
+
+      return tx.lista.update({ where: { id: listaId }, data: { listaPaiId } });
+    });
+  }
+
   async vincularSublista(
     listaPaiId: number,
     sublistaId: number,
     restauranteId: number,
   ) {
-    if (listaPaiId === sublistaId) {
-      throw new ConflictException('Uma lista não pode ser sublista dela mesma');
-    }
-
-    const listas = await this.prisma.lista.findMany({
-      where: {
-        id: { in: [listaPaiId, sublistaId] },
-        restauranteId,
-        deletado: false,
-      },
-      select: {
-        id: true,
-        grupoId: true,
-        listaPaiId: true,
-        _count: { select: { sublistas: true } },
-      },
-    });
-    if (listas.length !== 2) {
-      throw new NotFoundException('Lista pai ou sublista não encontrada');
-    }
-
-    const pai = listas.find((lista) => lista.id === listaPaiId)!;
-    const sublista = listas.find((lista) => lista.id === sublistaId)!;
-    if (pai.grupoId || sublista.grupoId) {
-      throw new ConflictException('Listas em grupo não podem participar de hierarquia');
-    }
-    if (pai.listaPaiId || sublista.listaPaiId || sublista._count.sublistas > 0) {
-      throw new ConflictException('Hierarquia permite somente lista mãe e sublistas diretas');
-    }
-
-    return this.prisma.lista.update({
-      where: { id: sublistaId },
-      data: { listaPaiId },
-    });
+    return this.atualizarListaPai(sublistaId, listaPaiId, restauranteId, true);
   }
 
   async desvincularSublista(
@@ -368,10 +398,7 @@ export class ListasService {
     if (!sublista) {
       throw new NotFoundException('Sublista não encontrada para a lista mãe');
     }
-    return this.prisma.lista.update({
-      where: { id: sublistaId },
-      data: { listaPaiId: null },
-    });
+    return this.atualizarListaPai(sublistaId, null, restauranteId);
   }
 
   async findAllDeleted(restauranteId: number) {

@@ -77,6 +77,77 @@ describeDb('listas #70 hierarquia (HTTP + PostgreSQL real)', () => {
     expect(preservada.itensRef).toEqual([expect.objectContaining({ itemId: item.id, quantidadeAtual: 7, quantidadeMinima: 3 })]);
   });
 
+  it('troca a lista mãe em uma operação atômica', async () => {
+    const [paiAntigo, paiNovo, filha] = await Promise.all([
+      prisma.lista.create({ data: { nome: 'Pai antigo', restauranteId: restauranteAId } }),
+      prisma.lista.create({ data: { nome: 'Pai novo', restauranteId: restauranteAId } }),
+      prisma.lista.create({ data: { nome: 'Filha troca', restauranteId: restauranteAId } }),
+    ]);
+    await prisma.lista.update({ where: { id: filha.id }, data: { listaPaiId: paiAntigo.id } });
+
+    await api(app)
+      .put(`/api/v1/listas/${filha.id}/lista-pai`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ listaPaiId: paiNovo.id })
+      .expect(200);
+
+    expect(await prisma.lista.findUniqueOrThrow({ where: { id: filha.id } })).toMatchObject({ listaPaiId: paiNovo.id });
+  });
+
+  it('mantém a relação antiga quando a nova mãe é inválida', async () => {
+    const [paiAntigo, paiEmGrupo, filha] = await Promise.all([
+      prisma.lista.create({ data: { nome: 'Pai preservado', restauranteId: restauranteAId } }),
+      prisma.lista.create({ data: { nome: 'Pai inválido', restauranteId: restauranteAId } }),
+      prisma.lista.create({ data: { nome: 'Filha preservada', restauranteId: restauranteAId } }),
+    ]);
+    const grupo = await prisma.listaGrupo.create({ data: { nome: 'Grupo inválido', restauranteId: restauranteAId } });
+    await prisma.lista.updateMany({
+      where: { id: { in: [paiEmGrupo.id, filha.id] } },
+      data: { listaPaiId: paiAntigo.id },
+    });
+    await prisma.lista.update({ where: { id: paiEmGrupo.id }, data: { listaPaiId: null, grupoId: grupo.id } });
+
+    await api(app)
+      .put(`/api/v1/listas/${filha.id}/lista-pai`)
+      .set('Authorization', `Bearer ${tokenA}`)
+      .send({ listaPaiId: paiEmGrupo.id })
+      .expect(409);
+
+    expect(await prisma.lista.findUniqueOrThrow({ where: { id: filha.id } })).toMatchObject({ listaPaiId: paiAntigo.id, grupoId: null });
+  });
+
+  it('serializa mães concorrentes e mantém uma única relação final válida', async () => {
+    const [paiUm, paiDois, filha] = await Promise.all([
+      prisma.lista.create({ data: { nome: 'Pai concorrente um', restauranteId: restauranteAId } }),
+      prisma.lista.create({ data: { nome: 'Pai concorrente dois', restauranteId: restauranteAId } }),
+      prisma.lista.create({ data: { nome: 'Filha concorrente', restauranteId: restauranteAId } }),
+    ]);
+
+    const respostas = await Promise.all([
+      api(app).put(`/api/v1/listas/${filha.id}/lista-pai`).set('Authorization', `Bearer ${tokenA}`).send({ listaPaiId: paiUm.id }),
+      api(app).put(`/api/v1/listas/${filha.id}/lista-pai`).set('Authorization', `Bearer ${tokenA}`).send({ listaPaiId: paiDois.id }),
+    ]);
+    expect(respostas.map((resposta) => resposta.status).sort()).toEqual([200, 200]);
+    expect(await prisma.lista.findUniqueOrThrow({ where: { id: filha.id } })).toMatchObject({ listaPaiId: expect.any(Number), grupoId: null });
+    expect([paiUm.id, paiDois.id]).toContain((await prisma.lista.findUniqueOrThrow({ where: { id: filha.id } })).listaPaiId);
+  });
+
+  it('serializa grupo versus hierarquia sem persistir ambas relações', async () => {
+    const [pai, filha] = await Promise.all([
+      prisma.lista.create({ data: { nome: 'Pai conflito grupo', restauranteId: restauranteAId } }),
+      prisma.lista.create({ data: { nome: 'Filha conflito grupo', restauranteId: restauranteAId } }),
+    ]);
+    const grupo = await prisma.listaGrupo.create({ data: { nome: 'Grupo concorrente', restauranteId: restauranteAId } });
+
+    const respostas = await Promise.all([
+      api(app).put(`/api/v1/listas/${filha.id}/lista-pai`).set('Authorization', `Bearer ${tokenA}`).send({ listaPaiId: pai.id }),
+      api(app).post(`/api/v1/admin/grupos-listas/${grupo.id}/listas`).set('Authorization', `Bearer ${tokenA}`).send({ listaId: filha.id }),
+    ]);
+    expect(respostas.map((resposta) => resposta.status).sort()).toEqual([201, 409]);
+    const estado = await prisma.lista.findUniqueOrThrow({ where: { id: filha.id } });
+    expect(estado.listaPaiId === null || estado.grupoId === null).toBe(true);
+  });
+
   it('rejeita cross-tenant, auto vínculo, ciclo e grupos sem alterar relações existentes', async () => {
     const [pai, filha, externa, agrupada] = await Promise.all([
       prisma.lista.create({ data: { nome: 'Pai regras', restauranteId: restauranteAId } }),
