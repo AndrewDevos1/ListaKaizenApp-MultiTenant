@@ -77,7 +77,7 @@ describeDb('listas #70 hierarquia (HTTP + PostgreSQL real)', () => {
     expect(preservada.itensRef).toEqual([expect.objectContaining({ itemId: item.id, quantidadeAtual: 7, quantidadeMinima: 3 })]);
   });
 
-  it('troca a lista mãe em uma operação atômica', async () => {
+  it('atualiza atributos e lista mãe em uma única operação atômica', async () => {
     const [paiAntigo, paiNovo, filha] = await Promise.all([
       prisma.lista.create({ data: { nome: 'Pai antigo', restauranteId: restauranteAId } }),
       prisma.lista.create({ data: { nome: 'Pai novo', restauranteId: restauranteAId } }),
@@ -86,12 +86,16 @@ describeDb('listas #70 hierarquia (HTTP + PostgreSQL real)', () => {
     await prisma.lista.update({ where: { id: filha.id }, data: { listaPaiId: paiAntigo.id } });
 
     await api(app)
-      .put(`/api/v1/listas/${filha.id}/lista-pai`)
+      .put(`/api/v1/listas/${filha.id}`)
       .set('Authorization', `Bearer ${tokenA}`)
-      .send({ listaPaiId: paiNovo.id })
+      .send({ nome: 'Filha renomeada', descricao: 'Descrição atômica', listaPaiId: paiNovo.id })
       .expect(200);
 
-    expect(await prisma.lista.findUniqueOrThrow({ where: { id: filha.id } })).toMatchObject({ listaPaiId: paiNovo.id });
+    expect(await prisma.lista.findUniqueOrThrow({ where: { id: filha.id } })).toMatchObject({
+      nome: 'Filha renomeada',
+      descricao: 'Descrição atômica',
+      listaPaiId: paiNovo.id,
+    });
   });
 
   it('mantém a relação antiga quando a nova mãe é inválida', async () => {
@@ -132,6 +136,24 @@ describeDb('listas #70 hierarquia (HTTP + PostgreSQL real)', () => {
     expect([paiUm.id, paiDois.id]).toContain((await prisma.lista.findUniqueOrThrow({ where: { id: filha.id } })).listaPaiId);
   });
 
+  it('não deixa desvinculação concorrente apagar reassociação para nova mãe', async () => {
+    const [paiAntigo, paiNovo, filha] = await Promise.all([
+      prisma.lista.create({ data: { nome: 'Pai antigo corrida', restauranteId: restauranteAId } }),
+      prisma.lista.create({ data: { nome: 'Pai novo corrida', restauranteId: restauranteAId } }),
+      prisma.lista.create({ data: { nome: 'Filha corrida', restauranteId: restauranteAId } }),
+    ]);
+    await prisma.lista.update({ where: { id: filha.id }, data: { listaPaiId: paiAntigo.id } });
+
+    const [desvincular, reassociar] = await Promise.all([
+      api(app).delete(`/api/v1/listas/${paiAntigo.id}/sublistas/${filha.id}`).set('Authorization', `Bearer ${tokenA}`),
+      api(app).put(`/api/v1/listas/${filha.id}/lista-pai`).set('Authorization', `Bearer ${tokenA}`).send({ listaPaiId: paiNovo.id }),
+    ]);
+
+    expect(reassociar.status).toBe(200);
+    expect([200, 404]).toContain(desvincular.status);
+    expect(await prisma.lista.findUniqueOrThrow({ where: { id: filha.id } })).toMatchObject({ listaPaiId: paiNovo.id });
+  });
+
   it('serializa grupo versus hierarquia sem persistir ambas relações', async () => {
     const [pai, filha] = await Promise.all([
       prisma.lista.create({ data: { nome: 'Pai conflito grupo', restauranteId: restauranteAId } }),
@@ -143,9 +165,14 @@ describeDb('listas #70 hierarquia (HTTP + PostgreSQL real)', () => {
       api(app).put(`/api/v1/listas/${filha.id}/lista-pai`).set('Authorization', `Bearer ${tokenA}`).send({ listaPaiId: pai.id }),
       api(app).post(`/api/v1/admin/grupos-listas/${grupo.id}/listas`).set('Authorization', `Bearer ${tokenA}`).send({ listaId: filha.id }),
     ]);
-    expect(respostas.map((resposta) => resposta.status).sort()).toEqual([201, 409]);
+    const status = respostas.map((resposta) => resposta.status).sort((a, b) => a - b);
+    expect([[200, 409], [201, 409]]).toContainEqual(status);
     const estado = await prisma.lista.findUniqueOrThrow({ where: { id: filha.id } });
-    expect(estado.listaPaiId === null || estado.grupoId === null).toBe(true);
+    const hierarquiaVenceu = respostas[0].status === 200;
+    const grupoVenceu = respostas[1].status === 201;
+    expect(hierarquiaVenceu !== grupoVenceu).toBe(true);
+    expect(estado.listaPaiId === pai.id).toBe(hierarquiaVenceu);
+    expect(estado.grupoId === grupo.id).toBe(grupoVenceu);
   });
 
   it('rejeita cross-tenant, auto vínculo, ciclo e grupos sem alterar relações existentes', async () => {

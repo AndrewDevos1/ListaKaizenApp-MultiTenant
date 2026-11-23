@@ -275,12 +275,8 @@ export default function ListasPage() {
         nome: nomeEditado,
         descricao: descricaoEditada || undefined,
         areaId: areaIdEditada || null,
+        listaPaiId: listaPaiEditadaId || null,
       });
-      if (listaPaiEditadaId !== listaEditando.listaPaiId) {
-        await api.put(`/v1/listas/${listaEditando.id}/lista-pai`, {
-          listaPaiId: listaPaiEditadaId || null,
-        });
-      }
       setShowModalEditar(false);
       fetchListas();
     } catch (err) {

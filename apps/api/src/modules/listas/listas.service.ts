@@ -334,22 +334,23 @@ export class ListasService {
     listaPaiId: number | null,
     restauranteId: number,
     manterPaiAtual = false,
+    listaPaiEsperadaId?: number,
+    data: Prisma.ListaUncheckedUpdateInput = {},
   ) {
     if (listaPaiId === listaId) {
       throw new ConflictException('Uma lista não pode ser sublista dela mesma');
     }
 
     return this.prisma.$transaction(async (tx) => {
-      for (const id of [listaId, listaPaiId].filter((id): id is number => id !== null).sort((a, b) => a - b)) {
+      const ids = [listaId, listaPaiId, listaPaiEsperadaId]
+        .filter((id): id is number => id !== null && id !== undefined)
+        .sort((a, b) => a - b);
+      for (const id of Array.from(new Set(ids))) {
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(70::int, ${id}::int)`;
       }
 
       const listas = await tx.lista.findMany({
-        where: {
-          id: { in: listaPaiId === null ? [listaId] : [listaId, listaPaiId] },
-          restauranteId,
-          deletado: false,
-        },
+        where: { id: { in: Array.from(new Set(ids)) }, restauranteId, deletado: false },
         select: {
           id: true,
           grupoId: true,
@@ -361,6 +362,9 @@ export class ListasService {
       const pai = listas.find((item) => item.id === listaPaiId);
       if (!lista || (listaPaiId !== null && !pai)) {
         throw new NotFoundException('Lista pai ou sublista não encontrada');
+      }
+      if (listaPaiEsperadaId !== undefined && lista.listaPaiId !== listaPaiEsperadaId) {
+        throw new NotFoundException('Sublista não encontrada para a lista mãe');
       }
       if (manterPaiAtual && lista.listaPaiId) {
         throw new ConflictException('Hierarquia permite somente lista mãe e sublistas diretas');
@@ -374,7 +378,7 @@ export class ListasService {
         }
       }
 
-      return tx.lista.update({ where: { id: listaId }, data: { listaPaiId } });
+      return tx.lista.update({ where: { id: listaId }, data: { ...data, listaPaiId } });
     });
   }
 
@@ -391,14 +395,7 @@ export class ListasService {
     sublistaId: number,
     restauranteId: number,
   ) {
-    const sublista = await this.prisma.lista.findFirst({
-      where: { id: sublistaId, listaPaiId, restauranteId, deletado: false },
-      select: { id: true },
-    });
-    if (!sublista) {
-      throw new NotFoundException('Sublista não encontrada para a lista mãe');
-    }
-    return this.atualizarListaPai(sublistaId, null, restauranteId);
+    return this.atualizarListaPai(sublistaId, null, restauranteId, false, listaPaiId);
   }
 
   async findAllDeleted(restauranteId: number) {
@@ -495,8 +492,11 @@ export class ListasService {
   }
 
   async update(id: number, dto: UpdateListaDto, restauranteId: number) {
+    const { colaboradorIds, listaPaiId, ...data } = dto;
+    if (listaPaiId !== undefined) {
+      return this.atualizarListaPai(id, listaPaiId, restauranteId, false, undefined, data);
+    }
     await this.findOne(id, restauranteId);
-    const { colaboradorIds, ...data } = dto;
     return this.prisma.lista.update({ where: { id }, data });
   }
 

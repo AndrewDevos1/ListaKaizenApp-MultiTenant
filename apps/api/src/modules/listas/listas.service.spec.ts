@@ -564,8 +564,8 @@ describe('ListasService', () => {
 
   it('desvincula somente a relação pai preservando a sublista', async () => {
     const { prisma, service } = makeService();
-    prisma.lista.findFirst.mockResolvedValue({ id: 2, listaPaiId: 1 });
     prisma.lista.findMany.mockResolvedValue([
+      { id: 1, listaPaiId: null, grupoId: null, _count: { sublistas: 0 } },
       { id: 2, listaPaiId: 1, grupoId: null, _count: { sublistas: 0 } },
     ]);
     prisma.lista.update.mockResolvedValue({ id: 2, listaPaiId: null });
@@ -577,5 +577,51 @@ describe('ListasService', () => {
       where: { id: 2 },
       data: { listaPaiId: null },
     });
+  });
+
+  it('não desvincula relação reassociada após travar sublista e mãe esperada', async () => {
+    const { prisma, service } = makeService();
+    prisma.lista.findMany.mockResolvedValue([
+      { id: 1, listaPaiId: null, grupoId: null, _count: { sublistas: 0 } },
+      { id: 2, listaPaiId: 3, grupoId: null, _count: { sublistas: 0 } },
+    ]);
+
+    await expect(service.desvincularSublista(1, 2, 99)).rejects.toBeInstanceOf(NotFoundException);
+
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
+    expect(prisma.lista.update).not.toHaveBeenCalled();
+  });
+
+  it('atualiza atributos e hierarquia na mesma transação', async () => {
+    const { prisma, service } = makeService();
+    prisma.lista.findMany.mockResolvedValue([
+      { id: 1, listaPaiId: null, grupoId: null, _count: { sublistas: 0 } },
+      { id: 2, listaPaiId: null, grupoId: null, _count: { sublistas: 0 } },
+    ]);
+    prisma.lista.update.mockResolvedValue({ id: 2, nome: 'Renomeada', listaPaiId: 1 });
+
+    await expect(service.update(2, { nome: 'Renomeada', listaPaiId: 1 }, 99)).resolves.toMatchObject({
+      id: 2,
+      nome: 'Renomeada',
+      listaPaiId: 1,
+    });
+
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.lista.update).toHaveBeenCalledWith({
+      where: { id: 2 },
+      data: { nome: 'Renomeada', listaPaiId: 1 },
+    });
+  });
+
+  it('rejeita atualizar atributos quando a nova mãe é inválida sem persistir nada', async () => {
+    const { prisma, service } = makeService();
+    prisma.lista.findMany.mockResolvedValue([
+      { id: 1, listaPaiId: null, grupoId: 8, _count: { sublistas: 0 } },
+      { id: 2, listaPaiId: null, grupoId: null, _count: { sublistas: 0 } },
+    ]);
+
+    await expect(service.update(2, { nome: 'Não persiste', listaPaiId: 1 }, 99)).rejects.toBeInstanceOf(ConflictException);
+
+    expect(prisma.lista.update).not.toHaveBeenCalled();
   });
 });
