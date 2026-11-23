@@ -190,7 +190,11 @@ d('#116 list operational execution', () => {
     const cleared = await api().get(`/api/v1/collaborator/pop/listas/execucoes/${execution.id}`).set(auth(col)).expect(200);
     expect(cleared.body.itens[0].historico.map((h: { dados: unknown }) => h.dados)).toContainEqual(expect.objectContaining({ antes: expect.objectContaining({ medicao: 4.2 }), depois: expect.objectContaining({ medicao: null }) }));
     for (const medicao of ['', 'Infinity', 'abc']) await api().put(`/api/v1/collaborator/pop/listas/execucoes/${execution.id}/itens/${item.id}`).set(auth(col)).send({ concluido: false, medicao }).expect(400);
+    const beforeBoolean = await api().get(`/api/v1/collaborator/pop/listas/execucoes/${execution.id}`).set(auth(col)).expect(200);
+    for (const medicao of [true, false]) await api().put(`/api/v1/collaborator/pop/listas/execucoes/${execution.id}/itens/${item.id}`).set(auth(col)).send({ concluido: false, medicao }).expect(400);
     const detail = await api().get(`/api/v1/collaborator/pop/listas/execucoes/${execution.id}`).set(auth(col)).expect(200);
+    expect(detail.body.itens[0]).toMatchObject({ medicao: null, concluido: true });
+    expect(detail.body.itens[0].historico).toHaveLength(beforeBoolean.body.itens[0].historico.length);
     expect(detail.body.snapshot).toEqual(expect.objectContaining({ nome: '116 snapshot' }));
     expect(detail.body.itens[0].snapshot).toEqual(expect.objectContaining({ nome: '116 concorrente', descricao: 'original' }));
   });

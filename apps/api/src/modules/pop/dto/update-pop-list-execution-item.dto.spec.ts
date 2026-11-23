@@ -12,4 +12,9 @@ describe('UpdatePOPListaExecucaoItemDto', () => {
     expect(cleared.medicao).toBeNull();
     await expect(validate(cleared)).resolves.toHaveLength(0);
   });
+
+  it.each([true, false])('rejects boolean measurement %p', async medicao => {
+    const dto = plainToInstance(UpdatePOPListaExecucaoItemDto, { concluido: true, medicao });
+    await expect(validate(dto)).resolves.not.toHaveLength(0);
+  });
 });
