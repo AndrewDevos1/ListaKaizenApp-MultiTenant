@@ -17,8 +17,8 @@ import api, { getApiErrorMessage } from '@/lib/api';
 import styles from '@/app/admin/listas/[id]/ListaDetail.module.css';
 import { FaClipboardCheck, FaWhatsapp, FaCopy, FaCheck } from 'react-icons/fa';
 
-type StatusSubmissao = 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'PARCIAL' | 'ARQUIVADO' | 'CANCELADO';
-type StatusFiltro = 'TODOS' | 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'CANCELADO';
+type StatusSubmissao = 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'PARCIAL' | 'ARQUIVADO' | 'CANCELADO' | 'CONCLUIDO_SEM_COMPRA';
+type StatusFiltro = 'TODOS' | 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'CANCELADO' | 'CONCLUIDO_SEM_COMPRA';
 type TipoFiltro = 'TRADICIONAIS' | 'CONSOLIDADAS';
 type StatusConsolidado =
   | 'AGUARDANDO_SUBLISTAS'
@@ -88,6 +88,7 @@ const STATUS_VARIANT: Record<StatusSubmissao, string> = {
   PARCIAL: 'info',
   ARQUIVADO: 'secondary',
   CANCELADO: 'secondary',
+  CONCLUIDO_SEM_COMPRA: 'success',
 };
 
 const STATUS_CONSOLIDADO_VARIANT: Record<StatusConsolidado, string> = {
@@ -188,7 +189,8 @@ export default function AdminSubmissoesPage() {
       storedStatusFilter === 'PENDENTE' ||
       storedStatusFilter === 'APROVADO' ||
       storedStatusFilter === 'REJEITADO' ||
-      storedStatusFilter === 'CANCELADO'
+      storedStatusFilter === 'CANCELADO' ||
+      storedStatusFilter === 'CONCLUIDO_SEM_COMPRA'
     ) {
       setStatusFilter(storedStatusFilter);
     }
@@ -671,6 +673,13 @@ export default function AdminSubmissoesPage() {
                   onClick={() => handleStatusFilterChange('CANCELADO')}
                 >
                   Cancelados
+                </Button>
+                <Button
+                  size="sm"
+                  variant={statusFilter === 'CONCLUIDO_SEM_COMPRA' ? 'success' : 'outline-success'}
+                  onClick={() => handleStatusFilterChange('CONCLUIDO_SEM_COMPRA')}
+                >
+                  Sem compra
                 </Button>
               </ButtonGroup>
             )}

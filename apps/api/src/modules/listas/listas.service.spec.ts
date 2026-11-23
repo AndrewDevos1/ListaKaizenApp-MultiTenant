@@ -83,6 +83,17 @@ describe('ListasService', () => {
     expect(result).toHaveLength(2);
   });
 
+  it('recusa concluir contagem quando quantidade submetida exige fardo', async () => {
+    const { prisma, service } = makeService();
+    prisma.listaColaborador.findFirst.mockResolvedValue({ id: 1 });
+    prisma.listaItemRef.findMany.mockResolvedValue([{ id: 10, itemId: 100, quantidadeMinima: 10, quantidadeAtual: 12, usaThreshold: true, qtdFardo: 6, item: { nome: 'Arroz', unidadeMedida: 'KG' } }]);
+    prisma.submissao.findFirst.mockResolvedValue(null);
+
+    await expect(service.concluirContagem(1, 99, 7, { itens: [{ itemRefId: 10, quantidadeAtual: 9 }] })).rejects.toBeInstanceOf(UnprocessableEntityException);
+    expect(prisma.listaItemRef.update).not.toHaveBeenCalled();
+    expect(prisma.submissao.create).not.toHaveBeenCalled();
+  });
+
   it('conclui contagem sem compra, com comprovante e sem pedido', async () => {
     const { prisma, service } = makeService();
     prisma.listaColaborador.findFirst.mockResolvedValue({ id: 1 });

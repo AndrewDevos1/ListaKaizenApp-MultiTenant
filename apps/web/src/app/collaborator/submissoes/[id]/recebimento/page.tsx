@@ -9,7 +9,7 @@ import api, { getApiErrorMessage, getApiErrorStatus } from '@/lib/api';
 import { falhaDefinitiva, useIdempotencyKey } from '@/lib/useIdempotencyKey';
 import styles from '@/app/admin/listas/[id]/ListaDetail.module.css';
 
-type StatusSubmissao = 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'PARCIAL' | 'ARQUIVADO' | 'CANCELADO';
+type StatusSubmissao = 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'PARCIAL' | 'ARQUIVADO' | 'CANCELADO' | 'CONCLUIDO_SEM_COMPRA';
 type StatusPedido = 'PENDENTE' | 'APROVADO' | 'REJEITADO';
 
 interface Pedido {

@@ -8,7 +8,7 @@ import api, { getApiErrorMessage } from '@/lib/api';
 import styles from '@/app/admin/listas/[id]/ListaDetail.module.css';
 import { FaClipboardList } from 'react-icons/fa';
 
-type StatusSubmissao = 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'PARCIAL' | 'ARQUIVADO' | 'CANCELADO';
+type StatusSubmissao = 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'PARCIAL' | 'ARQUIVADO' | 'CANCELADO' | 'CONCLUIDO_SEM_COMPRA';
 type StatusPedido = 'PENDENTE' | 'APROVADO' | 'REJEITADO';
 
 interface Pedido {
@@ -26,6 +26,7 @@ interface SubmissaoDetail {
   motivoCancelamento?: string | null;
   lista: { id: number; nome: string };
   pedidos: Pedido[];
+  comprovanteSemCompra?: { id: number; criadoEm: string; snapshot: unknown } | null;
   recebimento?: {
     id: number;
     confirmadoEm?: string | null;
@@ -42,6 +43,7 @@ const STATUS_SUB_VARIANT: Record<StatusSubmissao, string> = {
   PARCIAL: 'info',
   ARQUIVADO: 'secondary',
   CANCELADO: 'secondary',
+  CONCLUIDO_SEM_COMPRA: 'success',
 };
 
 const STATUS_PED_VARIANT: Record<StatusPedido, string> = {
@@ -157,6 +159,12 @@ export default function CollaboratorSubmissaoDetailPage() {
           <Alert variant="secondary">
             Cancelada{submissao.canceladaEm ? ` em ${formatDate(submissao.canceladaEm)}` : ''}
             {submissao.motivoCancelamento ? `: ${submissao.motivoCancelamento}` : '.'}
+          </Alert>
+        )}
+
+        {submissao.status === 'CONCLUIDO_SEM_COMPRA' && (
+          <Alert variant="success">
+            Contagem concluída sem compra. Comprovante #{submissao.comprovanteSemCompra?.id ?? '—'} em {submissao.comprovanteSemCompra ? formatDate(submissao.comprovanteSemCompra.criadoEm) : '—'}.
           </Alert>
         )}
 

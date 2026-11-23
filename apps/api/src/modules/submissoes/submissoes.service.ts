@@ -432,6 +432,7 @@ export class SubmissoesService {
             item: true,
           },
         },
+        comprovanteSemCompra: { select: { id: true, snapshot: true, criadoEm: true } },
         recebimento: {
           include: {
             confirmadoPor: { select: { id: true, nome: true, email: true } },
@@ -1200,6 +1201,7 @@ export class SubmissoesService {
             item: true,
           },
         },
+        comprovanteSemCompra: { select: { id: true, snapshot: true, criadoEm: true } },
         recebimento: {
           include: {
             confirmadoPor: { select: { id: true, nome: true, email: true } },

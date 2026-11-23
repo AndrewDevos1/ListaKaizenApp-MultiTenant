@@ -7,7 +7,7 @@ import api from '@/lib/api';
 import styles from '@/app/admin/listas/[id]/ListaDetail.module.css';
 import { FaClipboardList } from 'react-icons/fa';
 
-type StatusSubmissao = 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'PARCIAL' | 'ARQUIVADO' | 'CANCELADO';
+type StatusSubmissao = 'PENDENTE' | 'APROVADO' | 'REJEITADO' | 'PARCIAL' | 'ARQUIVADO' | 'CANCELADO' | 'CONCLUIDO_SEM_COMPRA';
 type FilterStatus = StatusSubmissao | 'TODOS';
 
 interface MinhaSubmissao {
@@ -26,6 +26,7 @@ const STATUS_VARIANT: Record<StatusSubmissao, string> = {
   PARCIAL: 'info',
   ARQUIVADO: 'secondary',
   CANCELADO: 'secondary',
+  CONCLUIDO_SEM_COMPRA: 'success',
 };
 
 function podeConfirmarRecebimento(status: StatusSubmissao) {
@@ -105,6 +106,7 @@ export default function CollaboratorSubmissoesPage() {
               <option value="PARCIAL">Parcialmente Aprovado</option>
               <option value="ARQUIVADO">Arquivado</option>
               <option value="CANCELADO">Cancelado</option>
+              <option value="CONCLUIDO_SEM_COMPRA">Concluído sem compra</option>
             </Form.Select>
           </Form.Group>
         </div>

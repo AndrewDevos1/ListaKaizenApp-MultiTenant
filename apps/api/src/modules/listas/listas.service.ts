@@ -1088,30 +1088,30 @@ export class ListasService {
     usuarioId: number,
     dto: AtualizarEstoqueDto,
   ) {
-    await this.validarAtribuicaoColaborador(listaId, usuarioId, restauranteId);
     const ids = dto.itens.map((item) => item.itemRefId);
     if (new Set(ids).size !== ids.length) throw new BadRequestException('Item repetido na contagem');
 
     return this.prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${listaId}::int, 0::int)`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${listaId}::int, ${usuarioId}::int)`;
       const atribuicao = await tx.listaColaborador.findFirst({ where: { listaId, usuarioId, lista: { restauranteId } } });
       if (!atribuicao) throw new NotFoundException('Colaborador não está atribuído a esta lista');
       const existente = await tx.submissao.findFirst({
-        where: { listaId, usuarioId, restauranteId, status: StatusSubmissao.CONCLUIDO_SEM_COMPRA },
+        where: { listaId, usuarioId, restauranteId, status: { in: [StatusSubmissao.PENDENTE, StatusSubmissao.CONCLUIDO_SEM_COMPRA] } },
         include: { comprovanteSemCompra: true, pedidos: true },
       });
-      if (existente) return existente;
+      if (existente?.status === StatusSubmissao.CONCLUIDO_SEM_COMPRA) return existente;
+      if (existente) throw new ConflictException('Já existe uma submissão pendente desta lista');
 
-      const refs = await tx.listaItemRef.findMany({ where: { id: { in: ids }, listaId }, include: { item: true } });
-      if (refs.length !== ids.length) throw new NotFoundException('Um ou mais itens não pertencem à lista informada');
+      const refs = await tx.listaItemRef.findMany({ where: { listaId }, include: { item: true } });
+      if (ids.some((id) => !refs.some((ref: any) => ref.id === id))) throw new NotFoundException('Um ou mais itens não pertencem à lista informada');
       const porId = new Map(dto.itens.map((item) => [item.itemRefId, item.quantidadeAtual]));
-      for (const ref of refs) await tx.listaItemRef.update({ where: { id: ref.id }, data: { quantidadeAtual: porId.get(ref.id)! } });
+      const snapshot = refs.map((ref: any) => ({ itemRefId: ref.id, itemId: ref.itemId, nome: ref.item.nome, unidade: ref.item.unidadeMedida, quantidadeAtual: porId.get(ref.id) ?? ref.quantidadeAtual, quantidadeMinima: ref.quantidadeMinima, usaThreshold: ref.usaThreshold, qtdFardo: ref.qtdFardo }));
+      const exigeCompra = snapshot.some((ref: any) => ref.quantidadeAtual < ref.quantidadeMinima && (ref.usaThreshold === true && ref.qtdFardo && ref.qtdFardo > 0 ? ref.qtdFardo : Math.max(0, ref.quantidadeMinima - ref.quantidadeAtual)) > 0);
+      if (exigeCompra) throw new UnprocessableEntityException('A contagem exige reposição');
+      for (const item of dto.itens) await tx.listaItemRef.update({ where: { id: item.itemRefId }, data: { quantidadeAtual: item.quantidadeAtual } });
 
       const criada = await tx.submissao.create({
-        data: {
-          listaId, usuarioId, restauranteId, status: StatusSubmissao.CONCLUIDO_SEM_COMPRA,
-          comprovanteSemCompra: { create: { restauranteId, usuarioId, snapshot: refs.map((ref) => ({ itemRefId: ref.id, itemId: ref.itemId, nome: ref.item.nome, unidade: ref.item.unidadeMedida, quantidadeAtual: porId.get(ref.id), quantidadeMinima: ref.quantidadeMinima, usaThreshold: ref.usaThreshold, qtdFardo: ref.qtdFardo })) } },
-        },
+        data: { listaId, usuarioId, restauranteId, status: StatusSubmissao.CONCLUIDO_SEM_COMPRA, comprovanteSemCompra: { create: { restauranteId, usuarioId, snapshot: { status: StatusSubmissao.CONCLUIDO_SEM_COMPRA, itens: snapshot } } } },
         include: { comprovanteSemCompra: true, pedidos: true },
       });
       await tx.appLog.create({ data: { restauranteId, usuarioId, acao: 'CONTAGEM_CONCLUIDA_SEM_COMPRA', entidade: 'Submissao', entidadeId: criada.id, detalhes: { listaId, comprovanteId: criada.comprovanteSemCompra?.id } } });
@@ -1126,51 +1126,32 @@ export class ListasService {
     usuarioId: number,
   ) {
     await this.validarAtribuicaoColaborador(listaId, usuarioId, restauranteId);
+    const contagemInicial = await this.prisma.listaItemRef.findMany({ where: { listaId }, include: { item: true } });
+    const precisaCompraInicial = contagemInicial.some((ref: any) => ref.quantidadeAtual < ref.quantidadeMinima && (ref.usaThreshold === true && ref.qtdFardo && ref.qtdFardo > 0 ? ref.qtdFardo : Math.max(0, ref.quantidadeMinima - ref.quantidadeAtual)) > 0);
+    if (!precisaCompraInicial) return this.concluirContagem(listaId, restauranteId, usuarioId, { itens: contagemInicial.map((ref: any) => ({ itemRefId: ref.id, quantidadeAtual: ref.quantidadeAtual })) });
 
-    const itensRef = await this.prisma.listaItemRef.findMany({
-      where: { listaId },
-      include: { item: true },
-    });
-
-    // Calcula qtdSolicitada para cada item
-    const itensSolicitados = itensRef
-      .map((ref) => {
-        if (ref.quantidadeAtual >= ref.quantidadeMinima) {
-          return null;
-        }
-
-        const qtdSolicitada =
-          ref.usaThreshold === true && ref.qtdFardo && ref.qtdFardo > 0
-            ? ref.qtdFardo
-            : Math.max(0, ref.quantidadeMinima - ref.quantidadeAtual);
-
-        return {
-          itemId: ref.itemId,
-          qtdSolicitada,
-        };
-      })
-      .filter((i): i is { itemId: number; qtdSolicitada: number } => i !== null)
-      .filter((i) => i.qtdSolicitada > 0);
-
-    // Contagem válida sem reposição encerra com comprovante, nunca cria pedido fictício.
-    if (itensSolicitados.length === 0) {
-      return this.concluirContagem(listaId, restauranteId, usuarioId, {
-        itens: itensRef.map((ref) => ({ itemRefId: ref.id, quantidadeAtual: ref.quantidadeAtual })),
-      });
-    }
-
-    // Lock por (lista, usuário) + checagem de PENDENTE: envio duplo/simultâneo não duplica pedidos
     let destinatariosPush: { usuarioId: number; submissaoId: number }[] = [];
     const submissao = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${listaId}::int, ${usuarioId}::int)`;
-      const pendente = await tx.submissao.findFirst({
-        where: { listaId, usuarioId, restauranteId, status: StatusSubmissao.PENDENTE },
-        select: { id: true },
+      const existente = await tx.submissao.findFirst({
+        where: { listaId, usuarioId, restauranteId, status: { in: [StatusSubmissao.PENDENTE, StatusSubmissao.CONCLUIDO_SEM_COMPRA] } },
+        include: { comprovanteSemCompra: true, pedidos: { include: { item: true } } },
       });
-      if (pendente) {
-        throw new ConflictException(
-          'Já existe uma submissão pendente desta lista',
-        );
+      if (existente?.status === StatusSubmissao.CONCLUIDO_SEM_COMPRA) return existente;
+      if (existente) throw new ConflictException('Já existe uma submissão pendente desta lista');
+      const itensRef = await tx.listaItemRef.findMany({ where: { listaId }, include: { item: true } });
+      const itensSolicitados = itensRef.map((ref: any) => {
+        if (ref.quantidadeAtual >= ref.quantidadeMinima) return null;
+        return { itemId: ref.itemId, qtdSolicitada: ref.usaThreshold === true && ref.qtdFardo && ref.qtdFardo > 0 ? ref.qtdFardo : Math.max(0, ref.quantidadeMinima - ref.quantidadeAtual) };
+      }).filter((i: any): i is { itemId: number; qtdSolicitada: number } => i !== null && i.qtdSolicitada > 0);
+      if (itensSolicitados.length === 0) {
+        const snapshot = itensRef.map((ref: any) => ({ itemRefId: ref.id, itemId: ref.itemId, nome: ref.item.nome, unidade: ref.item.unidadeMedida, quantidadeAtual: ref.quantidadeAtual, quantidadeMinima: ref.quantidadeMinima, usaThreshold: ref.usaThreshold, qtdFardo: ref.qtdFardo }));
+        const concluida = await tx.submissao.create({
+          data: { listaId, usuarioId, restauranteId, status: StatusSubmissao.CONCLUIDO_SEM_COMPRA, comprovanteSemCompra: { create: { restauranteId, usuarioId, snapshot: { status: StatusSubmissao.CONCLUIDO_SEM_COMPRA, itens: snapshot } } } },
+          include: { comprovanteSemCompra: true, pedidos: true },
+        });
+        await tx.appLog.create({ data: { restauranteId, usuarioId, acao: 'CONTAGEM_CONCLUIDA_SEM_COMPRA', entidade: 'Submissao', entidadeId: concluida.id, detalhes: { listaId, comprovanteId: concluida.comprovanteSemCompra?.id } } });
+        return concluida;
       }
       const criada = await tx.submissao.create({
         data: {
