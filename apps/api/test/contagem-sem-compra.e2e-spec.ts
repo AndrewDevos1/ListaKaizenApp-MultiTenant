@@ -74,6 +74,17 @@ describeDb('E2E contagem sem compra (PostgreSQL)', () => {
     expect(await prisma.comprovanteContagemSemCompra.count({ where: { submissao: { listaId: l.id } } })).toBe(0);
   });
 
+  it('rejeita lista removida para colaborador atribuído sem alterar refs, submissão ou comprovante', async () => {
+    const { l, ref } = await lista('Removida sem compra');
+    await prisma.lista.update({ where: { id: l.id }, data: { deletado: true } });
+    const before = await prisma.listaItemRef.findUniqueOrThrow({ where: { id: ref.id } });
+
+    expect((await post(colab, `/collaborator/listas/${l.id}/concluir-contagem`, { itens: [{ itemRefId: ref.id, quantidadeAtual: 12 }] })).status).toBe(404);
+    expect(await prisma.listaItemRef.findUnique({ where: { id: ref.id } })).toEqual(before);
+    expect(await prisma.submissao.count({ where: { listaId: l.id } })).toBe(0);
+    expect(await prisma.comprovanteContagemSemCompra.count({ where: { submissao: { listaId: l.id } } })).toBe(0);
+  });
+
   it('rejeita estoque abaixo do mínimo ou threshold/fardo sem alterar estoque, submissão ou comprovante', async () => {
     const abaixo = await lista('Abaixo sem compra');
     const before = await prisma.listaItemRef.findUniqueOrThrow({ where: { id: abaixo.ref.id } });

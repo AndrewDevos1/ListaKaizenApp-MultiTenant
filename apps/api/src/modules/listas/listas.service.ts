@@ -1093,7 +1093,7 @@ export class ListasService {
 
     return this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${listaId}::int, ${usuarioId}::int)`;
-      const atribuicao = await tx.listaColaborador.findFirst({ where: { listaId, usuarioId, lista: { restauranteId } } });
+      const atribuicao = await tx.listaColaborador.findFirst({ where: { listaId, usuarioId, lista: { restauranteId, deletado: false } } });
       if (!atribuicao) throw new NotFoundException('Colaborador não está atribuído a esta lista');
       const existente = await tx.submissao.findFirst({
         where: { listaId, usuarioId, restauranteId, status: { in: [StatusSubmissao.PENDENTE, StatusSubmissao.CONCLUIDO_SEM_COMPRA] } },
