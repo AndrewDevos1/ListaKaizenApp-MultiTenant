@@ -22,5 +22,6 @@ ALTER TABLE "pop_lista_execucoes" ADD CONSTRAINT "pop_lista_execucoes_lista_id_f
 ALTER TABLE "pop_lista_execucoes" ADD CONSTRAINT "pop_lista_execucoes_usuario_id_fkey" FOREIGN KEY ("usuario_id") REFERENCES "usuarios"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "pop_lista_execucoes" ADD CONSTRAINT "pop_lista_execucoes_restaurante_id_fkey" FOREIGN KEY ("restaurante_id") REFERENCES "restaurantes"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "pop_lista_execucao_itens" ADD CONSTRAINT "pop_lista_execucao_itens_execucao_id_fkey" FOREIGN KEY ("execucao_id") REFERENCES "pop_lista_execucoes"("id") ON DELETE CASCADE ON UPDATE CASCADE;
+ALTER TABLE "pop_lista_execucao_itens" ADD CONSTRAINT "pop_lista_execucao_itens_template_id_fkey" FOREIGN KEY ("template_id") REFERENCES "pop_templates"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "pop_lista_execucao_item_historico" ADD CONSTRAINT "pop_lista_execucao_item_historico_item_id_fkey" FOREIGN KEY ("item_id") REFERENCES "pop_lista_execucao_itens"("id") ON DELETE CASCADE ON UPDATE CASCADE;
 ALTER TABLE "pop_lista_execucao_item_historico" ADD CONSTRAINT "pop_lista_execucao_item_historico_usuario_id_fkey" FOREIGN KEY ("usuario_id") REFERENCES "usuarios"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

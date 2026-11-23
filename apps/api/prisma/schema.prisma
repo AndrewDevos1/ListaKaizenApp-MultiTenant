@@ -1031,6 +1031,7 @@ model POPTemplate {
   passos      POPPasso[]
   execucoes   POPExecucao[]
   tarefas     POPListaTarefa[]
+  itensExecucaoOperacional POPListaExecucaoItem[]
 
   @@map("pop_templates")
 }
@@ -1199,6 +1200,7 @@ model POPListaExecucaoItem {
   atualizadoEm DateTime @updatedAt @map("atualizado_em")
 
   execucao POPListaExecucao @relation(fields: [execucaoId], references: [id], onDelete: Cascade)
+  template POPTemplate @relation(fields: [templateId], references: [id], onDelete: Restrict)
   historico POPListaExecucaoItemHistorico[]
 
   @@unique([execucaoId, templateId])
