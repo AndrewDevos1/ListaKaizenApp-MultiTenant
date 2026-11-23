@@ -184,10 +184,23 @@ d('#116 list operational execution', () => {
     await api().put(`/api/v1/admin/pop/templates/${template.body.id}`).set(auth(admin)).send({ nome: 'alterado', descricao: 'alterada' }).expect(200);
     const item = execution.itens[0];
     await api().put(`/api/v1/collaborator/pop/listas/execucoes/${execution.id}/itens/${item.id}`).set(auth(col)).send({ concluido: false, medicao: '4.2' }).expect(200).expect(({ body }) => expect(Number(body.medicao)).toBe(4.2));
+    await api().put(`/api/v1/collaborator/pop/listas/execucoes/${execution.id}/itens/${item.id}`).set(auth(col)).send({ concluido: false, medicao: null }).expect(200).expect(({ body }) => expect(body.medicao).toBeNull());
+    const cleared = await api().get(`/api/v1/collaborator/pop/listas/execucoes/${execution.id}`).set(auth(col)).expect(200);
+    expect(cleared.body.itens[0].historico.at(-1).dados).toEqual(expect.objectContaining({ antes: expect.objectContaining({ medicao: 4.2 }), depois: expect.objectContaining({ medicao: null }) }));
     for (const medicao of ['', 'Infinity', 'abc']) await api().put(`/api/v1/collaborator/pop/listas/execucoes/${execution.id}/itens/${item.id}`).set(auth(col)).send({ concluido: false, medicao }).expect(400);
     const detail = await api().get(`/api/v1/collaborator/pop/listas/execucoes/${execution.id}`).set(auth(col)).expect(200);
     expect(detail.body.snapshot).toEqual(expect.objectContaining({ nome: '116 snapshot' }));
     expect(detail.body.itens[0].snapshot).toEqual(expect.objectContaining({ nome: '116 concorrente', descricao: 'original' }));
+  });
+
+  it('serializes start against list deletion without snapshotting a deleted list', async () => {
+    const template = await api().post('/api/v1/admin/pop/templates').set(auth(admin)).send({ nome: '116 corrida', tipo: 'OPERACIONAL', passos: [] }).expect(201);
+    const list = await api().post('/api/v1/admin/pop/listas').set(auth(admin)).send({ nome: '116 corrida lista', templateIds: [template.body.id], publico: true }).expect(201);
+    const [start, deletion] = await Promise.all([api().post(`/api/v1/collaborator/pop/listas/${list.body.id}/execucoes`).set(auth(col)), api().delete(`/api/v1/admin/pop/listas/${list.body.id}`).set(auth(admin))]);
+    expect(deletion.status).toBe(200);
+    expect([201, 404]).toContain(start.status);
+    const executions = await prisma.pOPListaExecucao.findMany({ where: { listaId: list.body.id } });
+    expect(executions).toHaveLength(start.status === 201 ? 1 : 0);
   });
 
   it('preserves before/after history, allows optional work unfinished and rejects privileged collaborator routes', async () => {
