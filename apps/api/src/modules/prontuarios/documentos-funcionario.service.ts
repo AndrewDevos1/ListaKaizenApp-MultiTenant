@@ -1,8 +1,9 @@
 import { BadRequestException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, rename, rm, writeFile } from 'node:fs/promises';
-import { basename, extname, isAbsolute, join, resolve } from 'node:path';
+import * as fs from 'node:fs/promises';
+import { basename, extname, isAbsolute, resolve } from 'node:path';
+import type { FileHandle } from 'node:fs/promises';
 import { PrismaService } from '../../prisma/prisma.service';
 
 type Upload = Pick<Express.Multer.File, 'originalname' | 'mimetype' | 'size' | 'buffer'>;
@@ -19,23 +20,38 @@ export class DocumentosFuncionarioService {
 
   private get storageRoot() { return this.configuredStorageRoot ?? process.env.PRIVATE_DOCUMENT_STORAGE; }
 
-  private async directory(path: string, create = false) {
-    try {
-      const entry = await lstat(path);
-      if (entry.isSymbolicLink() || !entry.isDirectory()) throw new Error('unsafe directory');
-    } catch (error: any) {
-      if (error?.code !== 'ENOENT' || !create) throw new ServiceUnavailableException('Armazenamento privado de documentos indisponível');
-      await mkdir(path, { recursive: true });
-      const entry = await lstat(path);
-      if (entry.isSymbolicLink() || !entry.isDirectory()) throw new ServiceUnavailableException('Armazenamento privado de documentos indisponível');
-    }
-  }
+  private unavailable() { return new ServiceUnavailableException('Armazenamento privado de documentos indisponível'); }
 
   private async root() {
-    if (!this.storageRoot || !isAbsolute(this.storageRoot)) throw new ServiceUnavailableException('Armazenamento privado de documentos indisponível');
-    const root = resolve(this.storageRoot);
-    await this.directory(root);
-    return root;
+    if (process.platform !== 'linux' || !this.storageRoot || !isAbsolute(this.storageRoot)) throw this.unavailable();
+    try { return await fs.open(resolve(this.storageRoot), constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW); } catch { throw this.unavailable(); }
+  }
+
+  private fdPath(parent: FileHandle, name: string) { return `/proc/self/fd/${parent.fd}/${name}`; }
+
+  private async descend(root: FileHandle, parts: string[], create = false) {
+    const handles = [root];
+    try {
+      for (const part of parts) {
+        if (!/^(?:funcionarios|\.staging|[1-9]\d*)$/.test(part)) throw new Error('invalid directory');
+        const parent = handles.at(-1)!;
+        try { handles.push(await fs.open(this.fdPath(parent, part), constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW)); }
+        catch (error: any) {
+          if (!create || error?.code !== 'ENOENT') throw error;
+          await fs.mkdir(this.fdPath(parent, part));
+          handles.push(await fs.open(this.fdPath(parent, part), constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW));
+        }
+      }
+      return handles;
+    } catch (error) { await Promise.all(handles.slice(1).map((handle) => handle.close())); throw error; }
+  }
+
+  private async close(handles: FileHandle[]) { await Promise.all(handles.reverse().map((handle) => handle.close())); }
+
+  private keyParts(key: string) {
+    const match = /^funcionarios\/([1-9]\d*)\/([1-9]\d*)\/([a-z0-9-]+\.(?:pdf|png|jpg))$/.exec(key);
+    if (!match) throw new NotFoundException('Documento não encontrado');
+    return { directories: ['funcionarios', match[1], match[2]], filename: match[3] };
   }
 
   private validate(file: Upload) {
@@ -46,48 +62,23 @@ export class DocumentosFuncionarioService {
 
   private key(restauranteId: number, funcionarioId: number, extension: string) { return `funcionarios/${restauranteId}/${funcionarioId}/${randomUUID()}.${extension}`; }
 
-  private path(root: string, key: string) {
-    const path = resolve(root, key);
-    if (isAbsolute(key) || !path.startsWith(`${root}/`)) throw new NotFoundException('Documento inválido');
-    return path;
-  }
-
-  private async uploadDirectories(root: string, restauranteId: number, funcionarioId: number) {
-    await this.directory(join(root, '.staging'), true);
-    await this.directory(join(root, 'funcionarios'), true);
-    await this.directory(join(root, 'funcionarios', String(restauranteId)), true);
-    await this.directory(join(root, 'funcionarios', String(restauranteId), String(funcionarioId)), true);
-  }
-
-  private async removeRegular(path: string) {
-    try { if ((await lstat(path)).isFile()) await rm(path, { force: true }); } catch { /* cleanup is best effort */ }
-  }
-
-  private async regularPath(root: string, key: string) {
-    // ponytail: Node lacks openat-style directory descriptors; inspect components, then O_NOFOLLOW secures the file open.
-    const path = this.path(root, key);
-    let component = root;
-    for (const part of key.split('/').slice(0, -1)) {
-      component = join(component, part);
-      try { if ((await lstat(component)).isSymbolicLink()) throw new Error('symlink'); } catch { throw new NotFoundException('Documento não encontrado'); }
-    }
-    try { if ((await lstat(path)).isSymbolicLink()) throw new Error('symlink'); } catch { throw new NotFoundException('Documento não encontrado'); }
-    return path;
+  private async removeRegular(parent: FileHandle, filename: string) {
+    try { await fs.unlink(this.fdPath(parent, filename)); } catch { /* cleanup is best effort */ }
   }
 
   async enviar(restauranteId: number, funcionarioId: number, atorId: number, file: Upload) {
-    const root = await this.root();
     const type = this.validate(file);
+    const root = await this.root();
     const funcionario = await this.prisma.usuario.findFirst({ where: { id: funcionarioId, restauranteId, role: 'COLLABORATOR' }, select: { id: true } });
-    if (!funcionario) throw new NotFoundException('Funcionário não encontrado para este restaurante');
+    if (!funcionario) { await root.close(); throw new NotFoundException('Funcionário não encontrado para este restaurante'); }
 
-    const storageKey = this.key(restauranteId, funcionarioId, type.extension);
-    const destination = this.path(root, storageKey);
-    const staging = this.path(root, `.staging/${randomUUID()}`);
+    const storageKey = this.key(restauranteId, funcionarioId, type.extension); const staged = randomUUID(); const destination = storageKey.split('/').at(-1)!;
+    let staging: FileHandle[] | undefined; let target: FileHandle[] | undefined;
     try {
-      await this.uploadDirectories(root, restauranteId, funcionarioId);
-      await writeFile(staging, file.buffer, { flag: 'wx' });
-      await rename(staging, destination);
+      // ponytail: Linux /proc fd paths emulate openat; fail closed elsewhere until Node exposes dirfd APIs.
+      try { staging = await this.descend(root, ['.staging'], true); target = await this.descend(root, ['funcionarios', String(restauranteId), String(funcionarioId)], true); } catch { throw this.unavailable(); }
+      await fs.writeFile(this.fdPath(staging.at(-1)!, staged), file.buffer, { flag: 'wx' });
+      await fs.rename(this.fdPath(staging.at(-1)!, staged), this.fdPath(target.at(-1)!, destination));
       const documento = await this.prisma.$transaction(async (tx) => {
         const created = await tx.documentoFuncionario.create({ data: { restauranteId, funcionarioId, enviadoPorId: atorId, storageKey, nome: basename(file.originalname).slice(0, 180), mimeType: file.mimetype, tamanho: file.size, sha256: createHash('sha256').update(file.buffer).digest('hex') } });
         await tx.appLog.create({ data: { acao: 'DOCUMENTO_FUNCIONARIO_ENVIADO', entidade: 'DocumentoFuncionario', entidadeId: created.id, restauranteId, usuarioId: atorId, detalhes: { funcionarioId, mimeType: created.mimeType, tamanho: created.tamanho } } });
@@ -95,14 +86,14 @@ export class DocumentosFuncionarioService {
       });
       return this.publico(documento);
     } catch (error) {
-      await this.removeRegular(staging);
-      await this.removeRegular(destination);
+      if (staging) await this.removeRegular(staging.at(-1)!, staged);
+      if (target) await this.removeRegular(target.at(-1)!, destination);
       throw error;
-    }
+    } finally { if (target) await this.close(target.slice(1)); if (staging) await this.close(staging); else await root.close(); }
   }
 
   async listar(restauranteId: number, funcionarioId: number) {
-    await this.root();
+    const root = await this.root(); await root.close();
     const funcionario = await this.prisma.usuario.findFirst({ where: { id: funcionarioId, restauranteId, role: 'COLLABORATOR' }, select: { id: true } });
     if (!funcionario) throw new NotFoundException('Funcionário não encontrado para este restaurante');
     return (await this.prisma.documentoFuncionario.findMany({ where: { restauranteId, funcionarioId }, select: { id: true, nome: true, mimeType: true, tamanho: true, criadoEm: true }, orderBy: { criadoEm: 'desc' } })).map((d) => this.publico(d));
@@ -111,16 +102,14 @@ export class DocumentosFuncionarioService {
   async obter(restauranteId: number, funcionarioId: number, documentoId: number, atorId: number) {
     const root = await this.root();
     const documento = await this.prisma.documentoFuncionario.findFirst({ where: { id: documentoId, restauranteId, funcionarioId }, select: { id: true, storageKey: true, nome: true, mimeType: true, sha256: true } });
-    if (!documento) throw new NotFoundException('Documento não encontrado');
-    const path = await this.regularPath(root, documento.storageKey);
-    let bytes: Buffer;
+    if (!documento) { await root.close(); throw new NotFoundException('Documento não encontrado'); }
+    let bytes: Buffer; let handles: FileHandle[] | undefined;
     try {
-      const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-      try {
-        if (!(await handle.stat()).isFile()) throw new Error('not regular');
-        bytes = await handle.readFile();
-      } finally { await handle.close(); }
+      const { directories, filename } = this.keyParts(documento.storageKey); handles = await this.descend(root, directories);
+      const handle = await fs.open(this.fdPath(handles.at(-1)!, filename), constants.O_RDONLY | constants.O_NOFOLLOW);
+      try { if (!(await handle.stat()).isFile()) throw new Error('not regular'); bytes = await handle.readFile(); } finally { await handle.close(); }
     } catch { throw new NotFoundException('Documento não encontrado'); }
+    finally { if (handles) await this.close(handles); else await root.close(); }
     await this.prisma.appLog.create({ data: { acao: 'DOCUMENTO_FUNCIONARIO_ACESSADO', entidade: 'DocumentoFuncionario', entidadeId: documento.id, restauranteId, usuarioId: atorId, detalhes: { funcionarioId } } });
     return { bytes, nome: documento.nome, mimeType: documento.mimeType, sha256: documento.sha256 };
   }
