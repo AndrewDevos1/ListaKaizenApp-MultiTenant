@@ -177,7 +177,7 @@ export class AuthService {
             email: dto.email,
             username: dto.username,
             senha,
-            restauranteId: convite?.restauranteId ?? dto.restauranteId ?? null,
+            restauranteId: convite?.restauranteId ?? null,
             ...(convite ? { role: convite.role, aprovado: true } : {}),
           },
         });

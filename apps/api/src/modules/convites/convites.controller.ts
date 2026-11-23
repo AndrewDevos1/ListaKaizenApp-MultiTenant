@@ -12,6 +12,7 @@ import {
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { UserRole } from '@prisma/client';
 import { ConvitesService } from './convites.service';
 import { CreateConviteDto } from './dto/create-convite.dto';
 import { CurrentUser, Modulo, Roles, TenantId } from '../../common/decorators';
@@ -65,7 +66,7 @@ export class AdminConvitesController {
       tenantId,
       restauranteIdQuery,
     );
-    return this.convitesService.gerarConvite(restauranteId, dto);
+    return this.convitesService.gerarConvite(restauranteId, role as UserRole, dto);
   }
 
   @Get()

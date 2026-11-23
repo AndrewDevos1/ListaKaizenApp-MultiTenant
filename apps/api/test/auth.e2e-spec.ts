@@ -98,13 +98,28 @@ describe('Auth and password reset (e2e)', () => {
     await login(convite.email!).expect(201);
   });
 
-  it('mantém registro sem convite pendente e bloqueia seu login', async () => {
+  it('mantém registro sem convite pendente, sem role ou tenant do payload', async () => {
     await request(app.getHttpServer()).post('/api/v1/auth/register').send({
       nome: 'Pendente novo', email: 'sem.convite@e2e.local', username: 'sem_convite', senha,
+      restauranteId: restauranteB, role: UserRole.SUPER_ADMIN,
     }).expect(201);
     await expect(prisma.usuario.findUniqueOrThrow({ where: { email: 'sem.convite@e2e.local' } }))
-      .resolves.toMatchObject({ aprovado: false });
+      .resolves.toMatchObject({ aprovado: false, role: UserRole.COLLABORATOR, restauranteId: null });
     await login('sem.convite@e2e.local').expect(401);
+  });
+
+  it('impede ADMIN de emitir SUPER_ADMIN sem criar token e permite SUPER_ADMIN selecionar tenant', async () => {
+    const antes = await prisma.conviteToken.count();
+    await request(app.getHttpServer()).post('/api/v1/admin/convites')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ role: UserRole.SUPER_ADMIN, expiresInDays: 1 }).expect(400);
+    await expect(prisma.conviteToken.count()).resolves.toBe(antes);
+
+    const issued = await request(app.getHttpServer()).post(`/api/v1/admin/convites?restauranteId=${restauranteB}`)
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ role: UserRole.SUPER_ADMIN, expiresInDays: 1 }).expect(201);
+    await expect(prisma.conviteToken.findUniqueOrThrow({ where: { token: issued.body.token } }))
+      .resolves.toMatchObject({ role: UserRole.SUPER_ADMIN, restauranteId: restauranteB });
   });
 
   it('rejeita convite vencido, revogado, usado e email diferente sem criar conta', async () => {

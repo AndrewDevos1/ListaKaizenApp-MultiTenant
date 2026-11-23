@@ -12,10 +12,17 @@ import { UserRole } from '@prisma/client';
 export class ConvitesService {
   constructor(private prisma: PrismaService) {}
 
-  async gerarConvite(restauranteId: number, dto: CreateConviteDto) {
+  async gerarConvite(restauranteId: number, actorRole: UserRole, dto: CreateConviteDto) {
     const token = randomUUID();
     const expiresInDays = dto.expiresInDays ?? 7;
     const role = dto.role ?? UserRole.COLLABORATOR;
+    if (
+      actorRole !== UserRole.SUPER_ADMIN &&
+      role !== UserRole.ADMIN &&
+      role !== UserRole.COLLABORATOR
+    ) {
+      throw new BadRequestException('ADMIN só pode emitir convites ADMIN ou COLLABORATOR');
+    }
 
     const expiresAt = new Date();
     expiresAt.setDate(expiresAt.getDate() + expiresInDays);
