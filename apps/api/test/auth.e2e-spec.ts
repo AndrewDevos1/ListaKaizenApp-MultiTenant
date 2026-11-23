@@ -96,9 +96,11 @@ describe('Auth and password reset (e2e)', () => {
   });
 
   it('requires explicit tenant selection for SUPER_ADMIN reset', async () => {
+    const alvoAntes = await prisma.usuario.findUniqueOrThrow({ where: { id: alvoB.id } });
     await request(app.getHttpServer())
       .post(`/api/v1/admin/usuarios/${alvoB.id}/resetar-senha`)
-      .set('Authorization', `Bearer ${superAdminToken}`).expect(403);
+      .set('Authorization', `Bearer ${superAdminToken}`).expect(400);
+    await expect(prisma.usuario.findUnique({ where: { id: alvoB.id } })).resolves.toEqual(alvoAntes);
     const response = await request(app.getHttpServer())
       .post(`/api/v1/admin/usuarios/${alvoB.id}/resetar-senha?restauranteId=${restauranteB}`)
       .set('Authorization', `Bearer ${superAdminToken}`).expect(201);

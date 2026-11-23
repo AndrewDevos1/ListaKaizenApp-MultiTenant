@@ -1,6 +1,7 @@
 import {
   CanActivate,
   ExecutionContext,
+  BadRequestException,
   ForbiddenException,
   Injectable,
 } from '@nestjs/common';
@@ -29,7 +30,7 @@ export class ModuloGuard implements CanActivate {
       : user?.restauranteId;
     const restauranteId = Number(selected);
     if (!Number.isInteger(restauranteId) || restauranteId <= 0) {
-      throw new ForbiddenException('Usuário não está vinculado a nenhum restaurante');
+      throw new BadRequestException('Restaurante inválido');
     }
 
     const enabled = await this.restauranteModulos.findEnabled(restauranteId);
