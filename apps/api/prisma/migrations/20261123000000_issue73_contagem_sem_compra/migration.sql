@@ -11,11 +11,11 @@ CREATE TABLE "comprovantes_contagem_sem_compra" (
 );
 
 CREATE UNIQUE INDEX "comprovantes_contagem_sem_compra_submissao_id_key" ON "comprovantes_contagem_sem_compra"("submissao_id");
-CREATE INDEX "comprovantes_contagem_sem_compra_restaurante_id_usuario_id_criado_em_idx" ON "comprovantes_contagem_sem_compra"("restaurante_id", "usuario_id", "criado_em");
+CREATE INDEX "comprovantes_contagem_sem_compra_restaurante_id_usuario_id__idx" ON "comprovantes_contagem_sem_compra"("restaurante_id", "usuario_id", "criado_em");
 
-ALTER TABLE "comprovantes_contagem_sem_compra" ADD CONSTRAINT "comprovantes_contagem_sem_compra_submissao_id_fkey" FOREIGN KEY ("submissao_id") REFERENCES "submissoes"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-ALTER TABLE "comprovantes_contagem_sem_compra" ADD CONSTRAINT "comprovantes_contagem_sem_compra_restaurante_id_fkey" FOREIGN KEY ("restaurante_id") REFERENCES "restaurantes"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
-ALTER TABLE "comprovantes_contagem_sem_compra" ADD CONSTRAINT "comprovantes_contagem_sem_compra_usuario_id_fkey" FOREIGN KEY ("usuario_id") REFERENCES "usuarios"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "comprovantes_contagem_sem_compra" ADD CONSTRAINT "comprovantes_contagem_sem_compra_submissao_id_fkey" FOREIGN KEY ("submissao_id") REFERENCES "submissoes"("id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+ALTER TABLE "comprovantes_contagem_sem_compra" ADD CONSTRAINT "comprovantes_contagem_sem_compra_restaurante_id_fkey" FOREIGN KEY ("restaurante_id") REFERENCES "restaurantes"("id") ON DELETE RESTRICT ON UPDATE RESTRICT;
+ALTER TABLE "comprovantes_contagem_sem_compra" ADD CONSTRAINT "comprovantes_contagem_sem_compra_usuario_id_fkey" FOREIGN KEY ("usuario_id") REFERENCES "usuarios"("id") ON DELETE RESTRICT ON UPDATE RESTRICT;
 
 CREATE FUNCTION "comprovante_contagem_sem_compra_imutavel"() RETURNS trigger AS $$
 BEGIN

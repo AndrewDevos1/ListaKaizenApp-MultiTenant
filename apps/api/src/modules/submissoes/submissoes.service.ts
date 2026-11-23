@@ -59,6 +59,9 @@ export class SubmissoesService {
     if (submissao.status === StatusSubmissao.CANCELADO) {
       throw new BadRequestException('Submissão cancelada não pode ser alterada');
     }
+    if (submissao.status === StatusSubmissao.CONCLUIDO_SEM_COMPRA) {
+      throw new BadRequestException('Submissão concluída sem compra não pode ser alterada');
+    }
   }
 
   private async findSubmissaoOrFail(id: number, restauranteId: number) {
