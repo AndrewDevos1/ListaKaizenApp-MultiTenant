@@ -45,7 +45,7 @@ export class EspelhoService {
 
   async consultar(restauranteId: number, usuarioId: number, competencia: string) {
     const { inicio, fim } = competenciaMes(competencia);
-    const [registros, escalas, atestados, ausencias, bancoHoras] = await this.consultarDados(restauranteId, usuarioId, inicio, fim);
+    const [registros, escalas, atestados, ausencias, bancoHoras] = await this.consultarDados(restauranteId, usuarioId, dataUtc(segunda(dataCivil(inicio))), dataUtc(domingo(dataCivil(fim))));
     return this.apurarEspelho(competencia, registros, escalas, atestados, ausencias, bancoHoras);
   }
 
@@ -62,26 +62,11 @@ export class EspelhoService {
   private apurarEspelho(competencia: string, registros: RegistroEspelho[], escalas: EscalaComDias[], atestados: AtestadoEspelho[], ausencias: AusenciaEspelho[], bancoHoras: BancoHorasEspelho[]) {
     const { inicio, fim } = competenciaMes(competencia);
     const hoje = new Date(Date.now()).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
-    const porDia = new Map<string, typeof registros>();
-    for (const registro of registros) { const data = dataCivil(registro.dataOperacional); porDia.set(data, [...(porDia.get(data) ?? []), registro]); }
-    const dias = diasDoMes(inicio, fim).map((data) => {
-      const batidas = porDia.get(data) ?? [];
-      const escala = escalaDaData(escalas, data);
-      const diaEscala = escala?.dias.find((dia) => dia.diaSemana === weekday(data));
-      const minutosPrevistos = diaEscala?.trabalha ? minutos(diaEscala.entradaPrevista!, diaEscala.saidaPrevista!) : 0;
-      const apuracao = apurar(batidas);
-      const pendente = batidas.length > 0 && apuracao.pendente;
-      const minutosAbonados = minutosPrevistos ? Math.min(Math.max(0, minutosPrevistos - apuracao.minutos), cobertura(atestados, data, diaEscala!.entradaPrevista!, diaEscala!.saidaPrevista!)) : 0;
-      const classificacao = ausencias.find((item) => dataCivil(item.data) === data) ?? null;
-      const lancamentos = bancoHoras.filter((item) => dataCivil(item.dataReferencia) === data);
-      const minutosBancoHoras = lancamentos.reduce((total, item) => total + item.minutosDelta, 0);
-      const saldoBruto = apuracao.minutos + minutosAbonados - minutosPrevistos + minutosBancoHoras;
-      const naoEncerrado = data > hoje || (data === hoje && (batidas.length === 0 || pendente));
-      const saldoOperacionalMinutos = pendente || naoEncerrado ? null : Math.abs(saldoBruto) <= (diaEscala?.toleranciaMinutos ?? 0) ? 0 : saldoBruto;
-      return { data, batidas, minutosPrevistos, minutosAbonados, minutosRealizados: apuracao.minutos, minutosBancoHoras, classificacao, lancamentos, pendente, saldoOperacionalMinutos };
-    });
+    const porDia = agruparRegistros(registros);
+    const apurarDia = (data: string) => apurarDiaEspelho(data, porDia, escalas, atestados, ausencias, bancoHoras, hoje);
+    const dias = diasDoMes(inicio, fim).map(apurarDia);
     const concluidos = dias.filter((dia) => !dia.pendente && (dia.batidas.length > 0 || dia.minutosAbonados > 0 || dia.minutosBancoHoras !== 0 || dia.classificacao));
-    const semanas = apurarSemanas(dias, escalas, atestados);
+    const semanas = apurarSemanas(diasDoIntervalo(segunda(dataCivil(inicio)), domingo(dataCivil(fim))).map(apurarDia), escalas, atestados, hoje);
     return { competencia, dias, semanas, totais: {
       minutosRealizados: concluidos.reduce((t, d) => t + d.minutosRealizados, 0), minutosAbonados: concluidos.reduce((t, d) => t + d.minutosAbonados, 0), minutosBancoHoras: concluidos.reduce((t, d) => t + d.minutosBancoHoras, 0), minutosPrevistos: concluidos.reduce((t, d) => t + d.minutosPrevistos, 0), saldoOperacionalMinutos: concluidos.reduce((t, d) => t + (d.saldoOperacionalMinutos ?? 0), 0), diasPendentes: dias.filter((d) => d.pendente).length,
     } };
@@ -89,7 +74,9 @@ export class EspelhoService {
 }
 function competenciaMes(value: string) { if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) throw new BadRequestException('Competência inválida'); const inicio = new Date(`${value}-01T00:00:00.000Z`); return { inicio, fim: new Date(Date.UTC(inicio.getUTCFullYear(), inicio.getUTCMonth() + 1, 0)) }; }
 function dataCivil(data: Date) { return data.toISOString().slice(0, 10); }
-function diasDoMes(inicio: Date, fim: Date) { const dias: string[] = []; for (let d = new Date(inicio); d <= fim; d = new Date(d.valueOf() + 86_400_000)) dias.push(dataCivil(d)); return dias; }
+function dataUtc(data: string) { return new Date(`${data}T00:00:00.000Z`); }
+function diasDoMes(inicio: Date, fim: Date) { return diasDoIntervalo(dataCivil(inicio), dataCivil(fim)); }
+function diasDoIntervalo(inicio: string, fim: string) { const dias: string[] = []; for (let d = dataUtc(inicio); d <= dataUtc(fim); d = new Date(d.valueOf() + 86_400_000)) dias.push(dataCivil(d)); return dias; }
 function weekday(data: string) { return new Date(`${data}T00:00:00.000Z`).getUTCDay(); }
 type EscalaComDias = { usuarioId: number; vigenciaInicio: Date; vigenciaFim: Date | null; dias: Array<{ diaSemana: number; trabalha: boolean; entradaPrevista: string | null; saidaPrevista: string | null; toleranciaMinutos: number }> };
 function escalaDaData(escalas: EscalaComDias[], data: string) { const dia = new Date(`${data}T00:00:00.000Z`); return escalas.find((e) => e.vigenciaInicio <= dia && (!e.vigenciaFim || e.vigenciaFim >= dia)); }
@@ -111,22 +98,36 @@ function cobertura(atestados: Array<{ inicio: Date; fim: Date; horaInicio: strin
   return total;
 }
 function apurar(registros: Array<{ tipo: string; registradoEm: Date }>) { let aberto: Date | undefined; let total = 0; for (const r of registros) { if (r.tipo === 'ENTRADA' || r.tipo === 'RETORNO') aberto = r.registradoEm; if ((r.tipo === 'PAUSA' || r.tipo === 'SAIDA') && aberto) { total += Math.max(0, Math.round((r.registradoEm.valueOf() - aberto.valueOf()) / 60_000)); aberto = undefined; } } return { minutos: total, pendente: !!aberto || !registros.some((r) => r.tipo === 'SAIDA') }; }
-function apurarSemanas(dias: Array<{ data: string; batidas: unknown[]; minutosRealizados: number; minutosAbonados: number; minutosBancoHoras: number; pendente: boolean; classificacao: unknown }>, escalas: EscalaComDias[], atestados: AtestadoEspelho[]) {
+function agruparRegistros(registros: RegistroEspelho[]) {
+  const porDia = new Map<string, RegistroEspelho[]>();
+  for (const registro of registros) { const data = dataCivil(registro.dataOperacional); porDia.set(data, [...(porDia.get(data) ?? []), registro]); }
+  return porDia;
+}
+function apurarDiaEspelho(data: string, porDia: Map<string, RegistroEspelho[]>, escalas: EscalaComDias[], atestados: AtestadoEspelho[], ausencias: AusenciaEspelho[], bancoHoras: BancoHorasEspelho[], hoje: string) {
+  const batidas = porDia.get(data) ?? [], escala = escalaDaData(escalas, data), diaEscala = escala?.dias.find((dia) => dia.diaSemana === weekday(data));
+  const minutosPrevistos = diaEscala?.trabalha ? minutos(diaEscala.entradaPrevista!, diaEscala.saidaPrevista!) : 0, apuracao = apurar(batidas);
+  const pendente = batidas.length > 0 && apuracao.pendente;
+  const minutosAbonados = minutosPrevistos ? Math.min(Math.max(0, minutosPrevistos - apuracao.minutos), cobertura(atestados, data, diaEscala!.entradaPrevista!, diaEscala!.saidaPrevista!)) : 0;
+  const classificacao = ausencias.find((item) => dataCivil(item.data) === data) ?? null, lancamentos = bancoHoras.filter((item) => dataCivil(item.dataReferencia) === data);
+  const minutosBancoHoras = lancamentos.reduce((total, item) => total + item.minutosDelta, 0), saldoBruto = apuracao.minutos + minutosAbonados - minutosPrevistos + minutosBancoHoras;
+  const naoEncerrado = data > hoje || (data === hoje && (batidas.length === 0 || pendente));
+  return { data, batidas, minutosPrevistos, minutosAbonados, minutosRealizados: apuracao.minutos, minutosBancoHoras, classificacao, lancamentos, pendente, saldoOperacionalMinutos: pendente || naoEncerrado ? null : Math.abs(saldoBruto) <= (diaEscala?.toleranciaMinutos ?? 0) ? 0 : saldoBruto };
+}
+function apurarSemanas(dias: Array<ReturnType<typeof apurarDiaEspelho>>, escalas: EscalaComDias[], atestados: AtestadoEspelho[], hoje: string) {
   const semanas = new Map<string, typeof dias>();
   for (const dia of dias) { const inicio = segunda(dia.data); semanas.set(inicio, [...(semanas.get(inicio) ?? []), dia]); }
   return [...semanas.entries()].map(([inicio, diasSemana]) => {
-    const escala = escalaDaData(escalas, inicio);
+    const escala = escalaDaData(escalas, inicio), fim = adicionarDias(inicio, 6);
     const minutosPrevistos = escala ? escala.dias.reduce((total, dia) => total + (dia.trabalha ? minutos(dia.entradaPrevista!, dia.saidaPrevista!) : 0), 0) : 0;
     const minutosRealizados = diasSemana.reduce((total, dia) => total + dia.minutosRealizados, 0);
     const minutosAbonados = escala ? diasSemana.reduce((total, dia) => {
       const jornada = escala.dias.find((item) => item.diaSemana === weekday(dia.data));
-      if (!jornada?.trabalha) return total;
-      return total + Math.min(Math.max(0, minutos(jornada.entradaPrevista!, jornada.saidaPrevista!) - dia.minutosRealizados), cobertura(atestados, dia.data, jornada.entradaPrevista!, jornada.saidaPrevista!));
+      return !jornada?.trabalha ? total : total + Math.min(Math.max(0, minutos(jornada.entradaPrevista!, jornada.saidaPrevista!) - dia.minutosRealizados), cobertura(atestados, dia.data, jornada.entradaPrevista!, jornada.saidaPrevista!));
     }, 0) : 0;
-    const minutosBancoHoras = diasSemana.reduce((total, dia) => total + dia.minutosBancoHoras, 0);
-    const pendente = diasSemana.some((dia) => dia.pendente);
-    return { inicio, fim: adicionarDias(inicio, 6), minutosPrevistos, minutosRealizados, minutosAbonados, minutosBancoHoras, pendente, saldoOperacionalMinutos: pendente ? null : minutosRealizados + minutosAbonados - minutosPrevistos + minutosBancoHoras };
+    const minutosBancoHoras = diasSemana.reduce((total, dia) => total + dia.minutosBancoHoras, 0), pendente = fim >= hoje || diasSemana.some((dia) => dia.pendente);
+    return { inicio, fim, minutosPrevistos, minutosRealizados, minutosAbonados, minutosBancoHoras, pendente, saldoOperacionalMinutos: pendente ? null : minutosRealizados + minutosAbonados - minutosPrevistos + minutosBancoHoras };
   });
 }
 function segunda(data: string) { return adicionarDias(data, -((weekday(data) + 6) % 7)); }
+function domingo(data: string) { return adicionarDias(data, 6 - ((weekday(data) + 6) % 7)); }
 function adicionarDias(data: string, dias: number) { const d = new Date(`${data}T00:00:00.000Z`); d.setUTCDate(d.getUTCDate() + dias); return dataCivil(d); }

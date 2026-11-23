@@ -451,6 +451,25 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
     });
   });
 
+  it('J7 banco colaborador retorna semana completa entre competências e nega acesso cruzado', async () => {
+    const a = await colaborador('Colab Semana HTTP A', A.id);
+    const b = await colaborador('Colab Semana HTTP B', B.id);
+    expect((await post(adminA, '/admin/escalas-trabalho', { usuarioId: a.u.id, ...escalaSemana('2026-10-01', '08:00', '16:00', [0, 2, 3, 4, 5, 6]) })).status).toBe(201);
+    await prisma.registroPonto.createMany({ data: [
+      { usuarioId: a.u.id, restauranteId: A.id, tipo: 'ENTRADA', registradoEm: new Date('2026-10-26T11:00:00Z'), dataOperacional: new Date('2026-10-26T00:00:00Z') },
+      { usuarioId: a.u.id, restauranteId: A.id, tipo: 'SAIDA', registradoEm: new Date('2026-10-26T19:00:00Z'), dataOperacional: new Date('2026-10-26T00:00:00Z') },
+    ] });
+    expect((await post(adminA, '/admin/banco-horas/lancamentos', { usuarioId: a.u.id, tipo: 'AJUSTE_MANUAL', minutosDelta: 30, dataReferencia: '2026-10-26', motivo: 'Ajuste semanal' })).status).toBe(201);
+    mover('2026-11-10T12:00:00Z');
+    const proprio = await get(a.token, '/collaborator/banco-horas?competencia=2026-11');
+    expect(proprio.status).toBe(200);
+    expect(proprio.body.semanas).toContainEqual(expect.objectContaining({ inicio: '2026-10-26', fim: '2026-11-01', minutosPrevistos: 480, minutosRealizados: 480, minutosBancoHoras: 30, pendente: false, saldoOperacionalMinutos: 30 }));
+    expect(proprio.body.semanas).toContainEqual(expect.objectContaining({ inicio: '2026-11-09', fim: '2026-11-15', pendente: true, saldoOperacionalMinutos: null }));
+    const cruzado = await get(b.token, '/collaborator/banco-horas?competencia=2026-11');
+    expect(cruzado.status).toBe(200);
+    expect(cruzado.body.semanas.find((semana: any) => semana.inicio === '2026-10-26')).toMatchObject({ minutosRealizados: 0, minutosBancoHoras: 0 });
+  });
+
   it('J8 RH audita inserir, corrigir e remover', async () => {
     const t = await mkTenant(prisma, 'E2E Correcoes'); const admin = await mkUser(prisma, 'Admin Correcoes', UserRole.ADMIN, t.id); const adminT = await login(app, admin.email); const colab = await colaborador('Colab Correcoes', t.id);
     const corpo = { usuarioId: colab.u.id, tipo: 'ENTRADA', registradoEm: '2026-11-04T08:00:00-03:00', motivo: 'Batida esquecida' };

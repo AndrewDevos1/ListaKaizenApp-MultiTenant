@@ -203,8 +203,8 @@ describe('EspelhoService', () => {
         restauranteId: 3,
         usuarioId: 7,
         dataReferencia: {
-          gte: new Date('2026-10-01T00:00:00.000Z'),
-          lte: new Date('2026-10-31T00:00:00.000Z'),
+          gte: new Date('2026-09-28T00:00:00.000Z'),
+          lte: new Date('2026-11-01T00:00:00.000Z'),
         },
       }),
     }));
@@ -254,6 +254,34 @@ describe('EspelhoService', () => {
     prisma.atestado.findMany.mockResolvedValue([{ inicio: new Date('2026-11-03T00:00:00Z'), fim: new Date('2026-11-03T00:00:00Z'), horaInicio: null, horaFim: null }]);
     const espelho = await service.consultar(3, 7, '2026-11');
     expect(espelho.dias).toContainEqual(expect.objectContaining({ data: '2026-11-03', minutosRealizados: 480, minutosAbonados: 0, saldoOperacionalMinutos: 0 }));
+  });
+
+  it('inclui a semana civil completa fora da competência com escala vigente na segunda, abono e banco sem duplicação', async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(new Date('2026-11-10T12:00:00Z').valueOf());
+    const segundaAnterior = new Date('2026-10-26T00:00:00Z');
+    prisma.registroPonto.findMany.mockResolvedValue([
+      { tipo: 'ENTRADA', registradoEm: new Date('2026-10-26T11:00:00Z'), dataOperacional: segundaAnterior },
+      { tipo: 'SAIDA', registradoEm: new Date('2026-10-26T19:00:00Z'), dataOperacional: segundaAnterior },
+    ]);
+    prisma.escalaTrabalho.findMany.mockResolvedValue([{ vigenciaInicio: new Date('2026-10-01T00:00:00Z'), vigenciaFim: null, dias: [{ diaSemana: 1, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '16:00', toleranciaMinutos: 0 }] }]);
+    prisma.atestado.findMany.mockResolvedValue([{ inicio: segundaAnterior, fim: segundaAnterior, horaInicio: '08:00', horaFim: '16:00' }]);
+    prisma.lancamentoBancoHoras.findMany.mockResolvedValue([{ dataReferencia: segundaAnterior, tipo: 'AJUSTE_MANUAL', minutosDelta: 30, motivo: 'ajuste' }]);
+
+    const espelho = await service.consultar(3, 7, '2026-11');
+
+    expect(espelho.dias.every((dia) => dia.data.startsWith('2026-11-'))).toBe(true);
+    expect(espelho.semanas).toContainEqual(expect.objectContaining({ inicio: '2026-10-26', fim: '2026-11-01', minutosPrevistos: 480, minutosRealizados: 480, minutosAbonados: 0, minutosBancoHoras: 30, saldoOperacionalMinutos: 30 }));
+    expect(prisma.registroPonto.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ dataOperacional: { gte: segundaAnterior, lte: new Date('2026-12-06T00:00:00Z') } }) }));
+  });
+
+  it('mantém semana corrente e futura pendentes sem saldo deficitário em fronteira civil de segunda', async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(new Date('2026-11-02T03:30:00Z').valueOf()); // domingo 01/11 BRT
+    prisma.registroPonto.findMany.mockResolvedValue([]);
+    prisma.escalaTrabalho.findMany.mockResolvedValue([{ vigenciaInicio: new Date('2026-10-01T00:00:00Z'), vigenciaFim: null, dias: [{ diaSemana: 1, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '16:00', toleranciaMinutos: 0 }] }]);
+
+    const espelho = await service.consultar(3, 7, '2026-11');
+
+    expect(espelho.semanas).toContainEqual(expect.objectContaining({ inicio: '2026-11-02', fim: '2026-11-08', pendente: true, saldoOperacionalMinutos: null }));
   });
 
   it('resume o RH em consultas fixas por equipe, incluindo jornada noturna e pendência', async () => {
