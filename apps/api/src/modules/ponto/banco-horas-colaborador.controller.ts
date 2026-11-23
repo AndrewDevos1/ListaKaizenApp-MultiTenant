@@ -4,6 +4,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Modulo, Roles, TenantId } from '../../common/decorators';
 import { ModuloGuard, RolesGuard, TenantGuard } from '../../common/guards';
 import { BancoHorasService } from './banco-horas.service';
+import { EspelhoService } from './espelho.service';
 
 @ApiTags('Colaborador — Banco de horas')
 @Controller('v1/collaborator/banco-horas')
@@ -12,12 +13,16 @@ import { BancoHorasService } from './banco-horas.service';
 @Roles('COLLABORATOR' as any, 'ADMIN' as any)
 @ApiBearerAuth()
 export class BancoHorasColaboradorController {
-  constructor(private readonly service: BancoHorasService) {}
+  constructor(private readonly service: BancoHorasService, private readonly espelho: EspelhoService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Lançamentos do próprio banco de horas (somente leitura)' })
-  consultar(@TenantId() restauranteId: number | null, @CurrentUser('id') usuarioId: number, @Query('competencia') competencia: string) {
+  @ApiOperation({ summary: 'Lançamentos e apuração semanal do próprio banco de horas (somente leitura)' })
+  async consultar(@TenantId() restauranteId: number | null, @CurrentUser('id') usuarioId: number, @Query('competencia') competencia: string) {
     if (!restauranteId) throw new ForbiddenException('Usuário não está vinculado a nenhum restaurante');
-    return this.service.listarProprios(restauranteId, usuarioId, competencia);
+    const [banco, espelho] = await Promise.all([
+      this.service.listarProprios(restauranteId, usuarioId, competencia),
+      this.espelho.consultar(restauranteId, usuarioId, competencia),
+    ]);
+    return { ...banco, semanas: espelho.semanas };
   }
 }

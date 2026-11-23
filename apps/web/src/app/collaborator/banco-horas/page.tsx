@@ -7,7 +7,8 @@ import api from '@/lib/api';
 import { dataBR } from '@/lib/formatar';
 
 type Lancamento = { id: number; tipo: string; minutosDelta: number; dataReferencia: string; motivo: string };
-type Resposta = { competencia: string; lancamentos: Lancamento[]; minutosMes: number; minutosTotalLancado: number };
+type Semana = { inicio: string; fim: string; minutosPrevistos: number; minutosRealizados: number; minutosAbonados: number; minutosBancoHoras: number; saldoOperacionalMinutos: number | null };
+type Resposta = { competencia: string; lancamentos: Lancamento[]; minutosMes: number; minutosTotalLancado: number; semanas?: Semana[] };
 
 const horas = (v: number) => `${v < 0 ? '-' : '+'}${String(Math.floor(Math.abs(v) / 60)).padStart(2, '0')}:${String(Math.abs(v) % 60).padStart(2, '0')}`;
 const mesAtual = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7);
@@ -47,6 +48,11 @@ export default function BancoHorasColaboradorPage() {
               <span>Ajustes no mês: <strong>{horas(dados.minutosMes)}</strong></span>
               <span>Total lançado (todos os meses): <strong>{horas(dados.minutosTotalLancado)}</strong></span>
             </div>
+            {!!dados.semanas?.length && <Table responsive hover size="sm" className="mb-4">
+              <caption>Apuração semanal, segunda a domingo; jornada contratual vigente na segunda-feira.</caption>
+              <thead><tr><th>Semana</th><th>Previsto</th><th>Realizado</th><th>Abono</th><th>Saldo</th></tr></thead>
+              <tbody>{dados.semanas.map((semana) => <tr key={semana.inicio}><td>{dataBR(semana.inicio)} – {dataBR(semana.fim)}</td><td>{horas(semana.minutosPrevistos)}</td><td>{horas(semana.minutosRealizados)}</td><td>{horas(semana.minutosAbonados)}</td><td>{semana.saldoOperacionalMinutos === null ? 'Pendente' : horas(semana.saldoOperacionalMinutos)}</td></tr>)}</tbody>
+            </Table>}
             <Table responsive hover size="sm">
               <thead><tr><th>Data</th><th className="d-none d-sm-table-cell">Tipo</th><th>Saldo</th><th>Motivo</th></tr></thead>
               <tbody>

@@ -221,6 +221,30 @@ describe('EspelhoService', () => {
     expect(espelho.totais.saldoOperacionalMinutos).toBe(0);
   });
 
+  it('apura banco semanal segunda-domingo pela jornada contratual ativa na segunda, sem duplicar abono', async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(new Date('2026-11-16T12:00:00Z').valueOf());
+    prisma.registroPonto.findMany.mockResolvedValue([
+      { tipo: 'ENTRADA', registradoEm: new Date('2026-11-09T11:00:00Z'), dataOperacional: new Date('2026-11-09T00:00:00Z') },
+      { tipo: 'SAIDA', registradoEm: new Date('2026-11-09T19:00:00Z'), dataOperacional: new Date('2026-11-09T00:00:00Z') },
+      { tipo: 'ENTRADA', registradoEm: new Date('2026-11-11T11:00:00Z'), dataOperacional: new Date('2026-11-11T00:00:00Z') },
+      { tipo: 'SAIDA', registradoEm: new Date('2026-11-11T15:00:00Z'), dataOperacional: new Date('2026-11-11T00:00:00Z') },
+    ]);
+    prisma.escalaTrabalho.findMany.mockResolvedValue([
+      { vigenciaInicio: new Date('2026-11-01T00:00:00Z'), vigenciaFim: new Date('2026-11-10T00:00:00Z'), dias: [1, 2, 3, 4, 5].map((diaSemana) => ({ diaSemana, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '16:00', toleranciaMinutos: 0 })) },
+      { vigenciaInicio: new Date('2026-11-11T00:00:00Z'), vigenciaFim: null, dias: [1, 2, 3, 4, 5].map((diaSemana) => ({ diaSemana, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00', toleranciaMinutos: 0 })) },
+    ]);
+    prisma.atestado.findMany.mockResolvedValue([
+      { inicio: new Date('2026-11-11T00:00:00Z'), fim: new Date('2026-11-11T00:00:00Z'), horaInicio: '12:00', horaFim: '16:00' },
+      { inicio: new Date('2026-11-11T00:00:00Z'), fim: new Date('2026-11-11T00:00:00Z'), horaInicio: '13:00', horaFim: '17:00' },
+    ]);
+
+    const espelho = await service.consultar(3, 7, '2026-11');
+
+    expect(espelho.semanas).toContainEqual(expect.objectContaining({
+      inicio: '2026-11-09', fim: '2026-11-15', minutosPrevistos: 2_400, minutosRealizados: 720, minutosAbonados: 240, saldoOperacionalMinutos: -1_440,
+    }));
+  });
+
   it('atestado de dia inteiro sobre jornada já cumprida não duplica horas (abono limitado ao faltante)', async () => {
     prisma.registroPonto.findMany.mockResolvedValue([
       { tipo: 'ENTRADA', registradoEm: new Date('2026-11-03T11:00:00Z'), dataOperacional: new Date('2026-11-03T00:00:00Z') },
