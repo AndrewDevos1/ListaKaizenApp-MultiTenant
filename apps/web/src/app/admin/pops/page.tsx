@@ -345,7 +345,7 @@ export default function POPsAdminPage() {
           <div key={execution.id} className="mb-2">
             #{execution.id} · {execution.status} · {execution._count.itens} itens · {execution._count.revisoes} revisões
             <Button size="sm" className="ms-2" onClick={() => run(() => api.post(`/v1/admin/pop/execucoes-listas/${execution.id}/revisar`, { observacao: "Revisado administrativamente" }))}>Revisar</Button>
-            <Button size="sm" className="ms-2" variant="outline-secondary" onClick={() => run(() => api.post(`/v1/admin/pop/execucoes-listas/${execution.id}/${execution.arquivada ? "desarquivar" : "arquivar"}`))}>{execution.arquivada ? "Desarquivar" : "Arquivar"}</Button>
+            {execution.arquivada || execution.status !== "EM_ANDAMENTO" ? <Button size="sm" className="ms-2" variant="outline-secondary" onClick={() => run(() => api.post(`/v1/admin/pop/execucoes-listas/${execution.id}/${execution.arquivada ? "desarquivar" : "arquivar"}`))}>{execution.arquivada ? "Desarquivar" : "Arquivar"}</Button> : null}
           </div>
         ))}
       </section>
