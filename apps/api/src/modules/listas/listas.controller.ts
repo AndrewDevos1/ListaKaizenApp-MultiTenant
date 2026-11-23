@@ -495,6 +495,17 @@ export class CollaboratorListasController {
     );
   }
 
+  @Post('listas/:id/concluir-contagem')
+  @ApiOperation({ summary: 'Concluir contagem sem compra quando não há reposição' })
+  concluirContagem(
+    @Param('id', ParseIntPipe) listaId: number,
+    @TenantId() restauranteId: number,
+    @Body() dto: AtualizarEstoqueDto,
+    @CurrentUser('id') userId: number,
+  ) {
+    return this.listasService.concluirContagem(listaId, restauranteId, userId, dto);
+  }
+
   @Post('listas/:id/submeter')
   @ApiOperation({ summary: 'Submeter lista para aprovação do admin' })
   submeterLista(

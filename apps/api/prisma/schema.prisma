@@ -74,6 +74,7 @@ enum StatusSubmissao {
   PARCIAL
   ARQUIVADO
   CANCELADO
+  CONCLUIDO_SEM_COMPRA
 }
 
 enum StatusLoteConsolidado {
@@ -128,6 +129,7 @@ model Restaurante {
   listas                              Lista[]
   listaGrupos                         ListaGrupo[]
   submissoes                          Submissao[]
+  comprovantesContagemSemCompra       ComprovanteContagemSemCompra[]
   mesclagensSubmissoes                MesclagemSubmissao[]
   lotesConsolidados                   SubmissaoConsolidadaLote[]
   fornecedores                        Fornecedor[]
@@ -183,6 +185,7 @@ model Usuario {
   restaurante                         Restaurante?                         @relation(fields: [restauranteId], references: [id])
   listas                              ListaColaborador[]
   submissoes                          Submissao[]                          @relation("SubmissaoUsuario")
+  comprovantesContagemSemCompra       ComprovanteContagemSemCompra[]
   areas                               AreaColaborador[]
   listaRapidas                        ListaRapida[]
   listasRapidasRespondidas             ListaRapida[] @relation("ListaRapidaAdmin")
@@ -692,8 +695,25 @@ model Submissao {
   recebimento                  Recebimento?
   mesclagemParticipacoes       MesclagemSubmissaoParticipante[]
   participacaoConsolidadaAtual SubmissaoConsolidadaParticipante? @relation("ParticipanteSubmissaoAtual")
+  comprovanteSemCompra         ComprovanteContagemSemCompra?
 
   @@map("submissoes")
+}
+
+model ComprovanteContagemSemCompra {
+  id           Int        @id @default(autoincrement())
+  submissaoId  Int        @unique @map("submissao_id")
+  restauranteId Int       @map("restaurante_id")
+  usuarioId    Int        @map("usuario_id")
+  snapshot     Json
+  criadoEm     DateTime   @default(now()) @map("criado_em")
+
+  submissao    Submissao  @relation(fields: [submissaoId], references: [id], onDelete: Cascade)
+  restaurante  Restaurante @relation(fields: [restauranteId], references: [id])
+  usuario      Usuario     @relation(fields: [usuarioId], references: [id])
+
+  @@index([restauranteId, usuarioId, criadoEm])
+  @@map("comprovantes_contagem_sem_compra")
 }
 
 model MesclagemSubmissao {

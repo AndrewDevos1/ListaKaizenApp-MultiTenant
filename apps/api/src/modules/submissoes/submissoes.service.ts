@@ -408,6 +408,7 @@ export class SubmissoesService {
         lista: { select: { id: true, nome: true } },
         usuario: { select: { id: true, nome: true, email: true } },
         _count: { select: { pedidos: true } },
+        comprovanteSemCompra: { select: { id: true, snapshot: true, criadoEm: true } },
         recebimento: {
           select: {
             id: true,
@@ -1172,6 +1173,7 @@ export class SubmissoesService {
       include: {
         lista: { select: { id: true, nome: true } },
         _count: { select: { pedidos: true } },
+        comprovanteSemCompra: { select: { id: true, snapshot: true, criadoEm: true } },
         recebimento: {
           select: {
             id: true,

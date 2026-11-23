@@ -1082,6 +1082,43 @@ export class ListasService {
     return this.transferItems(listaId, dto, restauranteId, true);
   }
 
+  async concluirContagem(
+    listaId: number,
+    restauranteId: number,
+    usuarioId: number,
+    dto: AtualizarEstoqueDto,
+  ) {
+    await this.validarAtribuicaoColaborador(listaId, usuarioId, restauranteId);
+    const ids = dto.itens.map((item) => item.itemRefId);
+    if (new Set(ids).size !== ids.length) throw new BadRequestException('Item repetido na contagem');
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${listaId}::int, 0::int)`;
+      const atribuicao = await tx.listaColaborador.findFirst({ where: { listaId, usuarioId, lista: { restauranteId } } });
+      if (!atribuicao) throw new NotFoundException('Colaborador não está atribuído a esta lista');
+      const existente = await tx.submissao.findFirst({
+        where: { listaId, usuarioId, restauranteId, status: StatusSubmissao.CONCLUIDO_SEM_COMPRA },
+        include: { comprovanteSemCompra: true, pedidos: true },
+      });
+      if (existente) return existente;
+
+      const refs = await tx.listaItemRef.findMany({ where: { id: { in: ids }, listaId }, include: { item: true } });
+      if (refs.length !== ids.length) throw new NotFoundException('Um ou mais itens não pertencem à lista informada');
+      const porId = new Map(dto.itens.map((item) => [item.itemRefId, item.quantidadeAtual]));
+      for (const ref of refs) await tx.listaItemRef.update({ where: { id: ref.id }, data: { quantidadeAtual: porId.get(ref.id)! } });
+
+      const criada = await tx.submissao.create({
+        data: {
+          listaId, usuarioId, restauranteId, status: StatusSubmissao.CONCLUIDO_SEM_COMPRA,
+          comprovanteSemCompra: { create: { restauranteId, usuarioId, snapshot: refs.map((ref) => ({ itemRefId: ref.id, itemId: ref.itemId, nome: ref.item.nome, unidade: ref.item.unidadeMedida, quantidadeAtual: porId.get(ref.id), quantidadeMinima: ref.quantidadeMinima, usaThreshold: ref.usaThreshold, qtdFardo: ref.qtdFardo })) } },
+        },
+        include: { comprovanteSemCompra: true, pedidos: true },
+      });
+      await tx.appLog.create({ data: { restauranteId, usuarioId, acao: 'CONTAGEM_CONCLUIDA_SEM_COMPRA', entidade: 'Submissao', entidadeId: criada.id, detalhes: { listaId, comprovanteId: criada.comprovanteSemCompra?.id } } });
+      return criada;
+    });
+  }
+
   // Tarefa 1.3 — Submeter lista (colaborador)
   async submeterLista(
     listaId: number,
@@ -1115,11 +1152,11 @@ export class ListasService {
       .filter((i): i is { itemId: number; qtdSolicitada: number } => i !== null)
       .filter((i) => i.qtdSolicitada > 0);
 
-    // Se nenhum item precisar de reposição, retorna 422
+    // Contagem válida sem reposição encerra com comprovante, nunca cria pedido fictício.
     if (itensSolicitados.length === 0) {
-      throw new UnprocessableEntityException(
-        'Todos os itens estão acima do mínimo',
-      );
+      return this.concluirContagem(listaId, restauranteId, usuarioId, {
+        itens: itensRef.map((ref) => ({ itemRefId: ref.id, quantidadeAtual: ref.quantidadeAtual })),
+      });
     }
 
     // Lock por (lista, usuário) + checagem de PENDENTE: envio duplo/simultâneo não duplica pedidos

@@ -83,6 +83,23 @@ describe('ListasService', () => {
     expect(result).toHaveLength(2);
   });
 
+  it('conclui contagem sem compra, com comprovante e sem pedido', async () => {
+    const { prisma, service } = makeService();
+    prisma.listaColaborador.findFirst.mockResolvedValue({ id: 1 });
+    prisma.listaItemRef.findMany.mockResolvedValue([{ id: 10, itemId: 100, quantidadeAtual: 12, quantidadeMinima: 10, usaThreshold: true, qtdFardo: 6, item: { nome: 'Arroz', unidadeMedida: 'KG' } }]);
+    prisma.submissao.findFirst.mockResolvedValue(null);
+    prisma.submissao.create.mockResolvedValue({ id: 77, status: 'CONCLUIDO_SEM_COMPRA', pedidos: [] });
+
+    prisma.appLog = { create: jest.fn() };
+    const result = await service.concluirContagem(1, 99, 7, { itens: [{ itemRefId: 10, quantidadeAtual: 12 }] });
+
+    expect(result).toMatchObject({ id: 77, status: 'CONCLUIDO_SEM_COMPRA' });
+    expect(prisma.submissao.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ status: 'CONCLUIDO_SEM_COMPRA' }),
+    }));
+    expect(prisma.submissao.create.mock.calls[0][0].data.pedidos).toBeUndefined();
+  });
+
   it('deve filtrar minhas listas pelo restaurante do token', async () => {
     const { prisma, service } = makeService();
     prisma.lista.findMany.mockResolvedValue([]);

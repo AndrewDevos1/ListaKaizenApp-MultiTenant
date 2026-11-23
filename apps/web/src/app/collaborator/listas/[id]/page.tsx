@@ -90,6 +90,7 @@ export default function CollaboratorListaDetailPage() {
 
   // Modais
   const [showSuccess, setShowSuccess] = useState(false);
+  const [concluidaSemCompra, setConcluidaSemCompra] = useState(false);
   const [countdown, setCountdown] = useState(5);
 
   const RASCUNHO_KEY = `rascunho-estoque-lista-${listaId}`;
@@ -313,8 +314,18 @@ export default function CollaboratorListaDetailPage() {
         itemRefId: ir.id,
         quantidadeAtual: qtdMap[ir.id] ?? ir.quantidadeAtual ?? 0,
       }));
-      await api.put(`/v1/collaborator/listas/${listaId}/estoque`, { itens });
-      await api.post(`/v1/collaborator/listas/${listaId}/submeter`);
+      const semCompra = itens.every((item) => {
+        const ref = lista.itensRef.find((ir) => ir.id === item.itemRefId)!;
+        return calcPedido(ref, item.quantidadeAtual) === 0;
+      });
+      if (semCompra) {
+        await api.post(`/v1/collaborator/listas/${listaId}/concluir-contagem`, { itens });
+        setConcluidaSemCompra(true);
+      } else {
+        await api.put(`/v1/collaborator/listas/${listaId}/estoque`, { itens });
+        await api.post(`/v1/collaborator/listas/${listaId}/submeter`);
+        setConcluidaSemCompra(false);
+      }
 
       localStorage.removeItem(RASCUNHO_KEY);
 
@@ -360,8 +371,8 @@ export default function CollaboratorListaDetailPage() {
         <Modal show={showSuccess} backdrop="static" keyboard={false} centered>
           <Modal.Body className="text-center py-4">
             <div className={styles.successIcon}>✓</div>
-            <h5 className="mb-2">Lista submetida!</h5>
-            <p className="mb-1">Pedidos criados com sucesso.</p>
+            <h5 className="mb-2">{concluidaSemCompra ? 'Contagem concluída!' : 'Lista submetida!'}</h5>
+            <p className="mb-1">{concluidaSemCompra ? 'Concluída sem compra. Comprovante registrado.' : 'Pedidos criados com sucesso.'}</p>
             <p className="text-muted small">
               Redirecionando em <strong>{countdown}</strong>...
             </p>
