@@ -234,15 +234,18 @@ d('#122 administrative POP review and immutable retention', () => {
     const beforeArchive = await prisma.pOPListaExecucao.findUniqueOrThrow({ where: { id: run.body.id }, include: { itens: { include: { historico: true } } } });
     await api().post(`${base}/arquivar`).set(auth(admin)).expect(400);
     expect(await prisma.pOPListaExecucao.findUniqueOrThrow({ where: { id: run.body.id }, include: { itens: { include: { historico: true } } } })).toEqual(beforeArchive);
+    const activeMutation = await api().put(`/api/v1/collaborator/pop/listas/execucoes/${run.body.id}/itens/${item.id}`).set(auth(collaborator)).send({ concluido: true }).expect(200);
+    expect((await prisma.pOPListaExecucao.findUniqueOrThrow({ where: { id: run.body.id } })).arquivada).toBe(false);
+    expect(activeMutation.body.concluido).toBe(true);
+    await api().put(`/api/v1/collaborator/pop/listas/execucoes/${run.body.id}/concluir`).set(auth(collaborator)).expect(200);
     const [archive, mutation] = await Promise.all([
       api().post(`${base}/arquivar`).set(auth(admin)),
-      api().put(`/api/v1/collaborator/pop/listas/execucoes/${run.body.id}/itens/${item.id}`).set(auth(collaborator)).send({ concluido: true }),
+      api().put(`/api/v1/collaborator/pop/listas/execucoes/${run.body.id}/itens/${item.id}`).set(auth(collaborator)).send({ concluido: false }),
     ]);
-    expect([archive.status, mutation.status].sort()).toEqual([200, 400]);
-    expect((await prisma.pOPListaExecucao.findUniqueOrThrow({ where: { id: run.body.id } })).arquivada).toBe(false);
-    await api().put(`/api/v1/collaborator/pop/listas/execucoes/${run.body.id}/concluir`).set(auth(collaborator)).expect(200);
-    await api().post(`${base}/arquivar`).set(auth(admin)).expect(200);
+    expect(archive.status).toBe(200);
+    expect(mutation.status).toBe(400);
     const frozen = await prisma.pOPListaExecucao.findUniqueOrThrow({ where: { id: run.body.id }, include: { itens: { include: { historico: true } } } });
+    expect(frozen.arquivada).toBe(true);
     await api().put(`/api/v1/collaborator/pop/listas/execucoes/${run.body.id}/itens/${item.id}`).set(auth(collaborator)).send({ concluido: false }).expect(400);
     await api().put(`/api/v1/collaborator/pop/listas/execucoes/${run.body.id}/concluir`).set(auth(collaborator)).expect(400);
     expect(await prisma.pOPListaExecucao.findUniqueOrThrow({ where: { id: run.body.id }, include: { itens: { include: { historico: true } } } })).toEqual(frozen);
@@ -259,7 +262,14 @@ d('#122 administrative POP review and immutable retention', () => {
     await api().put(`/api/v1/collaborator/pop/listas/execucoes/${run.body.id}/concluir`).set(auth(collaborator)).expect(200);
     await api().post(`/api/v1/admin/pop/execucoes-listas/${run.body.id}/arquivar`).set(auth(admin)).expect(200);
     const history = await prisma.pOPListaExecucaoItemHistorico.findFirstOrThrow({ where: { itemId: item.id } });
-    await expect(prisma.$executeRawUnsafe(`UPDATE pop_lista_execucoes SET arquivada = false WHERE id = ${run.body.id}`)).rejects.toThrow();
+    for (const sql of [
+      `UPDATE pop_lista_execucoes SET arquivada_em = CURRENT_TIMESTAMP WHERE id = ${run.body.id}`,
+      `UPDATE pop_lista_execucoes SET snapshot = '{}'::jsonb WHERE id = ${run.body.id}`,
+      `UPDATE pop_lista_execucoes SET status = 'CANCELADO' WHERE id = ${run.body.id}`,
+    ]) await prisma.$transaction(async tx => {
+      await tx.$executeRaw`SELECT set_config('app.pop_archive_transition', 'on', true)`;
+      await expect(tx.$executeRawUnsafe(sql)).rejects.toThrow();
+    });
     await expect(prisma.$executeRawUnsafe(`DELETE FROM pop_lista_execucoes WHERE id = ${run.body.id}`)).rejects.toThrow();
     await expect(prisma.$executeRawUnsafe(`UPDATE pop_lista_execucao_itens SET concluido = false WHERE id = ${item.id}`)).rejects.toThrow();
     await expect(prisma.$executeRawUnsafe(`DELETE FROM pop_lista_execucao_itens WHERE id = ${item.id}`)).rejects.toThrow();
