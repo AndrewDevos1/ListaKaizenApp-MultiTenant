@@ -1,7 +1,7 @@
 'use client';
 
 import { dataBR } from '@/lib/formatar';
-import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Col, Form, Row, Spinner, Table } from 'react-bootstrap';
 import api from '@/lib/api';
 import { consultarEspelhoRh as consultarEspelho } from '@/lib/espelho-rh';
@@ -45,9 +45,12 @@ function dataHojeLocal() {
 }
 
 function dataHoraSaoPaulo(data: string, hora: string) {
-  const partes = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', timeZoneName: 'longOffset' }).formatToParts(new Date(`${data}T${hora}:00Z`));
-  const offset = partes.find((parte) => parte.type === 'timeZoneName')?.value.replace('GMT', '') || '-03:00';
-  return `${data}T${hora}:00${offset}`;
+  const local = `${data}T${hora}:00`;
+  const partes = (instante: Date) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'medium', hourCycle: 'h23' }).format(instante).replace(' ', 'T');
+  const candidatas = [-120, -180].map((offset) => new Date(Date.parse(`${local}Z`) - offset * 60_000)).filter((instante) => partes(instante) === local);
+  if (candidatas.length !== 1) throw new Error('Horário inexistente ou ambíguo em São Paulo.');
+  const offset = Math.round((Date.parse(`${local}Z`) - candidatas[0].valueOf()) / 60_000);
+  return `${local}${offset < 0 ? '-' : '+'}${String(Math.floor(Math.abs(offset) / 60)).padStart(2, '0')}:${String(Math.abs(offset) % 60).padStart(2, '0')}`;
 }
 
 function minutosEntre(entrada: string, saida: string) {
@@ -83,6 +86,7 @@ export default function AdminPontoPage() {
   const [tipoBatida, setTipoBatida] = useState('ENTRADA');
   const [horaBatida, setHoraBatida] = useState('08:00');
   const [dataBatida, setDataBatida] = useState(dataHojeLocal);
+  const consultaAtual = useRef(0);
   const duracao = minutosEntre(entrada, saida);
   const diaSeguinte = saida < entrada;
 
@@ -105,15 +109,17 @@ export default function AdminPontoPage() {
   }, []);
 
   const consultarEspelhoRh = useCallback(async (id?: number) => {
+    const consulta = ++consultaAtual.current;
     setErro('');
     const resultado = await consultarEspelho(api.get, competencia, id);
+    if (consulta !== consultaAtual.current) return;
     if (resultado.erro) { setErro(resultado.erro); return; }
     if (resultado.espelho) setEspelho(resultado.espelho);
     setResumo(resultado.resumo);
     if (id) {
       const resposta = await api.get<{ id: number; tipo: string; registradoEm: string; versao: number }[]>('/v1/admin/ponto/batidas', { params: { usuarioId: id, data: dataBatida } });
-      setBatidas(resposta.data);
-    }
+      if (consulta === consultaAtual.current) setBatidas(resposta.data);
+    } else setBatidas([]);
   }, [competencia, dataBatida]);
 
   useEffect(() => { if (usuarioId) void consultarEspelhoRh(Number(usuarioId)); }, [usuarioId, dataBatida, consultarEspelhoRh]);
@@ -128,8 +134,8 @@ export default function AdminPontoPage() {
       setOk('Batida corrigida com trilha auditável.');
       await consultarEspelhoRh(Number(usuarioId));
     } catch (erroCorrecao: unknown) {
-      const resposta = erroCorrecao as { response?: { status?: number } };
-      setErro(resposta.response?.status === 409 ? 'Batida alterada por outra pessoa; consulte novamente.' : 'Correção recusada.');
+      const resposta = erroCorrecao as { response?: { status?: number }, message?: string };
+      setErro(resposta.response?.status === 409 ? 'Batida alterada por outra pessoa; consulte novamente.' : resposta.message || 'Correção recusada.');
     }
   };
 

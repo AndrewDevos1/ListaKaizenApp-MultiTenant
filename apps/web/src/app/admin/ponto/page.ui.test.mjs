@@ -40,7 +40,7 @@ function iniciarApi() {
   return new Promise((resolve) => {
     apiServer = createServer((req, res) => {
       if (req.method === 'OPTIONS') {
-        res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, OPTIONS' });
+        res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS' });
         return res.end();
       }
       const url = new URL(req.url, 'http://localhost');
@@ -188,9 +188,10 @@ async function tecla(key, code, windowsVirtualKeyCode, modifiers = 0) {
 async function digitar(texto) {
   for (const char of texto) {
     const keyCode = char.charCodeAt(0);
-    await cdp.comando('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: char, code: `Digit${char}`, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode });
+    const code = /[a-z]/i.test(char) ? `Key${char.toUpperCase()}` : `Digit${char}`;
+    await cdp.comando('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: char, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode });
     await cdp.comando('Input.dispatchKeyEvent', { type: 'char', text: char, key: char, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode });
-    await cdp.comando('Input.dispatchKeyEvent', { type: 'keyUp', key: char, code: `Digit${char}`, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode });
+    await cdp.comando('Input.dispatchKeyEvent', { type: 'keyUp', key: char, code, windowsVirtualKeyCode: keyCode, nativeVirtualKeyCode: keyCode });
   }
 }
 

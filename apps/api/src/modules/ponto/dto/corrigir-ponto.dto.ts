@@ -6,12 +6,12 @@ export class CorrigirPontoDto {
   @Type(() => Number) @IsInt() @Min(1) versao: number;
   @IsString() @Matches(/\S/) @MaxLength(255) motivo: string;
   @IsOptional() @IsEnum(TipoPonto) tipo?: TipoPonto;
-  @IsOptional() @IsDateString() registradoEm?: string;
+  @IsOptional() @IsDateString() @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/) registradoEm?: string;
 }
 
 export class InserirPontoDto {
   @Type(() => Number) @IsInt() @Min(1) usuarioId: number;
   @IsString() @Matches(/\S/) @MaxLength(255) motivo: string;
   @IsEnum(TipoPonto) tipo: TipoPonto;
-  @IsDateString() registradoEm: string;
+  @IsDateString() @Matches(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/) registradoEm: string;
 }
