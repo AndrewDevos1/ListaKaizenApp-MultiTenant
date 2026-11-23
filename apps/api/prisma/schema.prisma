@@ -50,6 +50,13 @@ enum StatusPOPExecucao {
   CANCELADO
 }
 
+enum RecorrenciaPOP {
+  DIARIA
+  SEMANAL
+  MENSAL
+  SOB_DEMANDA
+}
+
 enum StatusCotacao {
   ABERTA
   FECHADA
@@ -142,6 +149,8 @@ model Restaurante {
   listaRapidas                        ListaRapida[]
   sugestoes                           SugestaoItem[]
   popTemplates                        POPTemplate[]
+  popCategorias                       POPCategoria[]
+  popListas                           POPLista[]
   popExecucoes                        POPExecucao[]
   notificacoes                        Notificacao[]
   conviteTokens                       ConviteToken[]
@@ -193,6 +202,7 @@ model Usuario {
   listasRapidasArquivadas             ListaRapida[]                        @relation("ListaRapidaArquivadoPor")
   sugestoes                           SugestaoItem[]
   popExecucoes                        POPExecucao[]
+  popListas                           POPListaColaborador[]
   notificacoes                        Notificacao[]
   entregasEpiRecebidas                EntregaEpi[]                         @relation("EntregaEpiFuncionario")
   entregasEpiCriadas                  EntregaEpi[]                         @relation("EntregaEpiCriador")
@@ -1017,6 +1027,7 @@ model POPTemplate {
   restaurante Restaurante   @relation(fields: [restauranteId], references: [id])
   passos      POPPasso[]
   execucoes   POPExecucao[]
+  tarefas     POPListaTarefa[]
 
   @@map("pop_templates")
 }
@@ -1031,6 +1042,88 @@ model POPPasso {
   execucaoItens POPExecucaoItem[]
 
   @@map("pop_passos")
+}
+
+model POPCategoria {
+  id            Int       @id @default(autoincrement())
+  restauranteId Int       @map("restaurante_id")
+  nome          String
+  criadoEm      DateTime  @default(now()) @map("criado_em")
+  atualizadoEm  DateTime  @updatedAt @map("atualizado_em")
+
+  restaurante Restaurante @relation(fields: [restauranteId], references: [id])
+  listas      POPLista[]
+
+  @@unique([restauranteId, nome])
+  @@map("pop_categorias")
+}
+
+model POPLista {
+  id            Int                   @id @default(autoincrement())
+  restauranteId Int                   @map("restaurante_id")
+  categoriaId   Int?                  @map("categoria_id")
+  nome          String
+  descricao     String?
+  recorrencia   RecorrenciaPOP        @default(DIARIA)
+  publico       Boolean               @default(false)
+  ativo         Boolean               @default(true)
+  deletado      Boolean               @default(false)
+  criadoEm      DateTime              @default(now()) @map("criado_em")
+  atualizadoEm  DateTime              @updatedAt @map("atualizado_em")
+
+  restaurante   Restaurante           @relation(fields: [restauranteId], references: [id])
+  categoria     POPCategoria?         @relation(fields: [categoriaId], references: [id], onDelete: SetNull)
+  tarefas       POPListaTarefa[]
+  historico     POPListaHistorico[]
+
+  @@index([restauranteId, categoriaId, deletado])
+
+  // ordem is list-local and snapshots stay in legacy POPExecucao.
+
+  // ponytail: history records list administration only; add actor snapshots if future compliance requires them.
+  colaboradores POPListaColaborador[]
+
+  @@unique([restauranteId, nome])
+  @@map("pop_listas")
+}
+
+model POPListaHistorico {
+  id            Int      @id @default(autoincrement())
+  listaId       Int      @map("lista_id")
+  restauranteId Int      @map("restaurante_id")
+  acao          String
+  detalhes      Json?
+  criadoEm      DateTime @default(now()) @map("criado_em")
+
+  lista POPLista @relation(fields: [listaId], references: [id], onDelete: Cascade)
+
+  @@index([listaId, criadoEm])
+  @@map("pop_lista_historico")
+}
+
+model POPListaTarefa {
+  id          Int         @id @default(autoincrement())
+  listaId     Int         @map("lista_id")
+  templateId  Int         @map("template_id")
+  ordem       Int         @default(0)
+  obrigatoria Boolean     @default(true)
+
+  lista    POPLista    @relation(fields: [listaId], references: [id], onDelete: Cascade)
+  template POPTemplate @relation(fields: [templateId], references: [id])
+
+  @@unique([listaId, templateId])
+  @@map("pop_lista_tarefas")
+}
+
+model POPListaColaborador {
+  listaId   Int      @map("lista_id")
+  usuarioId Int      @map("usuario_id")
+
+  lista   POPLista @relation(fields: [listaId], references: [id], onDelete: Cascade)
+  usuario Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@id([listaId, usuarioId])
+  @@map("pop_lista_colaboradores")
 }
 
 model POPExecucao {

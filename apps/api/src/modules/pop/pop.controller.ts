@@ -2,7 +2,9 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
+  HttpCode,
   Param,
   ParseIntPipe,
   Post,
@@ -19,6 +21,7 @@ import { AddPassoDto } from './dto/add-passo.dto';
 import { IniciarExecucaoDto } from './dto/iniciar-execucao.dto';
 import { MarcarPassoDto } from './dto/marcar-passo.dto';
 import { POPService } from './pop.service';
+import { AlterarColaboradorPOPListaDto, CreatePOPCategoriaDto, CreatePOPListaDto, ReorderPOPListaDto, UpdatePOPListaDto } from './dto/pop-list.dto';
 
 // ─── Admin Controller ────────────────────────────────────────────────────────
 
@@ -83,6 +86,43 @@ export class AdminPOPController {
     return this.service.deletePasso(passoId, restauranteId);
   }
 
+  @Post('categorias')
+  createCategoria(@TenantId() restauranteId: number, @Body() dto: CreatePOPCategoriaDto) { return this.service.createCategoria(restauranteId, dto); }
+
+  @Get('categorias')
+  listCategorias(@TenantId() restauranteId: number) { return this.service.listCategorias(restauranteId); }
+
+  @Post('listas')
+  createLista(@TenantId() restauranteId: number, @Body() dto: CreatePOPListaDto) { return this.service.createLista(restauranteId, dto); }
+
+  @Get('listas')
+  listListas(@TenantId() restauranteId: number) { return this.service.listListas(restauranteId); }
+
+  @Get('listas/excluidas')
+  listListasExcluidas(@TenantId() restauranteId: number) { return this.service.listListasExcluidas(restauranteId); }
+
+  @Get('listas/:id')
+  getLista(@Param('id', ParseIntPipe) id: number, @TenantId() restauranteId: number) { return this.service.getLista(id, restauranteId); }
+
+  @Put('listas/:id')
+  updateLista(@Param('id', ParseIntPipe) id: number, @TenantId() restauranteId: number, @Body() dto: UpdatePOPListaDto) { return this.service.updateLista(id, restauranteId, dto); }
+
+  @Put('listas/:id/reordenar')
+  reorderLista(@Param('id', ParseIntPipe) id: number, @TenantId() restauranteId: number, @Body() dto: ReorderPOPListaDto) { return this.service.reorderLista(id, restauranteId, dto); }
+
+  @Post('listas/:id/colaboradores')
+  addColaborador(@Param('id', ParseIntPipe) id: number, @TenantId() restauranteId: number, @Body() dto: AlterarColaboradorPOPListaDto) { return this.service.addColaborador(id, restauranteId, dto); }
+
+  @Delete('listas/:id/colaboradores/:usuarioId')
+  removeColaborador(@Param('id', ParseIntPipe) id: number, @Param('usuarioId', ParseIntPipe) usuarioId: number, @TenantId() restauranteId: number) { return this.service.removeColaborador(id, restauranteId, { usuarioId }); }
+
+  @Delete('listas/:id')
+  deleteLista(@Param('id', ParseIntPipe) id: number, @TenantId() restauranteId: number) { return this.service.deleteLista(id, restauranteId); }
+
+  @Post('listas/:id/restore')
+  @HttpCode(200)
+  restoreLista(@Param('id', ParseIntPipe) id: number, @TenantId() restauranteId: number) { return this.service.restoreLista(id, restauranteId); }
+
   @Get('execucoes')
   @ApiOperation({ summary: 'Listar todas as execuções POP do restaurante' })
   findAllExecucoes(@TenantId() restauranteId: number) {
@@ -113,6 +153,16 @@ export class CollaboratorPOPController {
     @TenantId() restauranteId: number,
   ) {
     return this.service.findOneTemplate(id, restauranteId);
+  }
+
+  @Get('listas')
+  listListas(@TenantId() restauranteId: number, @CurrentUser('id') userId: number) { return this.service.listListas(restauranteId, userId); }
+
+  @Get('listas/:id')
+  async getLista(@Param('id', ParseIntPipe) id: number, @TenantId() restauranteId: number, @CurrentUser('id') userId: number) {
+    const list = await this.service.getLista(id, restauranteId);
+    if (!list.publico && !list.colaboradores.some((row: { usuarioId: number }) => row.usuarioId === userId)) throw new ForbiddenException('Lista POP não atribuída');
+    return list;
   }
 
   @Post('execucoes')

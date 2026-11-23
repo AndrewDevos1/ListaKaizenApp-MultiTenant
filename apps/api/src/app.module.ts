@@ -23,6 +23,7 @@ import { CotacoesModule } from './modules/cotacoes/cotacoes.module';
 import { ListasRapidasModule } from './modules/listas-rapidas/listas-rapidas.module';
 import { ChecklistsModule } from './modules/checklists/checklists.module';
 import { ProntuariosModule } from './modules/prontuarios/prontuarios.module';
+import { POPModule } from './modules/pop/pop.module';
 
 @Module({
   imports: [
@@ -42,6 +43,7 @@ import { ProntuariosModule } from './modules/prontuarios/prontuarios.module';
     ListasRapidasModule,
     ChecklistsModule,
     ProntuariosModule,
+    POPModule,
     NotificacoesModule,
     ConvitesModule,
     LogsModule,

@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint src",
-    "test": "node --test src/lib/*.test.mjs src/app/admin/ponto/page.ui.test.mjs src/app/admin/submissoes/page.ui.test.mjs"
+    "test": "node --test src/lib/*.test.mjs src/app/admin/ponto/page.ui.test.mjs src/app/admin/pops/page.ui.test.mjs src/app/admin/submissoes/page.ui.test.mjs"
   },
   "dependencies": {
     "axios": "^1.7.0",
