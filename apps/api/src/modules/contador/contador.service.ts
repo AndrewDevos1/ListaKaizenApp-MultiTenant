@@ -35,7 +35,7 @@ export class ContadorService {
       await this.lock(tx, contadorId, restauranteId);
       await this.requireFuncionario(contadorId, restauranteId, funcionarioId, ContadorPermissao.PONTO, tx);
       const registros = await tx.registroPonto.findMany({ where: { usuarioId: funcionarioId, restauranteId, removidoEm: null, ...(inicio || fim ? { dataOperacional: { ...(inicio ? { gte: inicioDoDiaUtc(inicio) } : {}), ...(fim ? { lte: fimDoDiaUtc(fim) } : {}) } } : {}) }, orderBy: [{ registradoEm: 'desc' }, { id: 'desc' }] });
-      await tx.appLog.create({ data: { acao: 'CONTADOR_PONTO_CONSULTADO', entidade: 'Usuario', entidadeId: funcionarioId, restauranteId, usuarioId: contadorId } });
+      await tx.appLog.create({ data: { acao: 'CONTADOR_PONTO_CONSULTADO', entidade: 'Usuario', entidadeId: funcionarioId, restauranteId, usuarioId: contadorId, detalhes: { dataInicio: inicio?.toISOString().slice(0, 10), dataFim: fim?.toISOString().slice(0, 10) } } });
       return registros;
     });
   }
@@ -55,7 +55,7 @@ export class ContadorService {
     return this.prisma.$transaction(async (tx) => {
       await this.lock(tx, contadorId, restauranteId);
       await this.requireFuncionario(contadorId, restauranteId, funcionarioId, ContadorPermissao.DOCUMENTOS, tx);
-      const documentos = await this.documentosFuncionario.listar(restauranteId, funcionarioId);
+      const documentos = await this.documentosFuncionario.listar(restauranteId, funcionarioId, tx);
       await this.requireFuncionario(contadorId, restauranteId, funcionarioId, ContadorPermissao.DOCUMENTOS, tx);
       await tx.appLog.create({ data: { acao: 'CONTADOR_DOCUMENTOS_CONSULTADOS', entidade: 'Usuario', entidadeId: funcionarioId, restauranteId, usuarioId: contadorId } });
       return documentos;
@@ -66,7 +66,7 @@ export class ContadorService {
     return this.prisma.$transaction(async (tx) => {
       await this.lock(tx, contadorId, restauranteId);
       await this.requireFuncionario(contadorId, restauranteId, funcionarioId, ContadorPermissao.DOCUMENTOS, tx);
-      const documento = await this.documentosFuncionario.obter(restauranteId, funcionarioId, documentoId, contadorId);
+      const documento = await this.documentosFuncionario.obter(restauranteId, funcionarioId, documentoId, contadorId, tx);
       await this.requireFuncionario(contadorId, restauranteId, funcionarioId, ContadorPermissao.DOCUMENTOS, tx);
       await tx.appLog.create({ data: { acao: 'CONTADOR_DOCUMENTO_BAIXADO', entidade: 'DocumentoFuncionario', entidadeId: documentoId, restauranteId, usuarioId: contadorId, detalhes: { funcionarioId } } });
       return documento;
@@ -85,7 +85,7 @@ export class ContadorService {
       await tx.contadorRestaurante.upsert({ where: { contadorId_restauranteId: { contadorId, restauranteId } }, create: { contadorId, restauranteId, permissoes: permissions }, update: { permissoes: permissions } });
       if (!permissions.length) {
         await tx.contadorFuncionario.deleteMany({ where: { contadorId, restauranteId } });
-        await tx.appLog.create({ data: { acao: 'CONTADOR_ACESSO_REVOGADO', entidade: 'ContadorRestaurante', restauranteId, usuarioId: adminId, detalhes: { contadorId } } });
+        await tx.appLog.create({ data: { acao: 'CONTADOR_ACESSO_REVOGADO', entidade: 'ContadorRestaurante', restauranteId, usuarioId: adminId, detalhes: { contadorId, funcionarioId, permissoes: permissions, revoked: true } } });
         return { contadorId, restauranteId, permissoes: permissions };
       }
       const vinculo = await tx.contadorFuncionario.upsert({ where: { contadorId_restauranteId_funcionarioId: { contadorId, restauranteId, funcionarioId } }, create: { contadorId, restauranteId, funcionarioId }, update: {} });

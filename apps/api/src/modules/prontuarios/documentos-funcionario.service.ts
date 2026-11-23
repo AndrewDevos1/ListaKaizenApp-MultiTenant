@@ -4,6 +4,7 @@ import { constants } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import { basename, extname, isAbsolute, resolve } from 'node:path';
 import type { FileHandle } from 'node:fs/promises';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 
 type Upload = Pick<Express.Multer.File, 'originalname' | 'mimetype' | 'size' | 'buffer'>;
@@ -97,18 +98,18 @@ export class DocumentosFuncionarioService {
     }
   }
 
-  async listar(restauranteId: number, funcionarioId: number) {
+  async listar(restauranteId: number, funcionarioId: number, prisma: PrismaService | Prisma.TransactionClient = this.prisma) {
     const root = await this.root(); await root.close();
-    const funcionario = await this.prisma.usuario.findFirst({ where: { id: funcionarioId, restauranteId, role: 'COLLABORATOR' }, select: { id: true } });
+    const funcionario = await prisma.usuario.findFirst({ where: { id: funcionarioId, restauranteId, role: 'COLLABORATOR' }, select: { id: true } });
     if (!funcionario) throw new NotFoundException('Funcionário não encontrado para este restaurante');
-    return (await this.prisma.documentoFuncionario.findMany({ where: { restauranteId, funcionarioId }, select: { id: true, nome: true, mimeType: true, tamanho: true, criadoEm: true }, orderBy: { criadoEm: 'desc' } })).map((d) => this.publico(d));
+    return (await prisma.documentoFuncionario.findMany({ where: { restauranteId, funcionarioId }, select: { id: true, nome: true, mimeType: true, tamanho: true, criadoEm: true }, orderBy: { criadoEm: 'desc' } })).map((d) => this.publico(d));
   }
 
-  async obter(restauranteId: number, funcionarioId: number, documentoId: number, atorId: number) {
+  async obter(restauranteId: number, funcionarioId: number, documentoId: number, atorId: number, prisma: PrismaService | Prisma.TransactionClient = this.prisma) {
     const root = await this.root();
     let documento: { id: number; storageKey: string; nome: string; mimeType: string; sha256: string }; let bytes: Buffer; let handles: FileHandle[] | undefined;
     try {
-      const found = await this.prisma.documentoFuncionario.findFirst({ where: { id: documentoId, restauranteId, funcionarioId }, select: { id: true, storageKey: true, nome: true, mimeType: true, sha256: true } });
+      const found = await prisma.documentoFuncionario.findFirst({ where: { id: documentoId, restauranteId, funcionarioId }, select: { id: true, storageKey: true, nome: true, mimeType: true, sha256: true } });
       if (!found) throw new NotFoundException('Documento não encontrado');
       documento = found;
       try {
@@ -123,7 +124,7 @@ export class DocumentosFuncionarioService {
       if (handles) await this.close(handles.slice(1));
       await root.close();
     }
-    await this.prisma.appLog.create({ data: { acao: 'DOCUMENTO_FUNCIONARIO_ACESSADO', entidade: 'DocumentoFuncionario', entidadeId: documento.id, restauranteId, usuarioId: atorId, detalhes: { funcionarioId } } });
+    await prisma.appLog.create({ data: { acao: 'DOCUMENTO_FUNCIONARIO_ACESSADO', entidade: 'DocumentoFuncionario', entidadeId: documento.id, restauranteId, usuarioId: atorId, detalhes: { funcionarioId } } });
     return { bytes, nome: documento.nome, mimeType: documento.mimeType, sha256: documento.sha256 };
   }
 

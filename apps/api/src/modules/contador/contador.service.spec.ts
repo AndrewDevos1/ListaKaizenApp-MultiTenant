@@ -46,14 +46,21 @@ describe('ContadorService', () => {
     tx.contadorFuncionario.findFirst.mockResolvedValue({ id: 1 });
     documentos.obter.mockResolvedValue({ bytes: Buffer.from('x') });
     await expect(service.obterDocumento(7, 10, 99, 3)).resolves.toEqual({ bytes: Buffer.from('x') });
-    expect(documentos.obter).toHaveBeenCalledWith(10, 99, 3, 7);
+    expect(documentos.obter).toHaveBeenCalledWith(10, 99, 3, 7, tx);
   });
 
-  it('revoga todos os vínculos em uma transação quando permissões são vazias', async () => {
+  it('audita escopo do período consultado em PONTO', async () => {
+    tx.contadorFuncionario.findFirst.mockResolvedValue({ id: 1 });
+    tx.registroPonto.findMany.mockResolvedValue([]);
+    await service.ponto(7, 10, 99, new Date('2026-11-01T00:00:00.000Z'), new Date('2026-11-30T00:00:00.000Z'));
+    expect(tx.appLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ acao: 'CONTADOR_PONTO_CONSULTADO', detalhes: { dataInicio: '2026-11-01', dataFim: '2026-11-30' } }) }));
+  });
+
+  it('audita revogação com funcionário, permissões e estado revoked', async () => {
     tx.usuario.findFirst.mockResolvedValueOnce({ id: 2, role: 'ADMIN' }).mockResolvedValueOnce({ id: 7, role: 'CONTADOR' });
     await service.configurarVinculo(2, 10, 7, 99, [] as any);
     expect(tx.$executeRaw).toHaveBeenCalled();
     expect(tx.contadorFuncionario.deleteMany).toHaveBeenCalledWith({ where: { contadorId: 7, restauranteId: 10 } });
-    expect(tx.appLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ acao: 'CONTADOR_ACESSO_REVOGADO' }) }));
+    expect(tx.appLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ acao: 'CONTADOR_ACESSO_REVOGADO', detalhes: { contadorId: 7, funcionarioId: 99, permissoes: [], revoked: true } }) }));
   });
 });
