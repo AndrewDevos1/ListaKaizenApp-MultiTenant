@@ -64,6 +64,100 @@ describe('Auth and password reset (e2e)', () => {
     if (prisma) { await truncateAllTables(prisma); await prisma.$disconnect(); }
   });
 
+  it('autoaprova registro por convite e ignora tenant enviado pelo cliente', async () => {
+    const convite = await prisma.conviteToken.create({
+      data: {
+        token: 'convite-autoaprova-e2e',
+        email: 'convidado@e2e.local',
+        restauranteId: restauranteA,
+        role: UserRole.ADMIN,
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/register')
+      .send({
+        nome: 'Convidado',
+        email: convite.email,
+        username: 'convidado_auto',
+        senha,
+        conviteToken: convite.token,
+        restauranteId: restauranteB,
+        role: UserRole.SUPER_ADMIN,
+      })
+      .expect(201);
+
+    const user = await prisma.usuario.findUniqueOrThrow({ where: { email: convite.email! } });
+    expect(user).toMatchObject({
+      aprovado: true,
+      role: UserRole.ADMIN,
+      restauranteId: restauranteA,
+    });
+    await expect(prisma.conviteToken.findUniqueOrThrow({ where: { id: convite.id } })).resolves.toMatchObject({ usado: true });
+    await login(convite.email!).expect(201);
+  });
+
+  it('mantém registro sem convite pendente e bloqueia seu login', async () => {
+    await request(app.getHttpServer()).post('/api/v1/auth/register').send({
+      nome: 'Pendente novo', email: 'sem.convite@e2e.local', username: 'sem_convite', senha,
+    }).expect(201);
+    await expect(prisma.usuario.findUniqueOrThrow({ where: { email: 'sem.convite@e2e.local' } }))
+      .resolves.toMatchObject({ aprovado: false });
+    await login('sem.convite@e2e.local').expect(401);
+  });
+
+  it('rejeita convite vencido, revogado, usado e email diferente sem criar conta', async () => {
+    const expirado = await prisma.conviteToken.create({
+      data: { token: 'expirado-e2e', restauranteId: restauranteA, expiresAt: new Date(Date.now() - 1) },
+    });
+    const revogado = await prisma.conviteToken.create({
+      data: { token: 'revogado-e2e', restauranteId: restauranteA, usado: true, expiresAt: new Date(Date.now() + 60_000) },
+    });
+    const vinculado = await prisma.conviteToken.create({
+      data: { token: 'email-vinculado-e2e', email: 'destino@e2e.local', restauranteId: restauranteA, expiresAt: new Date(Date.now() + 60_000) },
+    });
+
+    for (const [token, email] of [[expirado.token, 'expirado@e2e.local'], [revogado.token, 'revogado@e2e.local'], [vinculado.token, 'outro@e2e.local']]) {
+      await request(app.getHttpServer()).post('/api/v1/auth/register').send({
+        nome: 'Rejeitado', email, username: `u_${email.split('@')[0]}`, senha, conviteToken: token,
+      }).expect(400);
+      await expect(prisma.usuario.findUnique({ where: { email } })).resolves.toBeNull();
+    }
+  });
+
+  it('consome convite uma única vez em corrida e cria no máximo uma conta', async () => {
+    const convite = await prisma.conviteToken.create({
+      data: { token: 'corrida-e2e', restauranteId: restauranteA, role: UserRole.COLLABORATOR, expiresAt: new Date(Date.now() + 60_000) },
+    });
+    const register = (email: string, username: string) => request(app.getHttpServer()).post('/api/v1/auth/register').send({
+      nome: username, email, username, senha, conviteToken: convite.token,
+    });
+    const responses = await Promise.all([
+      register('corrida-1@e2e.local', 'corrida_1'),
+      register('corrida-2@e2e.local', 'corrida_2'),
+    ]);
+    expect(responses.filter((response) => response.status === 201)).toHaveLength(1);
+    expect(responses.filter((response) => [400, 409].includes(response.status))).toHaveLength(1);
+    await expect(prisma.usuario.count({ where: { email: { in: ['corrida-1@e2e.local', 'corrida-2@e2e.local'] } } })).resolves.toBe(1);
+  });
+
+  it('isola emissão e revogação de convites entre tenants', async () => {
+    const issued = await request(app.getHttpServer()).post('/api/v1/admin/convites')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ role: UserRole.ADMIN, expiresInDays: 1 }).expect(201);
+    const conviteA = await prisma.conviteToken.findUniqueOrThrow({ where: { token: issued.body.token } });
+    expect(conviteA.restauranteId).toBe(restauranteA);
+
+    const conviteB = await prisma.conviteToken.create({
+      data: { token: 'tenant-b-e2e', restauranteId: restauranteB, expiresAt: new Date(Date.now() + 60_000) },
+    });
+    await request(app.getHttpServer()).put(`/api/v1/admin/convites/${conviteB.id}/revogar`)
+      .set('Authorization', `Bearer ${adminAToken}`).expect(404);
+    await expect(prisma.conviteToken.findUniqueOrThrow({ where: { id: conviteB.id } }))
+      .resolves.toMatchObject({ usado: false });
+  });
+
   it('authenticates exact persisted email and case-sensitive username identifiers', async () => {
     await login(alvoA.email).expect(201);
     await login(alvoA.username).expect(201);

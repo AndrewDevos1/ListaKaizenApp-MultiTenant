@@ -4,11 +4,10 @@ import {
   UnauthorizedException,
   BadRequestException,
 } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
+import { Prisma, UserRole } from '@prisma/client';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { PrismaService } from '../../prisma/prisma.service';
-import { ConvitesService } from '../convites/convites.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
@@ -29,7 +28,6 @@ export class AuthService {
   constructor(
     private prisma: PrismaService,
     private jwtService: JwtService,
-    private convitesService: ConvitesService,
   ) {}
 
   private createDefaultNavbarLayoutMap(): NavbarLayoutMap {
@@ -141,58 +139,62 @@ export class AuthService {
   }
 
   async register(dto: RegisterDto) {
-    // Se há token de convite, valida antes de criar o usuário
-    let convite: Awaited<ReturnType<ConvitesService['validar']>> | null = null;
-    if (dto.conviteToken) {
-      convite = await this.convitesService.validar(dto.conviteToken);
-    }
+    const senha = await bcrypt.hash(dto.senha, 10);
 
-    const existing = await this.prisma.usuario.findUnique({
-      where: { email: dto.email },
-    });
-    if (existing) {
-      throw new ConflictException('Email já cadastrado');
-    }
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const existing = await tx.usuario.findUnique({ where: { email: dto.email } });
+        if (existing) throw new ConflictException('Email já cadastrado');
 
-    if (dto.username) {
-      const existingUsername = await this.prisma.usuario.findUnique({
-        where: { username: dto.username },
+        if (dto.username) {
+          const existingUsername = await tx.usuario.findUnique({ where: { username: dto.username } });
+          if (existingUsername) throw new ConflictException('Username já em uso');
+        }
+
+        let convite: { restauranteId: number | null; role: UserRole } | null = null;
+        if (dto.conviteToken) {
+          const token = await tx.conviteToken.findUnique({ where: { token: dto.conviteToken } });
+          if (!token || token.usado || token.expiresAt <= new Date()) {
+            throw new BadRequestException('Convite inválido, expirado ou já utilizado');
+          }
+          if (token.email && token.email !== dto.email) {
+            throw new BadRequestException('O email não corresponde ao convite');
+          }
+
+          const consumed = await tx.conviteToken.updateMany({
+            where: { id: token.id, usado: false, expiresAt: { gt: new Date() } },
+            data: { usado: true },
+          });
+          if (consumed.count !== 1) {
+            throw new ConflictException('Convite já utilizado');
+          }
+          convite = token;
+        }
+
+        const user = await tx.usuario.create({
+          data: {
+            nome: dto.nome,
+            email: dto.email,
+            username: dto.username,
+            senha,
+            restauranteId: convite?.restauranteId ?? dto.restauranteId ?? null,
+            ...(convite ? { role: convite.role, aprovado: true } : {}),
+          },
+        });
+
+        return {
+          message: convite
+            ? 'Registro realizado com sucesso. Sua conta já está aprovada.'
+            : 'Registro realizado com sucesso. Aguarde aprovação do administrador.',
+          user: { id: user.id, nome: user.nome, email: user.email },
+        };
       });
-      if (existingUsername) {
-        throw new ConflictException('Username já em uso');
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException('Email ou username já cadastrado');
       }
+      throw error;
     }
-
-    const hashedPassword = await bcrypt.hash(dto.senha, 10);
-
-    // Se tem convite, pega restauranteId e role do convite
-    const restauranteId = convite?.restauranteId ?? dto.restauranteId ?? null;
-    const role = convite?.role ?? undefined;
-
-    const user = await this.prisma.usuario.create({
-      data: {
-        nome: dto.nome,
-        email: dto.email,
-        username: dto.username,
-        senha: hashedPassword,
-        restauranteId,
-        ...(role ? { role } : {}),
-      },
-    });
-
-    // Marca o convite como usado
-    if (convite && dto.conviteToken) {
-      await this.convitesService.usar(dto.conviteToken, user.id);
-    }
-
-    return {
-      message: 'Registro realizado com sucesso. Aguarde aprovação do administrador.',
-      user: {
-        id: user.id,
-        nome: user.nome,
-        email: user.email,
-      },
-    };
   }
 
   async login(dto: LoginDto) {

@@ -5,7 +5,7 @@ describe('AuthService', () => {
     const prisma = {
       usuario: { findMany: jest.fn().mockResolvedValue([]) },
     } as any;
-    const service = new AuthService(prisma, {} as any, {} as any);
+    const service = new AuthService(prisma, {} as any);
 
     await expect(service.login({ email: 'ANA@EXAMPLE.COM', senha: 'senha' })).rejects.toThrow('Credenciais inválidas');
     expect(prisma.usuario.findMany).toHaveBeenLastCalledWith({
@@ -30,7 +30,7 @@ describe('AuthService', () => {
         }),
       },
     } as any;
-    const service = new AuthService(prisma, {} as any, {} as any);
+    const service = new AuthService(prisma, {} as any);
 
     await expect(service.getProfile(7)).resolves.toMatchObject({
       restauranteId: 3,
