@@ -34,7 +34,7 @@ self.addEventListener('notificationclick', (event) => {
 self.addEventListener('fetch', (event) => {
   const request = event.request;
   const url = new URL(request.url);
-  const staticAsset = request.method === 'GET' && url.origin === self.location.origin && !request.headers.has('authorization') && isStaticAsset(url);
+  const staticAsset = request.method === 'GET' && request.mode !== 'navigate' && url.origin === self.location.origin && !request.headers.has('authorization') && isStaticAsset(url);
   if (!staticAsset) return;
   event.respondWith(fetch(request).then(async (response) => {
     if (response.ok) await cacheResponse(await caches.open(CACHE_NAME), request, response.clone());
