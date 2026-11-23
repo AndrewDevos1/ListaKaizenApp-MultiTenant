@@ -1,48 +1,18 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { Alert, ListGroup, Spinner } from "react-bootstrap";
+import { Alert, Button, Form, ListGroup, Spinner } from "react-bootstrap";
 import api, { getApiErrorMessage } from "@/lib/api";
-type List = {
-  id: number;
-  nome: string;
-  descricao?: string;
-  recorrencia: string;
-  tarefas: { template: { nome: string } }[];
-};
+
+type Item = { id: number; obrigatoria: boolean; concluido: boolean; medicao?: string; unidade?: string; desvio?: string; acaoCorretiva?: string; snapshot: { nome: string }; historico: { id: number; criadoEm: string }[] };
+type Execution = { id: number; status: string; itens: Item[] };
+type List = { id: number; nome: string; descricao?: string; recorrencia: string; tarefas: { template: { nome: string } }[] };
+
 export default function POPsCollaboratorPage() {
-  const [lists, setLists] = useState<List[]>([]),
-    [error, setError] = useState(""),
-    [loading, setLoading] = useState(true);
-  const load = useCallback(async () => {
-    try {
-      setLoading(true);
-      setLists((await api.get("/v1/collaborator/pop/listas")).data);
-    } catch (e) {
-      setError(getApiErrorMessage(e, "Erro ao carregar POPs"));
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-  useEffect(() => {
-    load();
-  }, [load]);
-  return (
-    <main className="container py-4">
-      <h1>Meus POPs</h1>
-      {error && <Alert variant="danger">{error}</Alert>}
-      {loading ? (
-        <Spinner animation="border" />
-      ) : (
-        <ListGroup>
-          {lists.map((l) => (
-            <ListGroup.Item key={l.id}>
-              <strong>{l.nome}</strong> · {l.recorrencia}
-              <div>{l.tarefas.map((t) => t.template.nome).join(" › ")}</div>
-              {l.descricao && <small>{l.descricao}</small>}
-            </ListGroup.Item>
-          ))}
-        </ListGroup>
-      )}
-    </main>
-  );
+  const [lists, setLists] = useState<List[]>([]), [execution, setExecution] = useState<Execution | null>(null), [error, setError] = useState(""), [loading, setLoading] = useState(true);
+  const load = useCallback(async () => { try { setLoading(true); setLists((await api.get("/v1/collaborator/pop/listas")).data); } catch (e) { setError(getApiErrorMessage(e, "Erro ao carregar POPs")); } finally { setLoading(false); } }, []);
+  useEffect(() => { load(); }, [load]);
+  const start = async (listId: number) => { try { setError(""); setExecution((await api.post(`/v1/collaborator/pop/listas/${listId}/execucoes`)).data); } catch (e) { setError(getApiErrorMessage(e, "Erro ao iniciar execução")); } };
+  const update = async (item: Item, patch: Partial<Item>) => { if (!execution) return; try { const { data } = await api.put(`/v1/collaborator/pop/listas/execucoes/${execution.id}/itens/${item.id}`, { concluido: patch.concluido ?? item.concluido, medicao: patch.medicao === "" ? undefined : patch.medicao ?? item.medicao, unidade: patch.unidade ?? item.unidade, desvio: patch.desvio ?? item.desvio, acaoCorretiva: patch.acaoCorretiva ?? item.acaoCorretiva }); setExecution({ ...execution, itens: execution.itens.map(value => value.id === item.id ? { ...value, ...data } : value) }); } catch (e) { setError(getApiErrorMessage(e, "Erro ao registrar tarefa")); } };
+  const conclude = async () => { if (!execution) return; try { setExecution((await api.put(`/v1/collaborator/pop/listas/execucoes/${execution.id}/concluir`)).data); } catch (e) { setError(getApiErrorMessage(e, "Não foi possível concluir")); } };
+  return <main className="container py-4"><h1>Meus POPs</h1>{error && <Alert variant="danger">{error}</Alert>}{loading ? <Spinner animation="border" /> : <ListGroup>{lists.map(l => <ListGroup.Item key={l.id}><strong>{l.nome}</strong> · {l.recorrencia}<div>{l.tarefas.map(t => t.template.nome).join(" › ")}</div>{l.descricao && <small>{l.descricao}</small>}<Button className="ms-2" size="sm" onClick={() => start(l.id)}>Iniciar execução</Button></ListGroup.Item>)}</ListGroup>}{execution && <section className="mt-4" aria-label="Execução POP"><h2>Execução #{execution.id} · {execution.status}</h2>{execution.itens.map(item => <Form key={item.id} className="border rounded p-3 mb-2"><Form.Check label={`${item.snapshot.nome}${item.obrigatoria ? " (obrigatória)" : " (opcional)"}`} checked={item.concluido} disabled={execution.status !== "EM_ANDAMENTO"} onChange={e => update(item, { concluido: e.target.checked })}/><Form.Control className="mt-2" aria-label={`Medição ${item.snapshot.nome}`} type="number" value={item.medicao ?? ""} disabled={execution.status !== "EM_ANDAMENTO"} onChange={e => update(item, { medicao: e.target.value })}/><Form.Control className="mt-2" aria-label={`Unidade ${item.snapshot.nome}`} value={item.unidade ?? ""} disabled={execution.status !== "EM_ANDAMENTO"} onChange={e => update(item, { unidade: e.target.value })}/><Form.Control className="mt-2" aria-label={`Desvio ${item.snapshot.nome}`} value={item.desvio ?? ""} disabled={execution.status !== "EM_ANDAMENTO"} onChange={e => update(item, { desvio: e.target.value })}/><Form.Control className="mt-2" aria-label={`Ação corretiva ${item.snapshot.nome}`} value={item.acaoCorretiva ?? ""} disabled={execution.status !== "EM_ANDAMENTO"} onChange={e => update(item, { acaoCorretiva: e.target.value })}/><small>Histórico: {item.historico.length} registro(s)</small></Form>)}<Button disabled={execution.status !== "EM_ANDAMENTO"} onClick={conclude}>Concluir execução</Button></section>}</main>;
 }

@@ -22,6 +22,7 @@ import { AddPassoDto } from './dto/add-passo.dto';
 import { IniciarExecucaoDto } from './dto/iniciar-execucao.dto';
 import { MarcarPassoDto } from './dto/marcar-passo.dto';
 import { POPService } from './pop.service';
+import { UpdatePOPListaExecucaoItemDto } from './dto/update-pop-list-execution-item.dto';
 import { AlterarColaboradorPOPListaDto, CreatePOPCategoriaDto, CreatePOPListaDto, ReorderPOPListaDto, UpdatePOPListaDto } from './dto/pop-list.dto';
 
 // ─── Admin Controller ────────────────────────────────────────────────────────
@@ -233,6 +234,18 @@ export class CollaboratorPOPController {
     this.requireCollaborator(role);
     return this.service.cancelarExecucao(id, userId, restauranteId);
   }
+
+  @Post('listas/:listaId/execucoes')
+  iniciarExecucaoLista(@Param('listaId', ParseIntPipe) listaId: number, @TenantId() restauranteId: number, @CurrentUser('id') userId: number, @CurrentUser('role') role: string) { this.requireCollaborator(role); return this.service.iniciarExecucaoLista(listaId, userId, restauranteId); }
+
+  @Get('listas/execucoes/:id')
+  getExecucaoLista(@Param('id', ParseIntPipe) id: number, @TenantId() restauranteId: number, @CurrentUser('id') userId: number, @CurrentUser('role') role: string) { this.requireCollaborator(role); return this.service.findListaExecucao(id, userId, restauranteId); }
+
+  @Put('listas/execucoes/:id/itens/:itemId')
+  atualizarItemLista(@Param('id', ParseIntPipe) id: number, @Param('itemId', ParseIntPipe) itemId: number, @TenantId() restauranteId: number, @CurrentUser('id') userId: number, @CurrentUser('role') role: string, @Body() dto: UpdatePOPListaExecucaoItemDto) { this.requireCollaborator(role); return this.service.atualizarItemLista(id, itemId, userId, restauranteId, dto); }
+
+  @Put('listas/execucoes/:id/concluir')
+  concluirExecucaoLista(@Param('id', ParseIntPipe) id: number, @TenantId() restauranteId: number, @CurrentUser('id') userId: number, @CurrentUser('role') role: string) { this.requireCollaborator(role); return this.service.concluirExecucaoLista(id, userId, restauranteId); }
 
   private requireCollaborator(role: string) {
     if (role !== 'COLLABORATOR') throw new ForbiddenException('Apenas colaboradores podem alterar execuções POP');

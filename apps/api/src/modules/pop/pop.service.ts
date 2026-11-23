@@ -11,6 +11,7 @@ import { UpdatePOPTemplateDto } from './dto/update-pop-template.dto';
 import { AddPassoDto } from './dto/add-passo.dto';
 import { IniciarExecucaoDto } from './dto/iniciar-execucao.dto';
 import { MarcarPassoDto } from './dto/marcar-passo.dto';
+import { UpdatePOPListaExecucaoItemDto } from './dto/update-pop-list-execution-item.dto';
 import { AlterarColaboradorPOPListaDto, CreatePOPCategoriaDto, CreatePOPListaDto, ReorderPOPListaDto, UpdatePOPListaDto } from './dto/pop-list.dto';
 
 
@@ -336,4 +337,44 @@ export class POPService {
       },
     });
   }
+
+  async iniciarExecucaoLista(listaId: number, usuarioId: number, restauranteId: number) {
+    return this.prisma.$transaction(async tx => {
+      const lista = await tx.pOPLista.findFirst({ where: { id: listaId, restauranteId, deletado: false, ativo: true, OR: [{ publico: true }, { colaboradores: { some: { usuarioId } } }] }, include: { tarefas: { include: { template: { include: { passos: { orderBy: { ordem: 'asc' } } } } }, orderBy: { ordem: 'asc' } } } });
+      if (!lista) throw new NotFoundException('Lista POP não encontrada');
+      const snapshot = { nome: lista.nome, descricao: lista.descricao, recorrencia: lista.recorrencia };
+      return tx.pOPListaExecucao.create({ data: { listaId, usuarioId, restauranteId, snapshot, itens: { create: lista.tarefas.map(t => ({ templateId: t.templateId, obrigatoria: t.obrigatoria, ordem: t.ordem, snapshot: { nome: t.template.nome, descricao: t.template.descricao, tipo: t.template.tipo, passos: t.template.passos.map(p => ({ descricao: p.descricao, ordem: p.ordem })) } })) } }, include: { itens: { include: { historico: true }, orderBy: { ordem: 'asc' } } } });
+    });
+  }
+
+  async findListaExecucao(id: number, usuarioId: number, restauranteId: number) {
+    const execution = await this.prisma.pOPListaExecucao.findFirst({ where: { id, usuarioId, restauranteId }, include: { itens: { include: { historico: { orderBy: { criadoEm: 'asc' } } }, orderBy: { ordem: 'asc' } } } });
+    if (!execution) throw new NotFoundException('Execução POP não encontrada');
+    return execution;
+  }
+
+  async atualizarItemLista(execucaoId: number, itemId: number, usuarioId: number, restauranteId: number, dto: UpdatePOPListaExecucaoItemDto) {
+    return this.prisma.$transaction(async tx => {
+      const [execution] = await tx.$queryRaw<Array<{ status: StatusPOPExecucao }>>`SELECT "status" FROM "pop_lista_execucoes" WHERE "id"=${execucaoId} AND "usuario_id"=${usuarioId} AND "restaurante_id"=${restauranteId} FOR UPDATE`;
+      if (!execution) throw new NotFoundException('Execução POP não encontrada');
+      if (execution.status !== StatusPOPExecucao.EM_ANDAMENTO) throw new BadRequestException('Execução concluída é imutável');
+      const item = await tx.pOPListaExecucaoItem.findFirst({ where: { id: itemId, execucaoId } });
+      if (!item) throw new NotFoundException('Item POP não encontrado');
+      const data = { concluido: dto.concluido, ...(dto.medicao !== undefined ? { medicao: dto.medicao } : {}), ...(dto.unidade !== undefined ? { unidade: dto.unidade } : {}), ...(dto.desvio !== undefined ? { desvio: dto.desvio } : {}), ...(dto.acaoCorretiva !== undefined ? { acaoCorretiva: dto.acaoCorretiva } : {}) };
+      const updated = await tx.pOPListaExecucaoItem.update({ where: { id: itemId }, data });
+      await tx.pOPListaExecucaoItemHistorico.create({ data: { itemId, usuarioId, dados: { antes: { concluido: item.concluido, medicao: item.medicao, unidade: item.unidade, desvio: item.desvio, acaoCorretiva: item.acaoCorretiva }, depois: { concluido: updated.concluido, medicao: updated.medicao, unidade: updated.unidade, desvio: updated.desvio, acaoCorretiva: updated.acaoCorretiva } } } });
+      return updated;
+    });
+  }
+
+  async concluirExecucaoLista(id: number, usuarioId: number, restauranteId: number) {
+    return this.prisma.$transaction(async tx => {
+      const [execution] = await tx.$queryRaw<Array<{ status: StatusPOPExecucao }>>`SELECT "status" FROM "pop_lista_execucoes" WHERE "id"=${id} AND "usuario_id"=${usuarioId} AND "restaurante_id"=${restauranteId} FOR UPDATE`;
+      if (!execution) throw new NotFoundException('Execução POP não encontrada');
+      if (execution.status !== StatusPOPExecucao.EM_ANDAMENTO) throw new BadRequestException('Apenas execuções EM_ANDAMENTO podem ser concluídas');
+      if (await tx.pOPListaExecucaoItem.count({ where: { execucaoId: id, obrigatoria: true, concluido: false } })) throw new BadRequestException('Existem tarefas obrigatórias pendentes');
+      return tx.pOPListaExecucao.update({ where: { id }, data: { status: StatusPOPExecucao.CONCLUIDO, concluidoEm: new Date() }, include: { itens: { include: { historico: true }, orderBy: { ordem: 'asc' } } } });
+    });
+  }
+
 }

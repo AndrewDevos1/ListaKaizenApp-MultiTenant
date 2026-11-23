@@ -155,3 +155,33 @@ d('POPs #91 and legacy contracts (HTTP + PostgreSQL)', () => {
     await api().get(`/api/v1/admin/pop/listas/${list.body.id}`).set(auth(adminToken)).expect(200);
   });
 });
+
+d('#116 list operational execution', () => {
+  let app: INestApplication; let prisma: PrismaService; let jwt: JwtService; let tenant: number; let otherTenant: number; let admin: string; let col: string; let other: string;
+  const api = () => request(app.getHttpServer()); const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
+  beforeAll(async () => { process.env.DATABASE_URL = url; process.env.JWT_SECRET = 'test-secret'; const module = await Test.createTestingModule({ imports: [AppModule] }).compile(); app = module.createNestApplication(); app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })); app.setGlobalPrefix('api'); await app.init(); prisma = app.get(PrismaService); jwt = app.get(JwtService); const n=Date.now(); tenant=(await prisma.restaurante.create({data:{nome:`POP116 ${n}`}})).id; otherTenant=(await prisma.restaurante.create({data:{nome:`POP116B ${n}`}})).id; const [a,c,o]=await Promise.all([prisma.usuario.create({data:{nome:'A',email:`116a${n}@t`,senha:'x',role:'ADMIN',aprovado:true,restauranteId:tenant}}),prisma.usuario.create({data:{nome:'C',email:`116c${n}@t`,senha:'x',role:'COLLABORATOR',aprovado:true,restauranteId:tenant}}),prisma.usuario.create({data:{nome:'O',email:`116o${n}@t`,senha:'x',role:'COLLABORATOR',aprovado:true,restauranteId:otherTenant}})]); admin=jwt.sign({sub:a.id,role:'ADMIN',restauranteId:tenant}); col=jwt.sign({sub:c.id,role:'COLLABORATOR',restauranteId:tenant}); other=jwt.sign({sub:o.id,role:'COLLABORATOR',restauranteId:otherTenant}); }); afterAll(async()=>app?.close());
+  it('requires all required tasks, preserves measurement/deviation/action history and tenant ownership', async () => {
+    const [t, t2] = await Promise.all(['temperatura', 'limpar'].map(nome => api().post('/api/v1/admin/pop/templates').set(auth(admin)).send({ nome: `116 ${nome}`, tipo: 'OPERACIONAL', passos: [{ descricao: nome, ordem: 1 }] }).expect(201)));
+    const list=await api().post('/api/v1/admin/pop/listas').set(auth(admin)).send({nome:'116 lista',templateIds:[t.body.id, t2.body.id],publico:true}).expect(201);
+    const run=await api().post(`/api/v1/collaborator/pop/listas/${list.body.id}/execucoes`).set(auth(col)).expect(201);
+    await api().put(`/api/v1/collaborator/pop/listas/execucoes/${run.body.id}/concluir`).set(auth(col)).expect(400);
+    const item=run.body.itens[0]; await api().put(`/api/v1/collaborator/pop/listas/execucoes/${run.body.id}/itens/${item.id}`).set(auth(col)).send({concluido:true,medicao:4.2,unidade:'C',desvio:'fora',acaoCorretiva:'ajustado'}).expect(200);
+    await api().put(`/api/v1/collaborator/pop/listas/execucoes/${run.body.id}/itens/${run.body.itens[1].id}`).set(auth(col)).send({concluido:true}).expect(200);
+    await api().put(`/api/v1/collaborator/pop/listas/execucoes/${run.body.id}/concluir`).set(auth(col)).expect(200);
+    const detail=await api().get(`/api/v1/collaborator/pop/listas/execucoes/${run.body.id}`).set(auth(col)).expect(200); expect(detail.body.status).toBe('CONCLUIDO'); expect(detail.body.itens[0].historico).toHaveLength(1);
+    await api().put(`/api/v1/collaborator/pop/listas/execucoes/${run.body.id}/itens/${item.id}`).set(auth(col)).send({concluido:false}).expect(400);
+    await api().get(`/api/v1/collaborator/pop/listas/execucoes/${run.body.id}`).set(auth(other)).expect(404);
+  });
+
+  it('preserves before/after history, allows optional work unfinished and rejects privileged collaborator routes', async () => {
+    const template = await api().post('/api/v1/admin/pop/templates').set(auth(admin)).send({ nome: '116 histórico', tipo: 'OPERACIONAL', passos: [] }).expect(201);
+    const list = await api().post('/api/v1/admin/pop/listas').set(auth(admin)).send({ nome: '116 opcional', templateIds: [template.body.id], publico: true }).expect(201);
+    await prisma.pOPListaTarefa.update({ where: { listaId_templateId: { listaId: list.body.id, templateId: template.body.id } }, data: { obrigatoria: false } });
+    const execution = await api().post(`/api/v1/collaborator/pop/listas/${list.body.id}/execucoes`).set(auth(col)).expect(201);
+    await api().post(`/api/v1/collaborator/pop/listas/${list.body.id}/execucoes`).set(auth(admin)).expect(403);
+    await api().put(`/api/v1/collaborator/pop/listas/execucoes/${execution.body.id}/itens/${execution.body.itens[0].id}`).set(auth(col)).send({ concluido: false, desvio: '  temperatura fora  ', acaoCorretiva: '  ajustar  ' }).expect(200);
+    const detail = await api().get(`/api/v1/collaborator/pop/listas/execucoes/${execution.body.id}`).set(auth(col)).expect(200);
+    expect(detail.body.itens[0].historico[0].dados).toEqual(expect.objectContaining({ antes: expect.objectContaining({ desvio: null }), depois: expect.objectContaining({ desvio: 'temperatura fora', acaoCorretiva: 'ajustar' }) }));
+    await api().put(`/api/v1/collaborator/pop/listas/execucoes/${execution.body.id}/concluir`).set(auth(col)).expect(200);
+  });
+});

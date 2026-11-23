@@ -152,6 +152,7 @@ model Restaurante {
   popCategorias                       POPCategoria[]
   popListas                           POPLista[]
   popExecucoes                        POPExecucao[]
+  popListaExecucoes                   POPListaExecucao[]
   notificacoes                        Notificacao[]
   conviteTokens                       ConviteToken[]
   registrosPonto                      RegistroPonto[]
@@ -202,6 +203,7 @@ model Usuario {
   listasRapidasArquivadas             ListaRapida[]                        @relation("ListaRapidaArquivadoPor")
   sugestoes                           SugestaoItem[]
   popExecucoes                        POPExecucao[]
+  popListaExecucoes                   POPListaExecucao[]
   popListas                           POPListaColaborador[]
   notificacoes                        Notificacao[]
   entregasEpiRecebidas                EntregaEpi[]                         @relation("EntregaEpiFuncionario")
@@ -1075,6 +1077,7 @@ model POPLista {
   categoria     POPCategoria?         @relation(fields: [categoriaId], references: [id], onDelete: SetNull)
   tarefas       POPListaTarefa[]
   historico     POPListaHistorico[]
+  execucoesOperacionais POPListaExecucao[]
 
   @@index([restauranteId, categoriaId, deletado])
 
@@ -1156,6 +1159,62 @@ model POPExecucaoItem {
 
   @@unique([execucaoId, passoId])
   @@map("pop_execucao_itens")
+}
+
+
+model POPListaExecucao {
+  id            Int               @id @default(autoincrement())
+  listaId       Int               @map("lista_id")
+  usuarioId     Int               @map("usuario_id")
+  restauranteId Int               @map("restaurante_id")
+  status        StatusPOPExecucao @default(EM_ANDAMENTO)
+  concluidoEm   DateTime?         @map("concluido_em")
+  snapshot      Json              @map("snapshot")
+  criadoEm      DateTime          @default(now()) @map("criado_em")
+  atualizadoEm  DateTime          @updatedAt @map("atualizado_em")
+
+  lista       POPLista                 @relation(fields: [listaId], references: [id])
+  usuario     Usuario                   @relation(fields: [usuarioId], references: [id])
+  restaurante Restaurante               @relation(fields: [restauranteId], references: [id])
+  itens       POPListaExecucaoItem[]
+
+  @@index([restauranteId, usuarioId, criadoEm])
+  @@map("pop_lista_execucoes")
+}
+
+model POPListaExecucaoItem {
+  id          Int      @id @default(autoincrement())
+  execucaoId  Int      @map("execucao_id")
+  templateId  Int      @map("template_id")
+  obrigatoria Boolean
+  ordem       Int
+  snapshot    Json     @map("snapshot")
+  concluido   Boolean  @default(false)
+  medicao     Decimal? @db.Decimal(12, 3)
+  unidade     String?
+  desvio      String?
+  acaoCorretiva String? @map("acao_corretiva")
+  criadoEm    DateTime @default(now()) @map("criado_em")
+  atualizadoEm DateTime @updatedAt @map("atualizado_em")
+
+  execucao POPListaExecucao @relation(fields: [execucaoId], references: [id], onDelete: Cascade)
+  historico POPListaExecucaoItemHistorico[]
+
+  @@unique([execucaoId, templateId])
+  @@map("pop_lista_execucao_itens")
+}
+
+model POPListaExecucaoItemHistorico {
+  id        Int      @id @default(autoincrement())
+  itemId    Int      @map("item_id")
+  usuarioId Int      @map("usuario_id")
+  dados     Json
+  criadoEm  DateTime @default(now()) @map("criado_em")
+
+  item POPListaExecucaoItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@index([itemId, criadoEm])
+  @@map("pop_lista_execucao_item_historico")
 }
 
 // ============================================================
