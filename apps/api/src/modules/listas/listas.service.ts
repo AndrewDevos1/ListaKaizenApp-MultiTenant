@@ -141,6 +141,12 @@ export class ListasService {
       include: {
         area: { select: { id: true, nome: true } },
         grupo: { select: { id: true, nome: true } },
+        listaPai: { select: { id: true, nome: true } },
+        sublistas: {
+          where: { deletado: false },
+          select: { id: true, nome: true },
+          orderBy: { nome: 'asc' },
+        },
         _count: { select: { colaboradores: true, itensRef: true, sublistas: true } },
         itensRef: {
           orderBy: { id: 'asc' },
@@ -307,6 +313,65 @@ export class ListasService {
     });
 
     return { ok: true, grupoRemovido: removerGrupo };
+  }
+
+  async vincularSublista(
+    listaPaiId: number,
+    sublistaId: number,
+    restauranteId: number,
+  ) {
+    if (listaPaiId === sublistaId) {
+      throw new ConflictException('Uma lista não pode ser sublista dela mesma');
+    }
+
+    const listas = await this.prisma.lista.findMany({
+      where: {
+        id: { in: [listaPaiId, sublistaId] },
+        restauranteId,
+        deletado: false,
+      },
+      select: {
+        id: true,
+        grupoId: true,
+        listaPaiId: true,
+        _count: { select: { sublistas: true } },
+      },
+    });
+    if (listas.length !== 2) {
+      throw new NotFoundException('Lista pai ou sublista não encontrada');
+    }
+
+    const pai = listas.find((lista) => lista.id === listaPaiId)!;
+    const sublista = listas.find((lista) => lista.id === sublistaId)!;
+    if (pai.grupoId || sublista.grupoId) {
+      throw new ConflictException('Listas em grupo não podem participar de hierarquia');
+    }
+    if (pai.listaPaiId || sublista.listaPaiId || sublista._count.sublistas > 0) {
+      throw new ConflictException('Hierarquia permite somente lista mãe e sublistas diretas');
+    }
+
+    return this.prisma.lista.update({
+      where: { id: sublistaId },
+      data: { listaPaiId },
+    });
+  }
+
+  async desvincularSublista(
+    listaPaiId: number,
+    sublistaId: number,
+    restauranteId: number,
+  ) {
+    const sublista = await this.prisma.lista.findFirst({
+      where: { id: sublistaId, listaPaiId, restauranteId, deletado: false },
+      select: { id: true },
+    });
+    if (!sublista) {
+      throw new NotFoundException('Sublista não encontrada para a lista mãe');
+    }
+    return this.prisma.lista.update({
+      where: { id: sublistaId },
+      data: { listaPaiId: null },
+    });
   }
 
   async findAllDeleted(restauranteId: number) {

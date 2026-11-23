@@ -9,9 +9,10 @@ describe('ListasService', () => {
         findMany: jest.fn(),
       },
       lista: {
-        findMany: jest.fn(),
         findFirst: jest.fn(),
+        findMany: jest.fn(),
         create: jest.fn(),
+        update: jest.fn(),
       },
       area: {
         findFirst: jest.fn(),
@@ -496,5 +497,67 @@ describe('ListasService', () => {
       ConflictException,
     );
     expect(prisma.submissao.create).not.toHaveBeenCalled();
+  });
+  it('vincula sublista elegível sem alterar itens, saldo ou colaboradores', async () => {
+    const { prisma, service } = makeService();
+    prisma.lista.findMany.mockResolvedValue([
+      { id: 1, listaPaiId: null, grupoId: null, _count: { sublistas: 0 } },
+      { id: 2, listaPaiId: null, grupoId: null, _count: { sublistas: 0 } },
+    ]);
+    prisma.lista.update.mockResolvedValue({ id: 2, listaPaiId: 1 });
+    await expect(service.vincularSublista(1, 2, 99)).resolves.toEqual({
+      id: 2,
+      listaPaiId: 1,
+    });
+    expect(prisma.lista.update).toHaveBeenCalledWith({
+      where: { id: 2 },
+      data: { listaPaiId: 1 },
+    });
+  });
+
+  it('bloqueia auto vínculo e encadeamento de sublistas', async () => {
+    const { prisma, service } = makeService();
+    await expect(service.vincularSublista(1, 1, 99)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    prisma.lista.findMany.mockResolvedValue([
+      { id: 1, listaPaiId: null, grupoId: null, _count: { sublistas: 0 } },
+      { id: 2, listaPaiId: 8, grupoId: null, _count: { sublistas: 0 } },
+    ]);
+    await expect(service.vincularSublista(1, 2, 99)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+  });
+
+  it('bloqueia vínculo cross-tenant e preserva grupos independentes', async () => {
+    const { prisma, service } = makeService();
+    prisma.lista.findMany.mockResolvedValue([
+      { id: 1, listaPaiId: null, grupoId: null, _count: { sublistas: 0 } },
+    ]);
+    await expect(service.vincularSublista(1, 2, 99)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    expect(prisma.lista.update).not.toHaveBeenCalled();
+    prisma.lista.findMany.mockResolvedValue([
+      { id: 1, listaPaiId: null, grupoId: 9, _count: { sublistas: 0 } },
+      { id: 2, listaPaiId: null, grupoId: null, _count: { sublistas: 0 } },
+    ]);
+    await expect(service.vincularSublista(1, 2, 99)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+  });
+
+  it('desvincula somente a relação pai preservando a sublista', async () => {
+    const { prisma, service } = makeService();
+    prisma.lista.findFirst.mockResolvedValue({ id: 2, listaPaiId: 1 });
+    prisma.lista.update.mockResolvedValue({ id: 2, listaPaiId: null });
+    await expect(service.desvincularSublista(1, 2, 99)).resolves.toEqual({
+      id: 2,
+      listaPaiId: null,
+    });
+    expect(prisma.lista.update).toHaveBeenCalledWith({
+      where: { id: 2 },
+      data: { listaPaiId: null },
+    });
   });
 });

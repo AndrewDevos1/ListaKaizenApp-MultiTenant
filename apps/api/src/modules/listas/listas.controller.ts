@@ -29,6 +29,7 @@ import { CopyMoveItemsDto } from './dto/copy-move-items.dto';
 import { CreateGrupoListaDto } from './dto/create-grupo-lista.dto';
 import { UpdateGrupoListaDto } from './dto/update-grupo-lista.dto';
 import { VincularListaGrupoDto } from './dto/vincular-lista-grupo.dto';
+import { VincularSublistaDto } from './dto/vincular-sublista.dto';
 
 @ApiTags('Listas')
 @Controller('v1/listas')
@@ -112,6 +113,28 @@ export class ListasController {
     @TenantId() restauranteId: number,
   ) {
     return this.listasService.update(id, dto, restauranteId);
+  }
+
+  @Post(':id/sublistas')
+  @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
+  @ApiOperation({ summary: 'Vincular sublista à lista mãe' })
+  vincularSublista(
+    @Param('id', ParseIntPipe) listaPaiId: number,
+    @Body() dto: VincularSublistaDto,
+    @TenantId() restauranteId: number,
+  ) {
+    return this.listasService.vincularSublista(listaPaiId, dto.sublistaId, restauranteId);
+  }
+
+  @Delete(':id/sublistas/:sublistaId')
+  @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
+  @ApiOperation({ summary: 'Desvincular sublista da lista mãe' })
+  desvincularSublista(
+    @Param('id', ParseIntPipe) listaPaiId: number,
+    @Param('sublistaId', ParseIntPipe) sublistaId: number,
+    @TenantId() restauranteId: number,
+  ) {
+    return this.listasService.desvincularSublista(listaPaiId, sublistaId, restauranteId);
   }
 
   @Delete(':id')

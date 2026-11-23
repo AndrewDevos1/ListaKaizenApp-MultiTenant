@@ -47,6 +47,8 @@ interface ListaSummary {
   criadoEm: string;
   grupo?: { id: number; nome: string } | null;
   listaPaiId?: number | null;
+  listaPai?: { id: number; nome: string } | null;
+  sublistas?: { id: number; nome: string }[];
   area?: Area | null;
   _count: { colaboradores: number; itensRef: number; sublistas: number };
   itensRef: ItemPreview[];
@@ -95,6 +97,7 @@ export default function ListasPage() {
   const [nomeEditado, setNomeEditado] = useState('');
   const [descricaoEditada, setDescricaoEditada] = useState('');
   const [areaIdEditada, setAreaIdEditada] = useState<number | ''>('');
+  const [listaPaiEditadaId, setListaPaiEditadaId] = useState<number | ''>('');
 
   // Modal colaboradores
   const [showModalColabs, setShowModalColabs] = useState(false);
@@ -260,6 +263,7 @@ export default function ListasPage() {
     setNomeEditado(lista.nome);
     setDescricaoEditada(lista.descricao || '');
     setAreaIdEditada(lista.area?.id ?? '');
+    setListaPaiEditadaId(lista.listaPaiId ?? '');
     setShowModalEditar(true);
   };
 
@@ -272,6 +276,10 @@ export default function ListasPage() {
         descricao: descricaoEditada || undefined,
         areaId: areaIdEditada || null,
       });
+      if (listaPaiEditadaId !== listaEditando.listaPaiId) {
+        if (listaEditando.listaPaiId) await api.delete(`/v1/listas/${listaEditando.listaPaiId}/sublistas/${listaEditando.id}`);
+        if (listaPaiEditadaId) await api.post(`/v1/listas/${listaPaiEditadaId}/sublistas`, { sublistaId: listaEditando.id });
+      }
       setShowModalEditar(false);
       fetchListas();
     } catch (err) {
@@ -770,6 +778,12 @@ export default function ListasPage() {
               {lista.descricao && (
                 <p className={styles.descricaoCard}>{lista.descricao}</p>
               )}
+              {lista.listaPai && (
+                <p className={styles.listDescription}>Sublista de: {lista.listaPai.nome}</p>
+              )}
+              {(lista.sublistas?.length ?? 0) > 0 && (
+                <p className={styles.listDescription}>Sublistas: {lista.sublistas!.map((sublista) => sublista.nome).join(', ')}</p>
+              )}
 
               <p className={styles.listDescription}>
                 {lista._count.itensRef} itens •{' '}
@@ -973,6 +987,22 @@ export default function ListasPage() {
                   <option value="">Sem área</option>
                   {areas.map((a) => <option key={a.id} value={a.id}>{a.nome}</option>)}
                 </Form.Select>
+              </Form.Group>
+              <Form.Group className="mt-3">
+                <Form.Label>Lista mãe <span className="text-muted">(opcional)</span></Form.Label>
+                <Form.Select
+                  value={listaPaiEditadaId}
+                  onChange={(e) => setListaPaiEditadaId(e.target.value ? Number(e.target.value) : '')}
+                  disabled={Boolean(listaEditando?.grupo) || (listaEditando?._count.sublistas ?? 0) > 0}
+                >
+                  <option value="">Sem lista mãe</option>
+                  {listas.filter((lista) => lista.id !== listaEditando?.id && !lista.grupo && !lista.listaPaiId && (lista._count.sublistas ?? 0) === 0).map((lista) => (
+                    <option key={lista.id} value={lista.id}>{lista.nome}</option>
+                  ))}
+                </Form.Select>
+                {(listaEditando?.grupo || (listaEditando?._count.sublistas ?? 0) > 0) && (
+                  <Form.Text>Listas em grupo ou listas mãe não podem ser sublistas.</Form.Text>
+                )}
               </Form.Group>
             </Modal.Body>
             <Modal.Footer>
