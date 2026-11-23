@@ -159,7 +159,7 @@ d('POPs #91 and legacy contracts (HTTP + PostgreSQL)', () => {
 d('#116 list operational execution', () => {
   let app: INestApplication; let prisma: PrismaService; let jwt: JwtService; let tenant: number; let otherTenant: number; let admin: string; let col: string; let other: string;
   const api = () => request(app.getHttpServer()); const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
-  beforeAll(async () => { process.env.DATABASE_URL = url; process.env.JWT_SECRET = 'test-secret'; const module = await Test.createTestingModule({ imports: [AppModule] }).compile(); app = module.createNestApplication(); app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })); app.setGlobalPrefix('api'); await app.init(); prisma = app.get(PrismaService); jwt = app.get(JwtService); const n=Date.now(); tenant=(await prisma.restaurante.create({data:{nome:`POP116 ${n}`}})).id; otherTenant=(await prisma.restaurante.create({data:{nome:`POP116B ${n}`}})).id; const [a,c,o]=await Promise.all([prisma.usuario.create({data:{nome:'A',email:`116a${n}@t`,senha:'x',role:'ADMIN',aprovado:true,restauranteId:tenant}}),prisma.usuario.create({data:{nome:'C',email:`116c${n}@t`,senha:'x',role:'COLLABORATOR',aprovado:true,restauranteId:tenant}}),prisma.usuario.create({data:{nome:'O',email:`116o${n}@t`,senha:'x',role:'COLLABORATOR',aprovado:true,restauranteId:otherTenant}})]); admin=jwt.sign({sub:a.id,role:'ADMIN',restauranteId:tenant}); col=jwt.sign({sub:c.id,role:'COLLABORATOR',restauranteId:tenant}); other=jwt.sign({sub:o.id,role:'COLLABORATOR',restauranteId:otherTenant}); }); afterAll(async()=>app?.close());
+  beforeAll(async () => { process.env.DATABASE_URL = url; process.env.JWT_SECRET = 'test-secret'; const module = await Test.createTestingModule({ imports: [AppModule] }).compile(); app = module.createNestApplication(); app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true })); app.setGlobalPrefix('api'); await app.init(); await app.listen(0, '127.0.0.1'); prisma = app.get(PrismaService); jwt = app.get(JwtService); const n=Date.now(); tenant=(await prisma.restaurante.create({data:{nome:`POP116 ${n}`}})).id; otherTenant=(await prisma.restaurante.create({data:{nome:`POP116B ${n}`}})).id; const [a,c,o]=await Promise.all([prisma.usuario.create({data:{nome:'A',email:`116a${n}@t`,senha:'x',role:'ADMIN',aprovado:true,restauranteId:tenant}}),prisma.usuario.create({data:{nome:'C',email:`116c${n}@t`,senha:'x',role:'COLLABORATOR',aprovado:true,restauranteId:tenant}}),prisma.usuario.create({data:{nome:'O',email:`116o${n}@t`,senha:'x',role:'COLLABORATOR',aprovado:true,restauranteId:otherTenant}})]); admin=jwt.sign({sub:a.id,role:'ADMIN',restauranteId:tenant}); col=jwt.sign({sub:c.id,role:'COLLABORATOR',restauranteId:tenant}); other=jwt.sign({sub:o.id,role:'COLLABORATOR',restauranteId:otherTenant}); }); afterAll(async()=>app?.close());
   it('requires all required tasks, preserves measurement/deviation/action history and tenant ownership', async () => {
     const [t, t2] = await Promise.all(['temperatura', 'limpar'].map(nome => api().post('/api/v1/admin/pop/templates').set(auth(admin)).send({ nome: `116 ${nome}`, tipo: 'OPERACIONAL', passos: [{ descricao: nome, ordem: 1 }] }).expect(201)));
     const list=await api().post('/api/v1/admin/pop/listas').set(auth(admin)).send({nome:'116 lista',templateIds:[t.body.id, t2.body.id],publico:true}).expect(201);
@@ -171,6 +171,23 @@ d('#116 list operational execution', () => {
     const detail=await api().get(`/api/v1/collaborator/pop/listas/execucoes/${run.body.id}`).set(auth(col)).expect(200); expect(detail.body.status).toBe('CONCLUIDO'); expect(detail.body.itens[0].historico).toHaveLength(1);
     await api().put(`/api/v1/collaborator/pop/listas/execucoes/${run.body.id}/itens/${item.id}`).set(auth(col)).send({concluido:false}).expect(400);
     await api().get(`/api/v1/collaborator/pop/listas/execucoes/${run.body.id}`).set(auth(other)).expect(404);
+  });
+
+  it('serializes concurrent starts, preserves snapshots and accepts serialized numeric measurement only', async () => {
+    const template = await api().post('/api/v1/admin/pop/templates').set(auth(admin)).send({ nome: '116 concorrente', tipo: 'OPERACIONAL', descricao: 'original', passos: [] }).expect(201);
+    const list = await api().post('/api/v1/admin/pop/listas').set(auth(admin)).send({ nome: '116 snapshot', templateIds: [template.body.id], publico: true }).expect(201);
+    const starts = await Promise.all([1, 2].map(() => api().post(`/api/v1/collaborator/pop/listas/${list.body.id}/execucoes`).set(auth(col))));
+    expect(starts.map(result => result.status)).toEqual([201, 201]);
+    expect(new Set(starts.map(result => result.body.id)).size).toBe(1);
+    const execution = starts[0].body;
+    expect(await prisma.pOPListaExecucao.count({ where: { listaId: list.body.id, status: 'EM_ANDAMENTO' } })).toBe(1);
+    await api().put(`/api/v1/admin/pop/templates/${template.body.id}`).set(auth(admin)).send({ nome: 'alterado', descricao: 'alterada' }).expect(200);
+    const item = execution.itens[0];
+    await api().put(`/api/v1/collaborator/pop/listas/execucoes/${execution.id}/itens/${item.id}`).set(auth(col)).send({ concluido: false, medicao: '4.2' }).expect(200).expect(({ body }) => expect(Number(body.medicao)).toBe(4.2));
+    for (const medicao of ['', 'Infinity', 'abc']) await api().put(`/api/v1/collaborator/pop/listas/execucoes/${execution.id}/itens/${item.id}`).set(auth(col)).send({ concluido: false, medicao }).expect(400);
+    const detail = await api().get(`/api/v1/collaborator/pop/listas/execucoes/${execution.id}`).set(auth(col)).expect(200);
+    expect(detail.body.snapshot).toEqual(expect.objectContaining({ nome: '116 snapshot' }));
+    expect(detail.body.itens[0].snapshot).toEqual(expect.objectContaining({ nome: '116 concorrente', descricao: 'original' }));
   });
 
   it('preserves before/after history, allows optional work unfinished and rejects privileged collaborator routes', async () => {

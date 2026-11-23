@@ -340,10 +340,14 @@ export class POPService {
 
   async iniciarExecucaoLista(listaId: number, usuarioId: number, restauranteId: number) {
     return this.prisma.$transaction(async tx => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${listaId}::int, ${usuarioId}::int)`;
+      const include = { itens: { include: { historico: true }, orderBy: { ordem: 'asc' as const } } };
+      const active = await tx.pOPListaExecucao.findFirst({ where: { listaId, usuarioId, restauranteId, status: StatusPOPExecucao.EM_ANDAMENTO }, include });
+      if (active) return active;
       const lista = await tx.pOPLista.findFirst({ where: { id: listaId, restauranteId, deletado: false, ativo: true, OR: [{ publico: true }, { colaboradores: { some: { usuarioId } } }] }, include: { tarefas: { include: { template: { include: { passos: { orderBy: { ordem: 'asc' } } } } }, orderBy: { ordem: 'asc' } } } });
       if (!lista) throw new NotFoundException('Lista POP não encontrada');
       const snapshot = { nome: lista.nome, descricao: lista.descricao, recorrencia: lista.recorrencia };
-      return tx.pOPListaExecucao.create({ data: { listaId, usuarioId, restauranteId, snapshot, itens: { create: lista.tarefas.map(t => ({ templateId: t.templateId, obrigatoria: t.obrigatoria, ordem: t.ordem, snapshot: { nome: t.template.nome, descricao: t.template.descricao, tipo: t.template.tipo, passos: t.template.passos.map(p => ({ descricao: p.descricao, ordem: p.ordem })) } })) } }, include: { itens: { include: { historico: true }, orderBy: { ordem: 'asc' } } } });
+      return tx.pOPListaExecucao.create({ data: { listaId, usuarioId, restauranteId, snapshot, itens: { create: lista.tarefas.map(t => ({ templateId: t.templateId, obrigatoria: t.obrigatoria, ordem: t.ordem, snapshot: { nome: t.template.nome, descricao: t.template.descricao, tipo: t.template.tipo, passos: t.template.passos.map(p => ({ descricao: p.descricao, ordem: p.ordem })) } })) } }, include });
     });
   }
 

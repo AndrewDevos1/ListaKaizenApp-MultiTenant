@@ -5,5 +5,5 @@ import { test } from 'node:test';
 const page = await readFile(new URL('./page.tsx', import.meta.url), 'utf8');
 
 test('#116 collaborator POP screen starts and records operational execution', () => {
-  for (const value of ['/listas/${listId}/execucoes', '/itens/${item.id}', '/concluir', 'Medição', 'Desvio', 'Ação corretiva', 'Histórico:', 'Concluir execução']) assert.ok(page.includes(value), `missing ${value}`);
+  for (const value of ['/listas/${listId}/execucoes', '/itens/${item.id}', '/concluir', 'Medição', 'Desvio', 'Ação corretiva', 'Histórico:', 'Concluir execução', 'normalizarMedicao(patch.medicao']) assert.ok(page.includes(value), `missing ${value}`);
 });
