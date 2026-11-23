@@ -45,8 +45,7 @@ export default function NotificationBell() {
   const [loadingList, setLoadingList] = useState(false);
   const [markingAll, setMarkingAll] = useState(false);
   const [clearingAll, setClearingAll] = useState(false);
-  const [page, setPage] = useState(1);
-  const [pages, setPages] = useState(1);
+  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [dropdownPos, setDropdownPos] = useState({ top: 0, left: 0 });
   const wrapperRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
@@ -80,15 +79,15 @@ export default function NotificationBell() {
     }
   }, []);
 
-  const fetchNotificacoes = useCallback(async (pagina = 1) => {
+  const fetchNotificacoes = useCallback(async (cursor?: string, append = false) => {
     setLoadingList(true);
     try {
-      const { data } = await api.get<{ data: Notificacao[]; pages: number }>('/v1/notificacoes', { params: { page: pagina, limit: 20 } });
-      setNotificacoes(data.data);
-      setPage(pagina);
-      setPages(data.pages);
+      const { data } = await api.get<{ data: Notificacao[]; nextCursor: string | null }>('/v1/notificacoes', { params: { cursor, limit: 20 } });
+      setNotificacoes((prev: Notificacao[]) => append ? [...prev, ...data.data.filter((item: Notificacao) => !prev.some((existing) => existing.id === item.id))] : data.data);
+      setNextCursor(data.nextCursor);
     } catch {
-      setNotificacoes([]);
+      if (!append) setNotificacoes([]);
+      setNextCursor(null);
     } finally {
       setLoadingList(false);
     }
@@ -269,11 +268,9 @@ export default function NotificationBell() {
                 ))
               )}
             </div>
-            {pages > 1 && (
+            {nextCursor && (
               <div className={styles.headerActions}>
-                <button className={styles.markAllBtn} type="button" disabled={page === 1 || loadingList} onClick={() => fetchNotificacoes(page - 1)}>Anterior</button>
-                <span>{page}/{pages}</span>
-                <button className={styles.markAllBtn} type="button" disabled={page === pages || loadingList} onClick={() => fetchNotificacoes(page + 1)}>Próxima</button>
+                <button className={styles.markAllBtn} type="button" disabled={loadingList} onClick={() => fetchNotificacoes(nextCursor, true)}>Carregar mais</button>
               </div>
             )}
           </div>,

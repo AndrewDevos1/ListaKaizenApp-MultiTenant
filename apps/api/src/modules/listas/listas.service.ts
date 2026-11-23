@@ -1031,6 +1031,7 @@ export class ListasService {
     }
 
     // Lock por (lista, usuário) + checagem de PENDENTE: envio duplo/simultâneo não duplica pedidos
+    let destinatariosPush: { usuarioId: number; submissaoId: number }[] = [];
     const submissao = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${listaId}::int, ${usuarioId}::int)`;
       const pendente = await tx.submissao.findFirst({
@@ -1061,10 +1062,11 @@ export class ListasService {
           },
         },
       });
-      await this.notificacoes.notificarSubmissaoPendenteNaTransacao(tx, restauranteId, criada.id);
+      destinatariosPush = (await this.notificacoes.notificarSubmissaoPendenteNaTransacao(tx, restauranteId, criada.id)) ?? [];
       return criada;
     });
 
+    await this.notificacoes.dispararSubmissaoPendente(destinatariosPush);
     await registrarSubmissaoEmLoteConsolidado(this.prisma, {
       submissaoId: submissao.id,
       listaId,

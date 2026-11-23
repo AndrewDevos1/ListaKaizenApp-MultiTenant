@@ -27,12 +27,11 @@ export class NotificacoesController {
   findAll(
     @CurrentUser('id') usuarioId: number,
     @TenantId() restauranteId: number | null,
-    @Query('page') page?: string,
+    @Query('cursor') cursor?: string,
     @Query('limit') limit?: string,
   ) {
-    const pageNumber = Math.max(1, Number(page) || 1);
     const pageLimit = Math.min(100, Math.max(1, Number(limit) || 20));
-    return this.notificacoesService.findAll(usuarioId, restauranteId, pageNumber, pageLimit);
+    return this.notificacoesService.findAll(usuarioId, restauranteId!, cursor, pageLimit);
   }
 
   @Get('count')
@@ -42,7 +41,7 @@ export class NotificacoesController {
     @CurrentUser('id') usuarioId: number,
     @TenantId() restauranteId: number | null,
   ) {
-    return this.notificacoesService.contarNaoLidas(usuarioId, restauranteId);
+    return this.notificacoesService.contarNaoLidas(usuarioId, restauranteId!);
   }
 
   @Put('marcar-todas')
@@ -52,7 +51,7 @@ export class NotificacoesController {
     @CurrentUser('id') usuarioId: number,
     @TenantId() restauranteId: number | null,
   ) {
-    return this.notificacoesService.marcarTodasLidas(usuarioId, restauranteId);
+    return this.notificacoesService.marcarTodasLidas(usuarioId, restauranteId!);
   }
 
   @Delete('limpar')
@@ -62,7 +61,7 @@ export class NotificacoesController {
     @CurrentUser('id') usuarioId: number,
     @TenantId() restauranteId: number | null,
   ) {
-    return this.notificacoesService.limparTodas(usuarioId, restauranteId);
+    return this.notificacoesService.limparTodas(usuarioId, restauranteId!);
   }
 
   @Put(':id/lida')
@@ -71,7 +70,8 @@ export class NotificacoesController {
   marcarLida(
     @Param('id', ParseIntPipe) id: number,
     @CurrentUser('id') usuarioId: number,
+    @TenantId() restauranteId: number | null,
   ) {
-    return this.notificacoesService.marcarLida(id, usuarioId);
+    return this.notificacoesService.marcarLida(id, usuarioId, restauranteId!);
   }
 }

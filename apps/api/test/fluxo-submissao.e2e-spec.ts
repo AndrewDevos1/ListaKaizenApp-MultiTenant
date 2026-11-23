@@ -354,23 +354,34 @@ describe('Fluxo E2E — colaborador -> submissao -> admin', () => {
     const adminNaoAprovado = await prisma.usuario.create({ data: { nome: 'Admin não aprovado', email: `admin.nao.aprovado.${Date.now()}@kaizen.test`, senha: senhaHash, role: UserRole.ADMIN, aprovado: false, ativo: true, restauranteId: restaurante.id } });
     const collabToken = (await request(app.getHttpServer()).post('/api/v1/auth/login').send({ email: collabEmail, senha }).expect(201)).body.accessToken as string;
     const adminToken = (await request(app.getHttpServer()).post('/api/v1/auth/login').send({ email: adminEmail, senha }).expect(201)).body.accessToken as string;
+    const adminAtivoToken = (await request(app.getHttpServer()).post('/api/v1/auth/login').send({ email: adminAtivo.email, senha }).expect(201)).body.accessToken as string;
 
     const enviada = await request(app.getHttpServer()).post(`/api/v1/collaborator/listas/${listaId}/submeter`).set('Authorization', `Bearer ${collabToken}`).expect(201);
     expect(enviada.body.id).toBeTruthy();
     await request(app.getHttpServer()).post(`/api/v1/collaborator/listas/${listaId}/submeter`).set('Authorization', `Bearer ${collabToken}`).expect(409);
 
-    const pagina = await request(app.getHttpServer()).get('/api/v1/notificacoes?page=1&limit=1').set('Authorization', `Bearer ${adminToken}`).expect(200);
-    expect(pagina.body).toMatchObject({ page: 1, limit: 1 });
-    expect(pagina.body.total).toBeGreaterThanOrEqual(1);
-    expect(pagina.body.data[0]).toMatchObject({ usuarioId: expect.any(Number), referenciaId: enviada.body.id, deepLink: `/admin/submissoes/${enviada.body.id}`, lida: false });
+    await prisma.notificacao.create({ data: { usuarioId: adminAtivo.id, restauranteId: restaurante.id, tipo: 'SUGESTAO_APROVADA', mensagem: 'Notificação normal', lida: false } });
+    const pagina = await request(app.getHttpServer()).get('/api/v1/notificacoes?limit=1').set('Authorization', `Bearer ${adminToken}`).expect(200);
+    expect(pagina.body.data).toHaveLength(1);
+    expect(pagina.body.nextCursor).toEqual(expect.any(String));
+    const primeiraId = pagina.body.data[0].id;
+    await prisma.notificacao.create({ data: { usuarioId: adminAtivo.id, restauranteId: restaurante.id, tipo: 'SUGESTAO_REJEITADA', mensagem: 'Inserida após página', lida: false } });
+    const proxima = await request(app.getHttpServer()).get(`/api/v1/notificacoes?limit=1&cursor=${encodeURIComponent(pagina.body.nextCursor)}`).set('Authorization', `Bearer ${adminToken}`).expect(200);
+    expect(proxima.body.data[0].id).not.toBe(primeiraId);
+    const todas = await request(app.getHttpServer()).get('/api/v1/notificacoes?limit=20').set('Authorization', `Bearer ${adminToken}`).expect(200);
+    const notificacaoAdministrativa = todas.body.data.find((n: { tipo: string }) => n.tipo === 'SUBMISSAO_PENDENTE');
+    expect(notificacaoAdministrativa).toMatchObject({ usuarioId: expect.any(Number), referenciaId: enviada.body.id, deepLink: `/admin/submissoes/${enviada.body.id}`, lida: false });
     expect(await prisma.notificacao.count({ where: { referenciaId: enviada.body.id } })).toBe(2);
     expect(await prisma.notificacao.count({ where: { usuarioId: adminInativo.id, referenciaId: enviada.body.id } })).toBe(0);
     expect(await prisma.notificacao.count({ where: { usuarioId: adminNaoAprovado.id, referenciaId: enviada.body.id } })).toBe(0);
     expect(await prisma.notificacao.findFirst({ where: { usuarioId: adminAtivo.id, referenciaId: enviada.body.id } })).toBeTruthy();
 
-    await request(app.getHttpServer()).put(`/api/v1/notificacoes/${pagina.body.data[0].id}/lida`).set('Authorization', `Bearer ${adminToken}`).expect(200);
-    const relida = await request(app.getHttpServer()).get('/api/v1/notificacoes?page=1&limit=1').set('Authorization', `Bearer ${adminToken}`).expect(200);
-    expect(relida.body.data[0].lida).toBe(true);
+    await prisma.usuario.update({ where: { id: adminAtivo.id }, data: { role: UserRole.COLLABORATOR } });
+    const rebaixado = await request(app.getHttpServer()).get('/api/v1/notificacoes?limit=20').set('Authorization', `Bearer ${adminAtivoToken}`).expect(200);
+    expect(rebaixado.body.data.some((n: { tipo: string }) => n.tipo === 'SUBMISSAO_PENDENTE')).toBe(false);
+    expect(rebaixado.body.data.some((n: { mensagem: string }) => n.mensagem === 'Notificação normal')).toBe(true);
+    await request(app.getHttpServer()).get('/api/v1/notificacoes/count').set('Authorization', `Bearer ${adminAtivoToken}`).expect(200).expect(({ body }: { body: { count: number } }) => expect(body.count).toBeGreaterThanOrEqual(1));
+    await request(app.getHttpServer()).put(`/api/v1/notificacoes/${notificacaoAdministrativa.id}/lida`).set('Authorization', `Bearer ${adminAtivoToken}`).expect(404);
 
     const outroToken = (await request(app.getHttpServer()).post('/api/v1/auth/login').send({ email: collabOutroRestauranteEmail, senha }).expect(201)).body.accessToken as string;
     await request(app.getHttpServer()).get('/api/v1/notificacoes').set('Authorization', `Bearer ${outroToken}`).expect(200).expect(({ body }: { body: { data: unknown[] } }) => expect(body.data).toHaveLength(0));
