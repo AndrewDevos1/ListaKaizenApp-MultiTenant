@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
 import { UserRole } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { randomBytes } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { FilterUsuariosDto } from './dto/filter-usuarios.dto';
 import { UpdateRoleDto } from './dto/update-role.dto';
@@ -170,8 +171,7 @@ export class UsuariosService {
 
   async resetarSenha(id: number, restauranteId: number) {
     await this.findUsuarioOrFail(id, restauranteId);
-    const novaSenha = Math.random().toString(36).slice(2, 8).toUpperCase() +
-      Math.random().toString(36).slice(2, 6);
+    const novaSenha = randomBytes(24).toString('base64url');
     const hashed = await bcrypt.hash(novaSenha, 10);
     await this.prisma.usuario.update({ where: { id }, data: { senha: hashed } });
     return { novaSenha };

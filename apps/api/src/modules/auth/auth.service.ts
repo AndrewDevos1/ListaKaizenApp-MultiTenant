@@ -196,13 +196,14 @@ export class AuthService {
   }
 
   async login(dto: LoginDto) {
-    const user = await this.prisma.usuario.findUnique({
-      where: { email: dto.email },
+    const users = await this.prisma.usuario.findMany({
+      where: { OR: [{ email: dto.email }, { username: dto.email }] },
+      take: 2,
     });
-
-    if (!user) {
+    if (users.length !== 1) {
       throw new UnauthorizedException('Credenciais inválidas');
     }
+    const [user] = users;
 
     if (!user.ativo) {
       throw new UnauthorizedException('Usuário desativado');

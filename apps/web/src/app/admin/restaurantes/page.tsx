@@ -173,6 +173,9 @@ export default function AdminRestaurantesPage() {
   const [usuarios, setUsuarios] = useState<UsuarioRestaurante[]>([]);
   const [loadingUsuarios, setLoadingUsuarios] = useState(false);
   const [resetSenhaLoadingId, setResetSenhaLoadingId] = useState<number | null>(null);
+  const [senhaTemporaria, setSenhaTemporaria] = useState('');
+  const [senhaTemporariaNome, setSenhaTemporariaNome] = useState('');
+  const [showSenhaTemporaria, setShowSenhaTemporaria] = useState(false);
 
   const [showAlterarSenhaModal, setShowAlterarSenhaModal] = useState(false);
   const [usuarioAlterarSenha, setUsuarioAlterarSenha] = useState<UsuarioRestaurante | null>(null);
@@ -447,7 +450,9 @@ export default function AdminRestaurantesPage() {
         `/restaurantes/usuarios/${usuario.id}/resetar-senha`,
         { restauranteId: usersRestaurante.id },
       );
-      setSuccess(`Senha resetada para ${usuario.nome}: ${response.data.novaSenha}`);
+      setSenhaTemporariaNome(usuario.nome);
+      setSenhaTemporaria(response.data.novaSenha);
+      setShowSenhaTemporaria(true);
     } catch (err) {
       setError(getApiErrorMessage(err, 'Erro ao resetar senha'));
     } finally {
@@ -1087,6 +1092,16 @@ export default function AdminRestaurantesPage() {
               </tbody>
             </Table>
           )}
+        </Modal.Body>
+      </Modal>
+
+      <Modal show={showSenhaTemporaria} onHide={() => { setShowSenhaTemporaria(false); setSenhaTemporaria(''); }} centered>
+        <Modal.Header closeButton><Modal.Title>Senha Resetada</Modal.Title></Modal.Header>
+        <Modal.Body className="text-center">
+          <p>Nova senha temporária para <strong>{senhaTemporariaNome}</strong>:</p>
+          <Form.Control value={senhaTemporaria} readOnly className="text-center" />
+          <p className="text-muted small mt-2">Copie e envie ao usuário. Esta senha não será exibida novamente.</p>
+          <Button variant="outline-secondary" onClick={() => { void copiarTexto(senhaTemporaria); }}><FaCopy className="me-1" />Copiar</Button>
         </Modal.Body>
       </Modal>
 

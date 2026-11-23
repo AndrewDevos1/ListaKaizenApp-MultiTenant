@@ -104,7 +104,7 @@ export class UsuariosController {
 
   @Post(':id/resetar-senha')
   @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
-  @ApiOperation({ summary: 'Resetar senha (gera aleatória)' })
+  @ApiOperation({ summary: 'Resetar senha (gera temporária criptograficamente segura)' })
   resetarSenha(
     @Param('id', ParseIntPipe) id: number,
     @TenantId() restauranteId: number,

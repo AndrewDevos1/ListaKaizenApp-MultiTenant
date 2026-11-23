@@ -13,7 +13,7 @@ import { AuthUser, LoginResponse } from 'shared';
 interface AuthContextType {
   user: AuthUser | null;
   loading: boolean;
-  login: (email: string, senha: string, manterConectado?: boolean) => Promise<void>;
+  login: (identificador: string, senha: string, manterConectado?: boolean) => Promise<void>;
   logout: () => void;
   isAdmin: boolean;
   isSuperAdmin: boolean;
@@ -66,8 +66,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .finally(() => setLoading(false));
   }, []);
 
-  const login = useCallback(async (email: string, senha: string, manterConectado = false) => {
-    const { data } = await api.post<LoginResponse>('/v1/auth/login', { email, senha });
+  const login = useCallback(async (identificador: string, senha: string, manterConectado = false) => {
+    const { data } = await api.post<LoginResponse>('/v1/auth/login', { email: identificador, senha });
 
     const storage = manterConectado ? localStorage : sessionStorage;
 

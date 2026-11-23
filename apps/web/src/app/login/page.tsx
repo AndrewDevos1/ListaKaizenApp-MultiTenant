@@ -71,16 +71,16 @@ export default function LoginPage() {
         <form onSubmit={handleSubmit}>
           <div className={styles.formGroup}>
             <label htmlFor="email" className={styles.formLabel}>
-              Email
+              E-mail ou username
             </label>
             <input
               id="email"
-              type="email"
+              type="text"
               className={styles.formInput}
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="seu@email.com"
-              autoComplete="email"
+              placeholder="seu@email.com ou username"
+              autoComplete="username"
               required
             />
           </div>

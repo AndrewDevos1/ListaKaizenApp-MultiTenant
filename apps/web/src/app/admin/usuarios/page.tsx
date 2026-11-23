@@ -647,7 +647,7 @@ function UsuariosInner() {
       </Modal>
 
       {/* ── Modal Senha Gerada (Resetar) ── */}
-      <Modal show={showResetarSenha} onHide={() => setShowResetarSenha(false)} centered>
+      <Modal show={showResetarSenha} onHide={() => { setShowResetarSenha(false); setSenhaGerada(''); }} centered>
         <Modal.Header closeButton>
           <Modal.Title>Senha Resetada</Modal.Title>
         </Modal.Header>
@@ -671,7 +671,7 @@ function UsuariosInner() {
           </div>
         </Modal.Body>
         <Modal.Footer>
-          <Button variant="primary" onClick={() => setShowResetarSenha(false)}>Fechar</Button>
+          <Button variant="primary" onClick={() => { setShowResetarSenha(false); setSenhaGerada(''); }}>Fechar</Button>
         </Modal.Footer>
       </Modal>
     </div>

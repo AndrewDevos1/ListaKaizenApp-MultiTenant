@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { randomBytes } from 'crypto';
 import { gzipSync, gunzipSync } from 'zlib';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateRestauranteDto } from './dto/create-restaurante.dto';
@@ -185,9 +186,7 @@ export class RestaurantesService {
       throw new NotFoundException('Usuário não encontrado para este restaurante');
     }
 
-    const novaSenha =
-      Math.random().toString(36).slice(2, 8).toUpperCase() +
-      Math.random().toString(36).slice(2, 6);
+    const novaSenha = randomBytes(24).toString('base64url');
     const senhaHash = await bcrypt.hash(novaSenha, 10);
     await this.prisma.usuario.update({
       where: { id: usuarioId },
