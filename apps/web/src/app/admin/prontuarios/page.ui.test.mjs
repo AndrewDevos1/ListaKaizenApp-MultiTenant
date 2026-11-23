@@ -10,6 +10,9 @@ assert.match(api, /config\.url\?\.startsWith\('\/v1\/admin\/'\).*config\.params 
 const consultar = page.slice(page.indexOf('async function consultar()'), page.indexOf('\n  return <main'));
 assert.match(consultar, /setProntuario\(null\);[\s\S]*?await api\.get<Prontuario>/);
 assert.match(consultar, /catch \(error\) \{\s*setErro\(getApiErrorMessage\(error, 'Erro ao consultar prontuário\.'\)\);/);
-assert.match(page, /Atestados/);
-assert.match(page, /Ausências/);
-assert.doesNotMatch(page, /documento|arquivo|upload/i);
+assert.match(page, /\/v1\/admin\/prontuarios\/\$\{funcionarioId\}\/documentos/);
+assert.match(page, /Documentos indisponíveis/);
+assert.match(page, /status === 503/);
+assert.match(page, /Form\.Control[^>]*type="file"/);
+assert.match(page, /Não foi possível enviar o documento\./);
+assert.doesNotMatch(page, /storageKey|PRIVATE_DOCUMENT_STORAGE/);
