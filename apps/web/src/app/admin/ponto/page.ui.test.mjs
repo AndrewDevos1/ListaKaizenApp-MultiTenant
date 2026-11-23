@@ -51,6 +51,8 @@ function iniciarApi() {
       if (url.pathname === '/api/v1/admin/escalas-trabalho' || url.pathname === '/api/v1/admin/banco-horas/lancamentos') return resposta(res, 200, []);
       if (url.pathname === '/api/v1/admin/espelho-ponto') return resposta(res, 200, { totais: { minutosRealizados: 480, minutosPrevistos: 480, saldoOperacionalMinutos: 0, diasPendentes: 0 } });
       if (url.pathname === '/api/v1/admin/espelho-ponto/resumo') return resposta(res, 200, { colaboradores: [{ usuarioId: 7, nome: 'Ana', pendente: false, minutosRealizados: 480, minutosPrevistos: 480, saldoOperacionalMinutos: 0, diasPendentes: 0 }] });
+      if (url.pathname === '/api/v1/admin/ponto/batidas' && req.method === 'GET') return resposta(res, 200, []);
+      if (url.pathname === '/api/v1/admin/ponto/batidas' && req.method === 'POST') { let body = ''; req.on('data', (chunk) => { body += chunk; }); return req.on('end', () => resposta(res, 201, JSON.parse(body))); }
       return resposta(res, 404, { message: 'not found' });
     }).listen(0, '127.0.0.1', () => resolve(apiServer.address().port));
   });

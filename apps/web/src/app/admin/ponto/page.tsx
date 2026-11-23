@@ -44,6 +44,12 @@ function dataHojeLocal() {
   return `${parte('year')}-${parte('month')}-${parte('day')}`;
 }
 
+function dataHoraSaoPaulo(data: string, hora: string) {
+  const partes = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', timeZoneName: 'longOffset' }).formatToParts(new Date(`${data}T${hora}:00Z`));
+  const offset = partes.find((parte) => parte.type === 'timeZoneName')?.value.replace('GMT', '') || '-03:00';
+  return `${data}T${hora}:00${offset}`;
+}
+
 function minutosEntre(entrada: string, saida: string) {
   const [he, me] = entrada.split(':').map(Number);
   const [hs, ms] = saida.split(':').map(Number);
@@ -105,11 +111,12 @@ export default function AdminPontoPage() {
     if (resultado.espelho) setEspelho(resultado.espelho);
     setResumo(resultado.resumo);
     if (id) {
-      const data = `${competencia}-01`;
-      const resposta = await api.get<{ id: number; tipo: string; registradoEm: string; versao: number }[]>('/v1/admin/ponto/batidas', { params: { usuarioId: id, data } });
+      const resposta = await api.get<{ id: number; tipo: string; registradoEm: string; versao: number }[]>('/v1/admin/ponto/batidas', { params: { usuarioId: id, data: dataBatida } });
       setBatidas(resposta.data);
     }
-  }, [competencia]);
+  }, [competencia, dataBatida]);
+
+  useEffect(() => { if (usuarioId) void consultarEspelhoRh(Number(usuarioId)); }, [usuarioId, dataBatida, consultarEspelhoRh]);
 
   const corrigirBatida = async (id: number, versao: number, remover = false) => {
     if (!motivo.trim()) { setErro('Informe o motivo da correção.'); return; }
@@ -117,17 +124,20 @@ export default function AdminPontoPage() {
     try {
       const base = { versao, motivo: motivo.trim() };
       if (remover) await api.delete(`/v1/admin/ponto/batidas/${id}`, { data: base });
-      else await api.patch(`/v1/admin/ponto/batidas/${id}`, { ...base, registradoEm: `${dataBatida}T${horaBatida}:00.000Z` });
+      else await api.patch(`/v1/admin/ponto/batidas/${id}`, { ...base, registradoEm: dataHoraSaoPaulo(dataBatida, horaBatida) });
       setOk('Batida corrigida com trilha auditável.');
       await consultarEspelhoRh(Number(usuarioId));
-    } catch (e: any) { setErro(e.response?.status === 409 ? 'Batida alterada por outra pessoa; consulte novamente.' : 'Correção recusada.'); }
+    } catch (erroCorrecao: unknown) {
+      const resposta = erroCorrecao as { response?: { status?: number } };
+      setErro(resposta.response?.status === 409 ? 'Batida alterada por outra pessoa; consulte novamente.' : 'Correção recusada.');
+    }
   };
 
   const inserirBatida = async () => {
     if (!motivo.trim() || !usuarioId) { setErro('Selecione o colaborador e informe o motivo da inserção.'); return; }
     setErro('');
     try {
-      await api.post('/v1/admin/ponto/batidas', { usuarioId: Number(usuarioId), tipo: tipoBatida, registradoEm: `${dataBatida}T${horaBatida}:00.000Z`, motivo: motivo.trim() });
+      await api.post('/v1/admin/ponto/batidas', { usuarioId: Number(usuarioId), tipo: tipoBatida, registradoEm: dataHoraSaoPaulo(dataBatida, horaBatida), motivo: motivo.trim() });
       setOk('Batida inserida com trilha auditável.');
       await consultarEspelhoRh(Number(usuarioId));
     } catch { setErro('Inserção recusada.'); }

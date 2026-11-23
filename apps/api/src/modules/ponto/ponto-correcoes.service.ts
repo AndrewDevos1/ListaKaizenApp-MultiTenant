@@ -15,7 +15,7 @@ export class PontoCorrecoesService {
 
   async corrigir(restauranteId: number, atorId: number, id: number, dto: CorrigirPontoDto) {
     return this.prisma.$transaction(async (tx) => {
-      const antes = await tx.registroPonto.findFirst({ where: { id, restauranteId } });
+      const antes = await tx.registroPonto.findFirst({ where: { id, restauranteId, removidoEm: null } });
       if (!antes) throw new NotFoundException('Batida não encontrada');
       if (antes.versao !== dto.versao) throw new ConflictException('Batida foi alterada; consulte novamente');
       const registradoEm = dto.registradoEm ? new Date(dto.registradoEm) : undefined;
@@ -41,12 +41,13 @@ export class PontoCorrecoesService {
 
   async remover(restauranteId: number, atorId: number, id: number, dto: CorrigirPontoDto) {
     return this.prisma.$transaction(async (tx) => {
-      const antes = await tx.registroPonto.findFirst({ where: { id, restauranteId } });
+      const antes = await tx.registroPonto.findFirst({ where: { id, restauranteId, removidoEm: null } });
       if (!antes) throw new NotFoundException('Batida não encontrada');
       if (antes.versao !== dto.versao) throw new ConflictException('Batida foi alterada; consulte novamente');
       const removido = await tx.registroPonto.updateMany({ where: { id, restauranteId, versao: dto.versao, removidoEm: null }, data: { removidoEm: new Date(), versao: { increment: 1 } } });
       if (removido.count !== 1) throw new ConflictException('Batida foi alterada; consulte novamente');
-      await tx.correcaoPonto.create({ data: { registroPontoId: id, restauranteId, atorId, acao: 'REMOVER', motivo: dto.motivo.trim(), antes: serializar(antes) } });
+      const depois = await tx.registroPonto.findFirst({ where: { id, restauranteId } });
+      await tx.correcaoPonto.create({ data: { registroPontoId: id, restauranteId, atorId, acao: 'REMOVER', motivo: dto.motivo.trim(), antes: serializar(antes), depois: serializar(depois!) } });
       return { id };
     });
   }
@@ -57,4 +58,4 @@ function inicioDoDiaBrasilia(data: Date) {
   const valor = (tipo: Intl.DateTimeFormatPartTypes) => partes.find((parte) => parte.type === tipo)?.value;
   return new Date(`${valor('year')}-${valor('month')}-${valor('day')}T00:00:00.000Z`);
 }
-function serializar(registro: { id: number; usuarioId: number; restauranteId: number; tipo: TipoPonto; registradoEm: Date; dataOperacional: Date; observacoes: string | null; versao: number }): Prisma.InputJsonValue { return { id: registro.id, usuarioId: registro.usuarioId, restauranteId: registro.restauranteId, tipo: registro.tipo, registradoEm: registro.registradoEm.toISOString(), dataOperacional: registro.dataOperacional.toISOString(), observacoes: registro.observacoes, versao: registro.versao }; }
+function serializar(registro: { id: number; usuarioId: number; restauranteId: number; tipo: TipoPonto; registradoEm: Date; dataOperacional: Date; observacoes: string | null; versao: number; removidoEm: Date | null }): Prisma.InputJsonValue { return { id: registro.id, usuarioId: registro.usuarioId, restauranteId: registro.restauranteId, tipo: registro.tipo, registradoEm: registro.registradoEm.toISOString(), dataOperacional: registro.dataOperacional.toISOString(), observacoes: registro.observacoes, versao: registro.versao, removidoEm: registro.removidoEm?.toISOString() ?? null }; }

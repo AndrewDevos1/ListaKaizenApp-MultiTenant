@@ -17,7 +17,8 @@ export class PontoCorrecoesController {
 
   @Get()
   listar(@TenantId() restauranteId: number, @Query('usuarioId', ParseIntPipe) usuarioId: number, @Query('data') data: string) {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || Number.isNaN(new Date(`${data}T00:00:00.000Z`).valueOf())) throw new BadRequestException('Data inválida');
+    const dataParseada = new Date(`${data}T00:00:00.000Z`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(data) || Number.isNaN(dataParseada.valueOf()) || dataParseada.toISOString().slice(0, 10) !== data) throw new BadRequestException('Data inválida');
     return this.service.listar(restauranteId, usuarioId, data);
   }
 
