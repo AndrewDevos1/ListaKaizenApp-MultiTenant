@@ -1,6 +1,7 @@
 import { BadRequestException, Inject, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
-import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { lstat, mkdir, open, rename, rm, writeFile } from 'node:fs/promises';
 import { basename, extname, isAbsolute, join, resolve } from 'node:path';
 import { PrismaService } from '../../prisma/prisma.service';
 
@@ -63,6 +64,7 @@ export class DocumentosFuncionarioService {
   }
 
   private async regularPath(root: string, key: string) {
+    // ponytail: Node lacks openat-style directory descriptors; inspect components, then O_NOFOLLOW secures the file open.
     const path = this.path(root, key);
     let component = root;
     for (const part of key.split('/').slice(0, -1)) {
@@ -112,7 +114,13 @@ export class DocumentosFuncionarioService {
     if (!documento) throw new NotFoundException('Documento não encontrado');
     const path = await this.regularPath(root, documento.storageKey);
     let bytes: Buffer;
-    try { bytes = await readFile(path); } catch { throw new NotFoundException('Documento não encontrado'); }
+    try {
+      const handle = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+      try {
+        if (!(await handle.stat()).isFile()) throw new Error('not regular');
+        bytes = await handle.readFile();
+      } finally { await handle.close(); }
+    } catch { throw new NotFoundException('Documento não encontrado'); }
     await this.prisma.appLog.create({ data: { acao: 'DOCUMENTO_FUNCIONARIO_ACESSADO', entidade: 'DocumentoFuncionario', entidadeId: documento.id, restauranteId, usuarioId: atorId, detalhes: { funcionarioId } } });
     return { bytes, nome: documento.nome, mimeType: documento.mimeType, sha256: documento.sha256 };
   }

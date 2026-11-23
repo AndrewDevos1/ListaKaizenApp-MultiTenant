@@ -38,7 +38,7 @@ describeDb('E2E documentos de funcionário fail-closed (API + PostgreSQL descart
     await get(adminB, `/admin/prontuarios/${funcionario.id}/documentos/${documento.id}`).expect(404);
     await get(superAdmin, `/admin/prontuarios/${funcionario.id}/documentos/${documento.id}`).expect(403);
     const baixado = await get(superAdmin, `/admin/prontuarios/${funcionario.id}/documentos/${documento.id}?restauranteId=${tenantA.id}`).expect(200);
-    expect(baixado.headers['cache-control']).toBe('no-store'); expect(baixado.headers['x-content-type-options']).toBe('nosniff'); expect(baixado.body).toEqual(pdf);
+    expect(baixado.headers['cache-control']).toBe('no-store'); expect(baixado.headers['x-content-type-options']).toBe('nosniff'); expect(baixado.headers).not.toHaveProperty('x-document-hash'); expect(baixado.body).toEqual(pdf);
     expect(await prisma.appLog.count({ where: { restauranteId: tenantA.id, entidade: 'DocumentoFuncionario', acao: { in: ['DOCUMENTO_FUNCIONARIO_ENVIADO', 'DOCUMENTO_FUNCIONARIO_ACESSADO'] } } })).toBe(2);
   });
 

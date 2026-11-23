@@ -1,4 +1,5 @@
 import { BadRequestException, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { constants } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import { mkdtemp, mkdir, readdir, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -62,5 +63,13 @@ describe('DocumentosFuncionarioService', () => {
     await expect(service.obter(3, 7, 11, 9)).rejects.toBeInstanceOf(NotFoundException);
     prisma.documentoFuncionario.findFirst.mockResolvedValue({ id: 11, storageKey: 'funcionarios/3/7/x.pdf', nome: 'x.pdf', mimeType: 'application/pdf', sha256: 'a' }); await mkdir(join(storage, 'funcionarios', '3', '7'), { recursive: true }); await symlink(join(outside, 'x.pdf'), join(storage, 'funcionarios', '3', '7', 'x.pdf'));
     await expect(service.obter(3, 7, 11, 9)).rejects.toBeInstanceOf(NotFoundException); expect(prisma.appLog.create).not.toHaveBeenCalled(); await rm(outside, { recursive: true, force: true });
+  });
+
+  it('rejeita troca por symlink na abertura sem auditar', async () => {
+    const path = join(storage, 'funcionarios', '3', '7', 'x.pdf'); await mkdir(join(storage, 'funcionarios', '3', '7'), { recursive: true }); await fs.writeFile(path, pdf);
+    prisma.documentoFuncionario.findFirst.mockResolvedValue({ id: 11, storageKey: 'funcionarios/3/7/x.pdf', nome: 'x.pdf', mimeType: 'application/pdf', sha256: 'a' });
+    jest.spyOn(fs, 'open').mockRejectedValueOnce(Object.assign(new Error('symlink'), { code: 'ELOOP' }));
+    await expect(new DocumentosFuncionarioService(prisma, storage).obter(3, 7, 11, 9)).rejects.toBeInstanceOf(NotFoundException);
+    expect(fs.open).toHaveBeenCalledWith(path, constants.O_RDONLY | constants.O_NOFOLLOW); expect(prisma.appLog.create).not.toHaveBeenCalled();
   });
 });

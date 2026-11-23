@@ -15,4 +15,7 @@ assert.match(page, /Documentos indisponíveis/);
 assert.match(page, /status === 503/);
 assert.match(page, /Form\.Control[^>]*type="file"/);
 assert.match(page, /Não foi possível enviar o documento\./);
-assert.doesNotMatch(page, /storageKey|PRIVATE_DOCUMENT_STORAGE/);
+assert.match(page, /api\.get\([^,]+, \{ responseType: 'blob' \}\)/);
+assert.match(page, /URL\.createObjectURL/);
+assert.match(page, /URL\.revokeObjectURL/);
+assert.doesNotMatch(page, /storageKey|PRIVATE_DOCUMENT_STORAGE|window\.open/);

@@ -36,7 +36,7 @@ export class ProntuariosController {
   @Get(':funcionarioId/documentos/:documentoId')
   async baixarDocumento(@TenantId() restauranteId: number, @CurrentUser('id') atorId: number, @Param('funcionarioId', ParseIntPipe) funcionarioId: number, @Param('documentoId', ParseIntPipe) documentoId: number, @Res() res: Response) {
     const documento = await this.documentos.obter(restauranteId, funcionarioId, documentoId, atorId);
-    res.set({ 'Content-Type': documento.mimeType, 'Content-Disposition': `attachment; filename="documento-${documentoId}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Document-Hash': documento.sha256 });
+    res.set({ 'Content-Type': documento.mimeType, 'Content-Disposition': `attachment; filename="documento-${documentoId}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
     res.send(documento.bytes);
   }
 }
