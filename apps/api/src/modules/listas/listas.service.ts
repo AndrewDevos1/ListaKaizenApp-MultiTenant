@@ -619,32 +619,35 @@ export class ListasService {
     dto: AtualizarEstoqueDto,
     usuarioId: number,
   ) {
-    await this.validarAtribuicaoColaborador(listaId, usuarioId, restauranteId);
+    const ids = dto.itens.map((item) => item.itemRefId);
+    if (new Set(ids).size !== ids.length) throw new BadRequestException('Item repetido na contagem');
 
-    // Verifica que cada itemRefId pertence à lista informada (isolamento multi-tenant)
-    const itemRefIds = dto.itens.map((i) => i.itemRefId);
-    const refsValidas = await this.prisma.listaItemRef.findMany({
-      where: { id: { in: itemRefIds }, listaId },
-      select: { id: true },
+    return this.prisma.$transaction(async (tx) => {
+      const atribuicao = await tx.listaColaborador.findFirst({
+        where: { listaId, usuarioId, lista: { restauranteId, deletado: false } },
+        select: { id: true },
+      });
+      if (!atribuicao) throw new NotFoundException('Lista não encontrada para o colaborador');
+
+      // Ordem estável impede deadlock com recebimento e outra contagem parcial.
+      const refs = await tx.$queryRaw<{ id: number; quantidade_atual: number }[]>(Prisma.sql`
+        SELECT id, quantidade_atual FROM lista_item_ref
+        WHERE lista_id = ${listaId} AND id IN (${Prisma.join([...ids].sort((a, b) => a - b))})
+        ORDER BY id FOR UPDATE
+      `);
+      if (refs.length !== ids.length) throw new NotFoundException('Um ou mais itens não pertencem à lista informada');
+      const atuais = new Map(refs.map((ref) => [ref.id, Number(ref.quantidade_atual)]));
+      for (const item of dto.itens) {
+        if (item.quantidadeEsperada !== undefined && atuais.get(item.itemRefId) !== item.quantidadeEsperada) {
+          throw new ConflictException('Estoque alterado por outra operação; recarregue a lista e tente novamente');
+        }
+      }
+      return Promise.all(dto.itens.map((item) => tx.listaItemRef.update({
+        where: { id: item.itemRefId },
+        data: { quantidadeAtual: item.quantidadeAtual },
+        include: { item: true },
+      })));
     });
-
-    if (refsValidas.length !== itemRefIds.length) {
-      throw new NotFoundException(
-        'Um ou mais itens não pertencem à lista informada',
-      );
-    }
-
-    const atualizados = await Promise.all(
-      dto.itens.map((item) =>
-        this.prisma.listaItemRef.update({
-          where: { id: item.itemRefId },
-          data: { quantidadeAtual: item.quantidadeAtual },
-          include: { item: true },
-        }),
-      ),
-    );
-
-    return atualizados;
   }
 
   // Tarefa 2.4 — Atualizar configuração de item ref (usaThreshold, qtdFardo, quantidadeMinima)

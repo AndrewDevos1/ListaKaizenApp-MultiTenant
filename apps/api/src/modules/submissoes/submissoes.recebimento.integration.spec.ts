@@ -192,7 +192,7 @@ d("SubmissoesService recebimento com saldo (PostgreSQL real)", () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
       if (tentativas === 99) throw new Error('recebimento não bloqueou na ref');
     }
-    const movimento = new ListasService(prisma as any).moveItems(
+    const movimento = new ListasService(prisma as any, {} as any).moveItems(
       c.lista, { itemRefIds: [c.itens[0].refId], listaDestinoId: destino.id }, c.r,
     );
     liberar();

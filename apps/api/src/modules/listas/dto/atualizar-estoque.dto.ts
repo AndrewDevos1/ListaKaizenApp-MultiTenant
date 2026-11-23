@@ -1,4 +1,4 @@
-import { IsInt, IsNumber, Min, ValidateNested, IsArray, ArrayMinSize } from 'class-validator';
+import { IsInt, IsNumber, Min, ValidateNested, IsArray, ArrayMinSize, IsOptional } from 'class-validator';
 import { Type } from 'class-transformer';
 import { ApiProperty } from '@nestjs/swagger';
 
@@ -11,6 +11,12 @@ export class AtualizarEstoqueItemDto {
   @IsNumber()
   @Min(0)
   quantidadeAtual: number;
+
+  @ApiProperty({ example: 5.5, required: false, description: 'Saldo lido antes da edição; conflito se mudou.' })
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  quantidadeEsperada?: number;
 }
 
 export class AtualizarEstoqueDto {

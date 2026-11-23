@@ -39,7 +39,7 @@ describe('ListasService', () => {
         findFirst: jest.fn().mockResolvedValue({ id: 100 }),
       },
       $executeRaw: jest.fn(),
-      $queryRaw: jest.fn(),
+      $queryRaw: jest.fn().mockResolvedValue([]),
       $transaction: jest.fn(),
     } as any;
     prisma.$transaction.mockImplementation((cb: any) => cb(prisma));
@@ -51,7 +51,7 @@ describe('ListasService', () => {
     const { prisma, service } = makeService();
     prisma.listaColaborador.findFirst.mockResolvedValue({ id: 1 });
 
-    prisma.listaItemRef.findMany.mockResolvedValue([{ id: 10 }]);
+    prisma.$queryRaw.mockResolvedValue([{ id: 10, quantidade_atual: 0 }]);
 
     await expect(
       service.atualizarEstoque(1, 99, {
@@ -67,7 +67,7 @@ describe('ListasService', () => {
     const { prisma, service } = makeService();
     prisma.listaColaborador.findFirst.mockResolvedValue({ id: 1 });
 
-    prisma.listaItemRef.findMany.mockResolvedValue([{ id: 10 }, { id: 11 }]);
+    prisma.$queryRaw.mockResolvedValue([{ id: 10, quantidade_atual: 0 }, { id: 11, quantidade_atual: 0 }]);
     prisma.listaItemRef.update
       .mockResolvedValueOnce({ id: 10, quantidadeAtual: 2 })
       .mockResolvedValueOnce({ id: 11, quantidadeAtual: 3 });

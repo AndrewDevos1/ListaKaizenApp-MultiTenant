@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
-import { PrismaClient, UserRole } from '@prisma/client';
+import { PrismaClient, StatusPedido, StatusSubmissao, UserRole } from '@prisma/client';
+import { randomUUID } from 'crypto';
 import { api, bearer, bootApp, describeDb, login, mkTenant, mkUser } from './helpers/e2e-app';
 
 describeDb('E2E contagem sem compra (PostgreSQL)', () => {
@@ -112,6 +113,36 @@ describeDb('E2E contagem sem compra (PostgreSQL)', () => {
     expect(subs).toHaveLength(1);
     expect(subs[0]).toMatchObject({ status: 'CONCLUIDO_SEM_COMPRA', pedidos: [] });
     expect(subs[0].comprovanteSemCompra).toBeTruthy();
+  });
+
+  it('serializa contagem parcial e recebimento sem perder saldo; retry obsoleto conflita', async () => {
+    const { l, item, ref } = await lista('Parcial concorrente', 10, 10);
+    const sub = await prisma.submissao.create({
+      data: { listaId: l.id, usuarioId: colaboradorId, restauranteId, status: StatusSubmissao.APROVADO },
+    });
+    const pedido = await prisma.pedido.create({
+      data: { submissaoId: sub.id, itemId: item.id, qtdSolicitada: 5, status: StatusPedido.APROVADO },
+    });
+    const [contagem, recebimento] = await Promise.all([
+      api(app).put(`/api/v1/collaborator/listas/${l.id}/estoque`).set(bearer(colab)).send({
+        itens: [{ itemRefId: ref.id, quantidadeAtual: 7, quantidadeEsperada: 10 }],
+      }),
+      post(colab, `/collaborator/submissoes/${sub.id}/recebimento`, {
+        itensConfirmados: [pedido.id],
+      }).set('Idempotency-Key', randomUUID()),
+    ]);
+    expect(recebimento.status).toBe(201);
+    expect([200, 409]).toContain(contagem.status);
+    expect((await prisma.recebimento.count({ where: { submissaoId: sub.id } }))).toBe(1);
+    expect((await prisma.listaItemRef.findUniqueOrThrow({ where: { id: ref.id } })).quantidadeAtual)
+      .toBe(contagem.status === 200 ? 12 : 15);
+
+    const retry = await api(app).put(`/api/v1/collaborator/listas/${l.id}/estoque`).set(bearer(colab)).send({
+      itens: [{ itemRefId: ref.id, quantidadeAtual: 7, quantidadeEsperada: 10 }],
+    });
+    expect(retry.status).toBe(409);
+    expect((await prisma.listaItemRef.findUniqueOrThrow({ where: { id: ref.id } })).quantidadeAtual)
+      .toBe(contagem.status === 200 ? 12 : 15);
   });
 
   it('não permite ações administrativas em conclusão sem compra', async () => {

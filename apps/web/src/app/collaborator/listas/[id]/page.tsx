@@ -286,6 +286,7 @@ export default function CollaboratorListaDetailPage() {
       const itens = lista.itensRef.map((ir) => ({
         itemRefId: ir.id,
         quantidadeAtual: qtdMap[ir.id] ?? ir.quantidadeAtual ?? 0,
+        quantidadeEsperada: baseline[ir.id] ?? ir.quantidadeAtual ?? 0,
       }));
       await api.put(`/v1/collaborator/listas/${listaId}/estoque`, { itens });
       localStorage.setItem(RASCUNHO_KEY, JSON.stringify(qtdMap));
@@ -322,7 +323,9 @@ export default function CollaboratorListaDetailPage() {
         await api.post(`/v1/collaborator/listas/${listaId}/concluir-contagem`, { itens });
         setConcluidaSemCompra(true);
       } else {
-        await api.put(`/v1/collaborator/listas/${listaId}/estoque`, { itens });
+        await api.put(`/v1/collaborator/listas/${listaId}/estoque`, {
+          itens: itens.map((item) => ({ ...item, quantidadeEsperada: baseline[item.itemRefId] ?? item.quantidadeAtual })),
+        });
         await api.post(`/v1/collaborator/listas/${listaId}/submeter`);
         setConcluidaSemCompra(false);
       }
