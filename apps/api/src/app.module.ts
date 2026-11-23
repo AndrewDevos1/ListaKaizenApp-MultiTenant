@@ -24,6 +24,7 @@ import { ListasRapidasModule } from './modules/listas-rapidas/listas-rapidas.mod
 import { ChecklistsModule } from './modules/checklists/checklists.module';
 import { ProntuariosModule } from './modules/prontuarios/prontuarios.module';
 import { POPModule } from './modules/pop/pop.module';
+import { ContadorModule } from './modules/contador/contador.module';
 
 @Module({
   imports: [
@@ -52,6 +53,7 @@ import { POPModule } from './modules/pop/pop.module';
     PontoModule,
     AusenciasModule,
     AtestadosModule,
+    ContadorModule,
   ],
 })
 export class AppModule {}

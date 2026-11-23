@@ -685,15 +685,19 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
     },
   ], [user?.modulos?.moduloPonto, user?.modulos?.moduloAlmoxarifadoEpi]);
 
-   
-   
+  const contadorMenuGroups = useMemo<MenuGroup[]>(() => [{
+    id: 'contador',
+    label: 'CONTADOR',
+    items: [{ label: 'Funcionários', href: '/contador', icon: <FaUsersCog />, status: 'available' }],
+  }], []);
+
   const profileMenuGroup = useMemo<MenuGroup>(() => ({
     id: 'perfil',
     label: 'PERFIL',
     items: [
       {
         label: 'Editar Perfil',
-        href: roleIsAdmin ? '/admin/editar-perfil' : '/collaborator/perfil',
+        href: roleIsAdmin ? '/admin/editar-perfil' : effectiveRole === UserRole.CONTADOR ? '/contador' : '/collaborator/perfil',
         icon: <FaUserEdit />,
         status: 'available' as const,
       },
@@ -704,15 +708,15 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
         onClick: logout,
       },
     ],
-  }), [roleIsAdmin, logout]);
+  }), [roleIsAdmin, effectiveRole, logout]);
 
    
   const allMenuGroups = useMemo(
     () => [
-      ...(roleIsAdmin ? adminMenuGroups : collaboratorMenuGroups),
+      ...(roleIsAdmin ? adminMenuGroups : effectiveRole === UserRole.CONTADOR ? contadorMenuGroups : collaboratorMenuGroups),
       profileMenuGroup,
     ],
-    [roleIsAdmin, adminMenuGroups, collaboratorMenuGroups, profileMenuGroup],
+    [roleIsAdmin, effectiveRole, adminMenuGroups, collaboratorMenuGroups, contadorMenuGroups, profileMenuGroup],
   );
 
   const activeCustomization = navbarCustomization[effectiveRole] ?? {
@@ -815,7 +819,9 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
       ? 'Super Admin'
       : effectiveRole === UserRole.ADMIN
         ? 'Administrador'
-        : 'Colaborador';
+        : effectiveRole === UserRole.CONTADOR
+          ? 'Contador'
+          : 'Colaborador';
 
   if (!user) return null;
 

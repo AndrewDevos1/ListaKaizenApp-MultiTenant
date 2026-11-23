@@ -15,7 +15,7 @@ api.interceptors.request.use((config) => {
     const q = new URLSearchParams(window.location.search).get('restauranteId');
     if (q && /^\d+$/.test(q)) sessionStorage.setItem('restauranteId', q);
     const rid = sessionStorage.getItem('restauranteId');
-    if (rid && (config.url?.startsWith('/v1/admin/') || config.url?.startsWith('/v1/collaborator/')) && !config.params?.restauranteId) config.params = { ...config.params, restauranteId: rid };
+    if (rid && (config.url?.startsWith('/v1/admin/') || config.url?.startsWith('/v1/collaborator/') || config.url?.startsWith('/v1/contador/')) && !config.params?.restauranteId) config.params = { ...config.params, restauranteId: rid };
   }
   return config;
 });
