@@ -20,6 +20,20 @@ describe('DocumentosFuncionarioService', () => {
   });
   afterEach(async () => { jest.restoreAllMocks(); await rm(storage, { recursive: true, force: true }); });
 
+  it('fecha diretório raiz quando consulta do funcionário falha no upload', async () => {
+    const root = { fd: 42, close: jest.fn().mockResolvedValue(undefined) } as any;
+    jest.spyOn(fs, 'open').mockResolvedValueOnce(root); prisma.usuario.findFirst.mockRejectedValueOnce(new Error('prisma'));
+    await expect(new DocumentosFuncionarioService(prisma, storage).enviar(3, 7, 9, upload())).rejects.toThrow('prisma');
+    expect(root.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('fecha diretório raiz quando consulta do documento falha na leitura', async () => {
+    const root = { fd: 42, close: jest.fn().mockResolvedValue(undefined) } as any;
+    jest.spyOn(fs, 'open').mockResolvedValueOnce(root); prisma.documentoFuncionario.findFirst.mockRejectedValueOnce(new Error('prisma'));
+    await expect(new DocumentosFuncionarioService(prisma, storage).obter(3, 7, 11, 9)).rejects.toThrow('prisma');
+    expect(root.close).toHaveBeenCalledTimes(1);
+  });
+
   it('nega upload sem armazenamento privado configurado antes de gravar metadados', async () => {
     const service = new DocumentosFuncionarioService(prisma, ''); await expect(service.enviar(3, 7, 9, upload())).rejects.toBeInstanceOf(ServiceUnavailableException);
     expect(prisma.documentoFuncionario.create).not.toHaveBeenCalled(); expect(prisma.appLog.create).not.toHaveBeenCalled();

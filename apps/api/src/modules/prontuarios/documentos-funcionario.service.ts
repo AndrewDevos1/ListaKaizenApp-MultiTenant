@@ -69,16 +69,17 @@ export class DocumentosFuncionarioService {
   async enviar(restauranteId: number, funcionarioId: number, atorId: number, file: Upload) {
     const type = this.validate(file);
     const root = await this.root();
-    const funcionario = await this.prisma.usuario.findFirst({ where: { id: funcionarioId, restauranteId, role: 'COLLABORATOR' }, select: { id: true } });
-    if (!funcionario) { await root.close(); throw new NotFoundException('Funcionário não encontrado para este restaurante'); }
-
-    const storageKey = this.key(restauranteId, funcionarioId, type.extension); const staged = randomUUID(); const destination = storageKey.split('/').at(-1)!;
     let staging: FileHandle[] | undefined; let target: FileHandle[] | undefined;
+    let staged: string | undefined; let destination: string | undefined;
     try {
+      const funcionario = await this.prisma.usuario.findFirst({ where: { id: funcionarioId, restauranteId, role: 'COLLABORATOR' }, select: { id: true } });
+      if (!funcionario) throw new NotFoundException('Funcionário não encontrado para este restaurante');
+
+      const storageKey = this.key(restauranteId, funcionarioId, type.extension); staged = randomUUID(); destination = storageKey.split('/').at(-1)!;
       // ponytail: Linux /proc fd paths emulate openat; fail closed elsewhere until Node exposes dirfd APIs.
       try { staging = await this.descend(root, ['.staging'], true); target = await this.descend(root, ['funcionarios', String(restauranteId), String(funcionarioId)], true); } catch { throw this.unavailable(); }
-      await fs.writeFile(this.fdPath(staging.at(-1)!, staged), file.buffer, { flag: 'wx' });
-      await fs.rename(this.fdPath(staging.at(-1)!, staged), this.fdPath(target.at(-1)!, destination));
+      await fs.writeFile(this.fdPath(staging.at(-1)!, staged!), file.buffer, { flag: 'wx' });
+      await fs.rename(this.fdPath(staging.at(-1)!, staged!), this.fdPath(target.at(-1)!, destination!));
       const documento = await this.prisma.$transaction(async (tx) => {
         const created = await tx.documentoFuncionario.create({ data: { restauranteId, funcionarioId, enviadoPorId: atorId, storageKey, nome: basename(file.originalname).slice(0, 180), mimeType: file.mimetype, tamanho: file.size, sha256: createHash('sha256').update(file.buffer).digest('hex') } });
         await tx.appLog.create({ data: { acao: 'DOCUMENTO_FUNCIONARIO_ENVIADO', entidade: 'DocumentoFuncionario', entidadeId: created.id, restauranteId, usuarioId: atorId, detalhes: { funcionarioId, mimeType: created.mimeType, tamanho: created.tamanho } } });
@@ -86,10 +87,14 @@ export class DocumentosFuncionarioService {
       });
       return this.publico(documento);
     } catch (error) {
-      if (staging) await this.removeRegular(staging.at(-1)!, staged);
-      if (target) await this.removeRegular(target.at(-1)!, destination);
+      if (staging && staged) await this.removeRegular(staging.at(-1)!, staged);
+      if (target && destination) await this.removeRegular(target.at(-1)!, destination);
       throw error;
-    } finally { if (target) await this.close(target.slice(1)); if (staging) await this.close(staging); else await root.close(); }
+    } finally {
+      if (target) await this.close(target.slice(1));
+      if (staging) await this.close(staging.slice(1));
+      await root.close();
+    }
   }
 
   async listar(restauranteId: number, funcionarioId: number) {
@@ -101,15 +106,23 @@ export class DocumentosFuncionarioService {
 
   async obter(restauranteId: number, funcionarioId: number, documentoId: number, atorId: number) {
     const root = await this.root();
-    const documento = await this.prisma.documentoFuncionario.findFirst({ where: { id: documentoId, restauranteId, funcionarioId }, select: { id: true, storageKey: true, nome: true, mimeType: true, sha256: true } });
-    if (!documento) { await root.close(); throw new NotFoundException('Documento não encontrado'); }
-    let bytes: Buffer; let handles: FileHandle[] | undefined;
+    let documento: { id: number; storageKey: string; nome: string; mimeType: string; sha256: string }; let bytes: Buffer; let handles: FileHandle[] | undefined;
     try {
-      const { directories, filename } = this.keyParts(documento.storageKey); handles = await this.descend(root, directories);
-      const handle = await fs.open(this.fdPath(handles.at(-1)!, filename), constants.O_RDONLY | constants.O_NOFOLLOW);
-      try { if (!(await handle.stat()).isFile()) throw new Error('not regular'); bytes = await handle.readFile(); } finally { await handle.close(); }
-    } catch { throw new NotFoundException('Documento não encontrado'); }
-    finally { if (handles) await this.close(handles); else await root.close(); }
+      const found = await this.prisma.documentoFuncionario.findFirst({ where: { id: documentoId, restauranteId, funcionarioId }, select: { id: true, storageKey: true, nome: true, mimeType: true, sha256: true } });
+      if (!found) throw new NotFoundException('Documento não encontrado');
+      documento = found;
+      try {
+        const { directories, filename } = this.keyParts(documento.storageKey); handles = await this.descend(root, directories);
+        const handle = await fs.open(this.fdPath(handles.at(-1)!, filename), constants.O_RDONLY | constants.O_NOFOLLOW);
+        try { if (!(await handle.stat()).isFile()) throw new Error('not regular'); bytes = await handle.readFile(); } finally { await handle.close(); }
+      } catch (error) {
+        if (error instanceof NotFoundException) throw error;
+        throw new NotFoundException('Documento não encontrado');
+      }
+    } finally {
+      if (handles) await this.close(handles.slice(1));
+      await root.close();
+    }
     await this.prisma.appLog.create({ data: { acao: 'DOCUMENTO_FUNCIONARIO_ACESSADO', entidade: 'DocumentoFuncionario', entidadeId: documento.id, restauranteId, usuarioId: atorId, detalhes: { funcionarioId } } });
     return { bytes, nome: documento.nome, mimeType: documento.mimeType, sha256: documento.sha256 };
   }
