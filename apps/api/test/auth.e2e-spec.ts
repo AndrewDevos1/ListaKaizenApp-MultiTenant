@@ -64,9 +64,12 @@ describe('Auth and password reset (e2e)', () => {
     if (prisma) { await truncateAllTables(prisma); await prisma.$disconnect(); }
   });
 
-  it('authenticates the same approved active account by email or username', async () => {
+  it('authenticates exact persisted email and case-sensitive username identifiers', async () => {
     await login(alvoA.email).expect(201);
     await login(alvoA.username).expect(201);
+    await login(alvoA.email.toUpperCase()).expect(401);
+    await login(` ${alvoA.username} `).expect(401);
+    await login(alvoA.username.toUpperCase()).expect(401);
   });
 
   it.each(['inativo', 'pendente', 'colisao'])('rejects invalid identifier state: %s', async (email) => {
@@ -80,6 +83,10 @@ describe('Auth and password reset (e2e)', () => {
     expect(response.body.novaSenha).toMatch(/^[A-Za-z0-9_-]{32}$/);
     expect(response.text).toBe(JSON.stringify({ novaSenha: response.body.novaSenha }));
     await login(alvoA.username, response.body.novaSenha).expect(201);
+    await expect(prisma.usuario.findUnique({ where: { id: alvoA.id } })).resolves.toMatchObject({
+      ativo: true,
+      aprovado: true,
+    });
   });
 
   it('denies ADMIN reset across tenants', async () => {
@@ -96,5 +103,9 @@ describe('Auth and password reset (e2e)', () => {
       .post(`/api/v1/admin/usuarios/${alvoB.id}/resetar-senha?restauranteId=${restauranteB}`)
       .set('Authorization', `Bearer ${superAdminToken}`).expect(201);
     await login('alvo_b', response.body.novaSenha).expect(201);
+    await expect(prisma.usuario.findUnique({ where: { id: alvoB.id } })).resolves.toMatchObject({
+      ativo: true,
+      aprovado: true,
+    });
   });
 });

@@ -30,6 +30,7 @@ let proximaBatida = 10;
 let batidas = [];
 let conflitarPatch = false;
 const mutacoes = [];
+const logins = [];
 let apiServer;
 let next;
 let cdp;
@@ -52,6 +53,12 @@ function iniciarApi() {
       apiCalls.push(url.pathname + url.search);
       if (falharEspelho && url.pathname.includes('/espelho-ponto')) return resposta(res, 500, { message: 'offline' });
       if (falharBatidas && url.pathname === '/api/v1/admin/ponto/batidas' && req.method === 'GET') return resposta(res, 500, { message: 'offline' });
+      if (url.pathname === '/api/v1/auth/login' && req.method === 'POST') {
+        let body = ''; req.on('data', (chunk) => { body += chunk; }); return req.on('end', () => {
+          logins.push(JSON.parse(body));
+          return resposta(res, 201, { accessToken: 'login-canonical-token', user: { id: 1, nome: 'Admin', email: 'admin@teste.local', role: 'ADMIN', restauranteId: 3 } });
+        });
+      }
       if (url.pathname === '/api/v1/auth/profile') return resposta(res, 200, { id: 1, nome: 'Admin', email: 'admin@teste.local', role: 'ADMIN', restauranteId: 3 });
       if (url.pathname === '/api/v1/admin/usuarios') return resposta(res, 200, [{ id: 7, nome: 'Ana', role: 'COLLABORATOR' }]);
       if (url.pathname === '/api/v1/admin/escalas-trabalho' || url.pathname === '/api/v1/admin/banco-horas/lancamentos') return resposta(res, 200, []);
@@ -245,9 +252,25 @@ after(async () => {
 });
 
 beforeEach(async () => {
-  falharEspelho = false; falharBatidas = false; batidas = []; mutacoes.length = 0; conflitarPatch = false;
+  falharEspelho = false; falharBatidas = false; batidas = []; mutacoes.length = 0; logins.length = 0; conflitarPatch = false;
   await cdp.comando('Page.navigate', { url: `http://127.0.0.1:${webPort}/admin/ponto` });
   await esperarDom('Ponto e banco de horas');
+});
+
+test('CFT UI-only identifica username e o submete à API canônica simulada', async () => {
+  await cdp.comando('Page.navigate', { url: `http://127.0.0.1:${webPort}/login` });
+  await esperarDom('E-mail ou username');
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  assert.deepEqual(await avaliar(`(() => {
+    const input = document.querySelector('#email');
+    return { label: document.querySelector('label[for="email"]')?.textContent.trim(), type: input?.type, placeholder: input?.placeholder };
+  })()`), { label: 'E-mail ou username', type: 'text', placeholder: 'seu@email.com ou username' });
+  await preencher('#email', 'Ana_01');
+  await preencher('#senha', 'Senha84');
+  assert.deepEqual(await avaliar(`({ email: document.querySelector('#email').value, senha: document.querySelector('#senha').value })`), { email: 'Ana_01', senha: 'Senha84' });
+  await clicar('button', 'Entrar');
+  for (let tentativa = 0; tentativa < 50 && !logins.length; tentativa += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.deepEqual(logins, [{ email: 'Ana_01', senha: 'Senha84' }]);
 });
 
 test('consulta espelho RH pela UI renderizada e mostra resultado', async () => {
