@@ -22,6 +22,7 @@ import { EntregasEpiModule } from './modules/entregas-epi/entregas-epi.module';
 import { CotacoesModule } from './modules/cotacoes/cotacoes.module';
 import { ListasRapidasModule } from './modules/listas-rapidas/listas-rapidas.module';
 import { ChecklistsModule } from './modules/checklists/checklists.module';
+import { ProntuariosModule } from './modules/prontuarios/prontuarios.module';
 
 @Module({
   imports: [
@@ -40,6 +41,7 @@ import { ChecklistsModule } from './modules/checklists/checklists.module';
     CotacoesModule,
     ListasRapidasModule,
     ChecklistsModule,
+    ProntuariosModule,
     NotificacoesModule,
     ConvitesModule,
     LogsModule,

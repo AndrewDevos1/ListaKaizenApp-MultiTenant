@@ -545,6 +545,11 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
                   href: '/admin/atestados',
                   icon: <FaClock />,
                   status: 'available' as const,
+                }, {
+                  label: 'Prontuários',
+                  href: '/admin/prontuarios',
+                  icon: <FaUsersCog />,
+                  status: 'available' as const,
                 }]
               : []),
             ...(pontoEnabled
