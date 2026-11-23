@@ -81,7 +81,18 @@ d('POPs #91 and legacy contracts (HTTP + PostgreSQL)', () => {
     await api().get(`/api/v1/collaborator/pop/execucoes/${execution.body.id}`).set(auth(adminToken)).expect(200);
     await api().get(`/api/v1/collaborator/pop/execucoes/${execution.body.id}?restauranteId=${restauranteId}`).set(auth(superAdminToken)).expect(200);
     const passoId = execution.body.itens[0].passoId;
-    await api().put(`/api/v1/collaborator/pop/execucoes/${execution.body.id}/passos/${passoId}/marcar`).set(auth(collaboratorToken)).send({ marcado: true }).expect(200);
+    const marcar = `/api/v1/collaborator/pop/execucoes/${execution.body.id}/passos/${passoId}/marcar`;
+    await api().put(marcar).set(auth(collaborator2Token)).send({ marcado: true }).expect(403);
+    await api().get(`/api/v1/collaborator/pop/execucoes/${execution.body.id}`).set(auth(collaboratorToken)).expect(({ body }) => expect(body.itens[0].marcado).toBe(false));
+    await api().put(marcar).set(auth(adminToken)).send({ marcado: true }).expect(403);
+    await api().put(`${marcar}?restauranteId=${restauranteId}`).set(auth(superAdminToken)).send({ marcado: true }).expect(403);
+    await api().put(marcar).set(auth(superAdminToken)).send({ marcado: true }).expect(400);
+    const concurrent = await Promise.all([
+      api().put(marcar).set(auth(collaboratorToken)).send({ marcado: true }),
+      api().put(marcar).set(auth(collaborator2Token)).send({ marcado: true }),
+    ]);
+    expect(concurrent.map(({ status }) => status).sort()).toEqual([200, 403]);
+    await api().get(`/api/v1/collaborator/pop/execucoes/${execution.body.id}`).set(auth(collaboratorToken)).expect(({ body }) => expect(body.itens[0].marcado).toBe(true));
     await api().put(`/api/v1/collaborator/pop/execucoes/${execution.body.id}/concluir`).set(auth(collaboratorToken)).expect(200).expect(({ body }) => expect(body.status).toBe('CONCLUIDO'));
     await api().put(`/api/v1/collaborator/pop/execucoes/${execution.body.id}/cancelar`).set(auth(collaboratorToken)).expect(400);
     const cancelled = await api().post('/api/v1/collaborator/pop/execucoes').set(auth(collaboratorToken)).send({ templateId: template.body.id }).expect(201);

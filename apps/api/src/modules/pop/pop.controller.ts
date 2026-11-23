@@ -199,9 +199,11 @@ export class CollaboratorPOPController {
     @Param('id', ParseIntPipe) execucaoId: number,
     @Param('passoId', ParseIntPipe) passoId: number,
     @TenantId() restauranteId: number,
+    @CurrentUser('id') usuarioId: number,
+    @CurrentUser('role') role: string,
     @Body() dto: MarcarPassoDto,
   ) {
-    return this.service.marcarPasso(execucaoId, passoId, restauranteId, dto);
+    return this.service.marcarPasso(execucaoId, passoId, restauranteId, usuarioId, role, dto);
   }
 
   @Put('execucoes/:id/concluir')

@@ -230,23 +230,34 @@ export class POPService {
     execucaoId: number,
     passoId: number,
     restauranteId: number,
+    usuarioId: number,
+    role: string,
     dto: MarcarPassoDto,
   ) {
-    const execucao = await this.findExecucaoOrFail(execucaoId, restauranteId);
-
-    if (execucao.status !== StatusPOPExecucao.EM_ANDAMENTO) {
-      throw new BadRequestException(
-        'Só é possível marcar passos em execuções EM_ANDAMENTO',
-      );
-    }
-
-    return this.prisma.pOPExecucaoItem.update({
-      where: { execucaoId_passoId: { execucaoId, passoId } },
-      data: {
-        marcado: dto.marcado,
-        observacao: dto.observacao,
-      },
-      include: { passo: true },
+    return this.prisma.$transaction(async (tx) => {
+      const [execucao] = await tx.$queryRaw<Array<{ usuarioId: number; status: StatusPOPExecucao }>>`
+        SELECT "usuario_id" AS "usuarioId", "status"
+        FROM "pop_execucoes"
+        WHERE "id" = ${execucaoId} AND "restaurante_id" = ${restauranteId}
+        FOR UPDATE
+      `;
+      if (!execucao) {
+        throw new NotFoundException('Execução POP não encontrada');
+      }
+      // The collaborator route retains admin read access; writes remain owner-only.
+      if (role !== 'COLLABORATOR' || execucao.usuarioId !== usuarioId) {
+        throw new ForbiddenException('Você não é o dono desta execução');
+      }
+      if (execucao.status !== StatusPOPExecucao.EM_ANDAMENTO) {
+        throw new BadRequestException(
+          'Só é possível marcar passos em execuções EM_ANDAMENTO',
+        );
+      }
+      return tx.pOPExecucaoItem.update({
+        where: { execucaoId_passoId: { execucaoId, passoId } },
+        data: { marcado: dto.marcado, observacao: dto.observacao },
+        include: { passo: true },
+      });
     });
   }
 
