@@ -22,8 +22,14 @@ describe('ProntuariosService', () => {
       ausencias: [{ id: 5, restauranteId: 3 }],
     });
 
-    expect(prisma.usuario.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 7, restauranteId: 3 } }));
+    expect(prisma.usuario.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 7, restauranteId: 3, role: 'COLLABORATOR' },
+      select: { id: true, nome: true, ativo: true },
+    }));
     expect(prisma.atestado.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { usuarioId: 7, restauranteId: 3 } }));
+
+    const funcionarioSelect = prisma.usuario.findFirst.mock.calls[0][0].select;
+    for (const campo of ['email', 'username', 'role', 'aprovado', 'criadoEm']) expect(funcionarioSelect).not.toHaveProperty(campo);
     expect(prisma.classificacaoAusencia.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { usuarioId: 7, restauranteId: 3 } }));
   });
 

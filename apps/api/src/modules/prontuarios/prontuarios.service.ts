@@ -7,8 +7,8 @@ export class ProntuariosService {
 
   async consultar(restauranteId: number, funcionarioId: number) {
     const funcionario = await this.prisma.usuario.findFirst({
-      where: { id: funcionarioId, restauranteId },
-      select: { id: true, nome: true, email: true, username: true, role: true, aprovado: true, ativo: true, criadoEm: true },
+      where: { id: funcionarioId, restauranteId, role: 'COLLABORATOR' },
+      select: { id: true, nome: true, ativo: true },
     });
     if (!funcionario) throw new NotFoundException('Funcionário não encontrado para este restaurante');
 

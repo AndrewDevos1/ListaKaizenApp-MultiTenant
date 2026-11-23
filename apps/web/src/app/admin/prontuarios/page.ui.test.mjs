@@ -2,8 +2,14 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
-const source = await readFile(fileURLToPath(new URL('./page.tsx', import.meta.url)), 'utf8');
-assert.match(source, /\/v1\/admin\/prontuarios\/\$\{funcionarioId\}/);
-assert.match(source, /Atestados/);
-assert.match(source, /Ausências/);
-assert.doesNotMatch(source, /documento|arquivo|upload/i);
+const page = await readFile(fileURLToPath(new URL('./page.tsx', import.meta.url)), 'utf8');
+const api = await readFile(fileURLToPath(new URL('../../../lib/api.ts', import.meta.url)), 'utf8');
+
+assert.match(page, /\/v1\/admin\/prontuarios\/\$\{funcionarioId\}/);
+assert.match(api, /config\.url\?\.startsWith\('\/v1\/admin\/'\).*config\.params = \{ \.\.\.config\.params, restauranteId: rid \}/s);
+const consultar = page.slice(page.indexOf('async function consultar()'), page.indexOf('\n  return <main'));
+assert.match(consultar, /setProntuario\(null\);[\s\S]*?await api\.get<Prontuario>/);
+assert.match(consultar, /catch \(error\) \{\s*setErro\(getApiErrorMessage\(error, 'Erro ao consultar prontuário\.'\)\);/);
+assert.match(page, /Atestados/);
+assert.match(page, /Ausências/);
+assert.doesNotMatch(page, /documento|arquivo|upload/i);

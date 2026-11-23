@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Card, Form, Spinner, Table } from 'react-bootstrap';
 import api, { getApiErrorMessage } from '@/lib/api';
 
-type Funcionario = { id: number; nome: string; email?: string; ativo: boolean };
+type Funcionario = { id: number; nome: string; ativo: boolean };
 type Atestado = { id: number; inicio: string; fim: string; horaInicio?: string; horaFim?: string; motivo: string; situacao: string; criadoEm: string; decididoEm?: string; observacaoDecisao?: string; criadoPor: { nome: string }; decididoPor?: { nome: string } };
 type Ausencia = { id: number; data: string; tipo: string; motivo?: string; atualizadoEm: string; classificadoPor: { nome: string } };
 type Prontuario = { funcionario: Funcionario; atestados: Atestado[]; ausencias: Ausencia[] };
