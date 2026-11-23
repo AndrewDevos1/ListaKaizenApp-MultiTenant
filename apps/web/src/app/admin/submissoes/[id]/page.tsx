@@ -430,7 +430,7 @@ export default function AdminSubmissaoDetailPage() {
                 {carregandoEdicao ? <Spinner animation="border" size="sm" /> : 'Editar estoque e recalcular'}
               </Button>
             )}
-            {submissao.status !== 'CANCELADO' && (
+            {submissao.status !== 'CANCELADO' && submissao.status !== 'CONCLUIDO_SEM_COMPRA' && (
               <>
                 <Button
                   variant="outline-warning"
