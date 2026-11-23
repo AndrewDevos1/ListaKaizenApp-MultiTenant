@@ -993,7 +993,7 @@ export default function ListasPage() {
                   disabled={Boolean(listaEditando?.grupo) || (listaEditando?._count.sublistas ?? 0) > 0}
                 >
                   <option value="">Sem lista mãe</option>
-                  {listas.filter((lista) => lista.id !== listaEditando?.id && !lista.grupo && !lista.listaPaiId && (lista._count.sublistas ?? 0) === 0).map((lista) => (
+                  {listas.filter((lista) => lista.id !== listaEditando?.id && !lista.grupo && !lista.listaPaiId).map((lista) => (
                     <option key={lista.id} value={lista.id}>{lista.nome}</option>
                   ))}
                 </Form.Select>
