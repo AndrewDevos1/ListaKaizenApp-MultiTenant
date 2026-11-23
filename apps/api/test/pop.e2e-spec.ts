@@ -100,6 +100,33 @@ d('POPs #91 and legacy contracts (HTTP + PostgreSQL)', () => {
     await api().get('/api/v1/admin/pop/execucoes').set(auth(otherAdminToken)).expect(200).expect(({ body }) => expect(body.some((row: { id: number }) => row.id === execution.body.id)).toBe(false));
   });
 
+  it('rejects ADMIN and SUPER_ADMIN from every collaborator mutation without writes', async () => {
+    const template = await api().post('/api/v1/admin/pop/templates').set(auth(adminToken)).send({ nome: 'Somente colaborador', tipo: 'OPERACIONAL', passos: [{ descricao: 'Conferir', ordem: 1 }] }).expect(201);
+    const beforeStarts = await prisma.pOPExecucao.count({ where: { restauranteId } });
+    for (const [token, suffix] of [[adminToken, ''], [superAdminToken, `?restauranteId=${restauranteId}`]] as const) {
+      await api().post(`/api/v1/collaborator/pop/execucoes${suffix}`).set(auth(token)).send({ templateId: template.body.id }).expect(403);
+      expect(await prisma.pOPExecucao.count({ where: { restauranteId } })).toBe(beforeStarts);
+    }
+    await api().post('/api/v1/collaborator/pop/execucoes').set(auth(superAdminToken)).send({ templateId: template.body.id }).expect(400);
+
+    const makeExecution = () => api().post('/api/v1/collaborator/pop/execucoes').set(auth(collaboratorToken)).send({ templateId: template.body.id }).expect(201);
+    const marking = await makeExecution();
+    const marcar = `/api/v1/collaborator/pop/execucoes/${marking.body.id}/passos/${marking.body.itens[0].passoId}/marcar`;
+    const concluding = await makeExecution();
+    const cancelling = await makeExecution();
+    for (const [token, suffix] of [[adminToken, ''], [superAdminToken, `?restauranteId=${restauranteId}`]] as const) {
+      await api().put(`${marcar}${suffix}`).set(auth(token)).send({ marcado: true }).expect(403);
+      expect((await prisma.pOPExecucaoItem.findUniqueOrThrow({ where: { execucaoId_passoId: { execucaoId: marking.body.id, passoId: marking.body.itens[0].passoId } } })).marcado).toBe(false);
+      await api().put(`/api/v1/collaborator/pop/execucoes/${concluding.body.id}/concluir${suffix}`).set(auth(token)).expect(403);
+      expect((await prisma.pOPExecucao.findUniqueOrThrow({ where: { id: concluding.body.id } })).status).toBe('EM_ANDAMENTO');
+      await api().put(`/api/v1/collaborator/pop/execucoes/${cancelling.body.id}/cancelar${suffix}`).set(auth(token)).expect(403);
+      expect((await prisma.pOPExecucao.findUniqueOrThrow({ where: { id: cancelling.body.id } })).status).toBe('EM_ANDAMENTO');
+    }
+    await api().put(`/api/v1/collaborator/pop/execucoes/${marking.body.id}/passos/${marking.body.itens[0].passoId}/marcar`).set(auth(superAdminToken)).send({ marcado: true }).expect(400);
+    await api().put(`/api/v1/collaborator/pop/execucoes/${concluding.body.id}/concluir`).set(auth(superAdminToken)).expect(400);
+    await api().put(`/api/v1/collaborator/pop/execucoes/${cancelling.body.id}/cancelar`).set(auth(superAdminToken)).expect(400);
+  });
+
   it('limits collaborator list responses to list, category and task data', async () => {
     const template = await api().post('/api/v1/admin/pop/templates').set(auth(adminToken)).send({ nome: 'Privada', tipo: 'ABERTURA', passos: [] }).expect(201);
     const list = await api().post('/api/v1/admin/pop/listas').set(auth(adminToken)).send({ nome: 'Abertura diária', descricao: 'secreta', recorrencia: 'DIARIA', templateIds: [template.body.id], colaboradorIds: [collaboratorId] }).expect(201);

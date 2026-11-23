@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   HttpCode,
   Param,
@@ -168,8 +169,10 @@ export class CollaboratorPOPController {
   iniciarExecucao(
     @TenantId() restauranteId: number,
     @CurrentUser('id') userId: number,
+    @CurrentUser('role') role: string,
     @Body() dto: IniciarExecucaoDto,
   ) {
+    this.requireCollaborator(role);
     return this.service.iniciarExecucao(userId, restauranteId, dto);
   }
 
@@ -203,6 +206,7 @@ export class CollaboratorPOPController {
     @CurrentUser('role') role: string,
     @Body() dto: MarcarPassoDto,
   ) {
+    this.requireCollaborator(role);
     return this.service.marcarPasso(execucaoId, passoId, restauranteId, usuarioId, role, dto);
   }
 
@@ -212,7 +216,9 @@ export class CollaboratorPOPController {
     @Param('id', ParseIntPipe) id: number,
     @TenantId() restauranteId: number,
     @CurrentUser('id') userId: number,
+    @CurrentUser('role') role: string,
   ) {
+    this.requireCollaborator(role);
     return this.service.concluirExecucao(id, userId, restauranteId);
   }
 
@@ -222,7 +228,13 @@ export class CollaboratorPOPController {
     @Param('id', ParseIntPipe) id: number,
     @TenantId() restauranteId: number,
     @CurrentUser('id') userId: number,
+    @CurrentUser('role') role: string,
   ) {
+    this.requireCollaborator(role);
     return this.service.cancelarExecucao(id, userId, restauranteId);
+  }
+
+  private requireCollaborator(role: string) {
+    if (role !== 'COLLABORATOR') throw new ForbiddenException('Apenas colaboradores podem alterar execuções POP');
   }
 }
