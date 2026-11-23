@@ -360,15 +360,18 @@ describe('Fluxo E2E — colaborador -> submissao -> admin', () => {
     expect(enviada.body.id).toBeTruthy();
     await request(app.getHttpServer()).post(`/api/v1/collaborator/listas/${listaId}/submeter`).set('Authorization', `Bearer ${collabToken}`).expect(409);
 
-    await prisma.notificacao.create({ data: { usuarioId: adminAtivo.id, restauranteId: restaurante.id, tipo: 'SUGESTAO_APROVADA', mensagem: 'Notificação normal', lida: false } });
-    const pagina = await request(app.getHttpServer()).get('/api/v1/notificacoes?limit=1').set('Authorization', `Bearer ${adminToken}`).expect(200);
+    const normal = await prisma.notificacao.create({ data: { usuarioId: adminAtivo.id, restauranteId: restaurante.id, tipo: 'SUGESTAO_APROVADA', mensagem: 'Notificação normal', lida: false } });
+    const pagina = await request(app.getHttpServer()).get('/api/v1/notificacoes?limit=1').set('Authorization', `Bearer ${adminAtivoToken}`).expect(200);
     expect(pagina.body.data).toHaveLength(1);
     expect(pagina.body.nextCursor).toEqual(expect.any(String));
     const primeiraId = pagina.body.data[0].id;
-    await prisma.notificacao.create({ data: { usuarioId: adminAtivo.id, restauranteId: restaurante.id, tipo: 'SUGESTAO_REJEITADA', mensagem: 'Inserida após página', lida: false } });
-    const proxima = await request(app.getHttpServer()).get(`/api/v1/notificacoes?limit=1&cursor=${encodeURIComponent(pagina.body.nextCursor)}`).set('Authorization', `Bearer ${adminToken}`).expect(200);
-    expect(proxima.body.data[0].id).not.toBe(primeiraId);
-    const todas = await request(app.getHttpServer()).get('/api/v1/notificacoes?limit=20').set('Authorization', `Bearer ${adminToken}`).expect(200);
+    const inseridaDepois = await prisma.notificacao.create({ data: { usuarioId: adminAtivo.id, restauranteId: restaurante.id, tipo: 'SUGESTAO_REJEITADA', mensagem: 'Inserida após página', lida: false } });
+    const proxima = await request(app.getHttpServer()).get(`/api/v1/notificacoes?limit=20&cursor=${encodeURIComponent(pagina.body.nextCursor)}`).set('Authorization', `Bearer ${adminAtivoToken}`).expect(200);
+    const esperadas = await prisma.notificacao.findMany({ where: { usuarioId: adminAtivo.id, restauranteId: restaurante.id, OR: [{ criadoEm: { lt: new Date(pagina.body.data[0].criadoEm) } }, { criadoEm: new Date(pagina.body.data[0].criadoEm), id: { lt: primeiraId } }] }, orderBy: [{ criadoEm: 'desc' }, { id: 'desc' }] });
+    expect(proxima.body.data.map((n: { id: number }) => n.id)).toEqual(esperadas.map((n) => n.id));
+    expect(proxima.body.data.map((n: { id: number }) => n.id)).not.toContain(inseridaDepois.id);
+    await request(app.getHttpServer()).get('/api/v1/notificacoes?cursor=invalido').set('Authorization', `Bearer ${adminAtivoToken}`).expect(400);
+    const todas = await request(app.getHttpServer()).get('/api/v1/notificacoes?limit=20').set('Authorization', `Bearer ${adminAtivoToken}`).expect(200);
     const notificacaoAdministrativa = todas.body.data.find((n: { tipo: string }) => n.tipo === 'SUBMISSAO_PENDENTE');
     expect(notificacaoAdministrativa).toMatchObject({ usuarioId: expect.any(Number), referenciaId: enviada.body.id, deepLink: `/admin/submissoes/${enviada.body.id}`, lida: false });
     expect(await prisma.notificacao.count({ where: { referenciaId: enviada.body.id } })).toBe(2);
@@ -382,6 +385,12 @@ describe('Fluxo E2E — colaborador -> submissao -> admin', () => {
     expect(rebaixado.body.data.some((n: { mensagem: string }) => n.mensagem === 'Notificação normal')).toBe(true);
     await request(app.getHttpServer()).get('/api/v1/notificacoes/count').set('Authorization', `Bearer ${adminAtivoToken}`).expect(200).expect(({ body }: { body: { count: number } }) => expect(body.count).toBeGreaterThanOrEqual(1));
     await request(app.getHttpServer()).put(`/api/v1/notificacoes/${notificacaoAdministrativa.id}/lida`).set('Authorization', `Bearer ${adminAtivoToken}`).expect(404);
+    await request(app.getHttpServer()).put('/api/v1/notificacoes/marcar-todas').set('Authorization', `Bearer ${adminAtivoToken}`).expect(200);
+    expect((await prisma.notificacao.findUniqueOrThrow({ where: { id: normal.id } })).lida).toBe(true);
+    expect((await prisma.notificacao.findUniqueOrThrow({ where: { id: notificacaoAdministrativa.id } })).lida).toBe(false);
+    await request(app.getHttpServer()).delete('/api/v1/notificacoes/limpar').set('Authorization', `Bearer ${adminAtivoToken}`).expect(200);
+    expect(await prisma.notificacao.findUnique({ where: { id: normal.id } })).toBeNull();
+    expect(await prisma.notificacao.findUnique({ where: { id: notificacaoAdministrativa.id } })).not.toBeNull();
 
     const outroToken = (await request(app.getHttpServer()).post('/api/v1/auth/login').send({ email: collabOutroRestauranteEmail, senha }).expect(201)).body.accessToken as string;
     await request(app.getHttpServer()).get('/api/v1/notificacoes').set('Authorization', `Bearer ${outroToken}`).expect(200).expect(({ body }: { body: { data: unknown[] } }) => expect(body.data).toHaveLength(0));

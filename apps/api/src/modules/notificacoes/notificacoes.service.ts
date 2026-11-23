@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { TipoNotificacao, UserRole } from '@prisma/client';
 import { PushService } from '../push/push.service';
@@ -19,8 +19,8 @@ export class NotificacoesService {
   async notificarSubmissaoPendenteNaTransacao(tx: any, restauranteId: number, submissaoId: number) {
     const admins = await tx.usuario.findMany({ where: { restauranteId, role: { in: [UserRole.ADMIN, UserRole.SUPER_ADMIN] }, ativo: true, aprovado: true }, select: { id: true } });
     if (!admins.length) return [];
-    await tx.notificacao.createMany({ data: admins.map(({ id }: { id: number }) => ({ usuarioId: id, restauranteId, tipo: TipoNotificacao.SUBMISSAO_PENDENTE, mensagem: `Nova submissão #${submissaoId} pendente de aprovação.`, referenciaId: submissaoId, deepLink: `/admin/submissoes/${submissaoId}`, lida: false })), skipDuplicates: true });
-    return admins.map(({ id }: { id: number }) => ({ usuarioId: id, submissaoId }));
+    const criadas = await tx.notificacao.createManyAndReturn({ data: admins.map(({ id }: { id: number }) => ({ usuarioId: id, restauranteId, tipo: TipoNotificacao.SUBMISSAO_PENDENTE, mensagem: `Nova submissão #${submissaoId} pendente de aprovação.`, referenciaId: submissaoId, deepLink: `/admin/submissoes/${submissaoId}`, lida: false })), skipDuplicates: true, select: { usuarioId: true } });
+    return criadas.map(({ usuarioId }: { usuarioId: number }) => ({ usuarioId, submissaoId }));
   }
 
   async dispararSubmissaoPendente(destinatarios: { usuarioId: number; submissaoId: number }[]) {
@@ -59,5 +59,16 @@ export class NotificacoesService {
     return admin ? { usuarioId, restauranteId } : { usuarioId, restauranteId, NOT: { tipo: TipoNotificacao.SUBMISSAO_PENDENTE } };
   }
   private encodeCursor(row: { criadoEm: Date; id: number }) { return Buffer.from(JSON.stringify({ criadoEm: row.criadoEm.toISOString(), id: row.id })).toString('base64url'); }
-  private decodeCursor(cursor?: string): Cursor | undefined { if (!cursor) return undefined; try { const value = JSON.parse(Buffer.from(cursor, 'base64url').toString()) as Cursor; if (!Number.isInteger(value.id) || value.id < 1 || Number.isNaN(Date.parse(value.criadoEm))) throw new Error(); return value; } catch { return undefined; } }
+  private decodeCursor(cursor?: string): Cursor | undefined {
+    if (!cursor) return undefined;
+    try {
+      if (!/^[A-Za-z0-9_-]+$/.test(cursor)) throw new Error();
+      const value = JSON.parse(Buffer.from(cursor, 'base64url').toString()) as Cursor;
+      const criadoEm = new Date(value.criadoEm);
+      if (!Number.isInteger(value.id) || value.id < 1 || typeof value.criadoEm !== 'string' || Number.isNaN(criadoEm.valueOf()) || criadoEm.toISOString() !== value.criadoEm) throw new Error();
+      return value;
+    } catch {
+      throw new BadRequestException('Cursor inválido');
+    }
+  }
 }
