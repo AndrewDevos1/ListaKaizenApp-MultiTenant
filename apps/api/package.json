@@ -17,6 +17,7 @@
     "db:migrate": "prisma migrate dev",
     "db:push": "prisma db push",
     "test:migrations": "bash scripts/test-migrate-deploy.sh",
+    "test:ponto-correcoes-migration": "bash scripts/test-ponto-correcoes-migration.sh",
     "test:snapshot-legacy-migration": "bash scripts/test-snapshot-legacy-migration.sh",
     "test:checklist-snapshot-legacy-migration": "bash scripts/test-checklist-snapshot-legacy-migration.sh",
     "db:studio": "prisma studio",

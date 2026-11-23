@@ -104,15 +104,20 @@ export default function AdminPontoPage() {
   const consultarEspelhoRh = useCallback(async (id?: number) => {
     const consulta = consultaAtual.current.iniciar();
     setErro('');
-    const resultado = await consultarEspelho(api.get, competencia, id);
-    if (!consultaAtual.current.atual(consulta)) return;
-    if (resultado.erro) { setErro(resultado.erro); return; }
-    if (resultado.espelho) setEspelho(resultado.espelho);
-    setResumo(resultado.resumo);
-    if (id) {
-      const resposta = await api.get<{ id: number; tipo: string; registradoEm: string; versao: number }[]>('/v1/admin/ponto/batidas', { params: { usuarioId: id, data: dataBatida } });
-      if (consultaAtual.current.atual(consulta)) setBatidas(resposta.data);
-    } else setBatidas([]);
+    try {
+      const resultado = await consultarEspelho(api.get, competencia, id);
+      if (!consultaAtual.current.atual(consulta)) return;
+      if (resultado.erro) { setErro(resultado.erro); return; }
+      const novasBatidas = id
+        ? (await api.get<{ id: number; tipo: string; registradoEm: string; versao: number }[]>('/v1/admin/ponto/batidas', { params: { usuarioId: id, data: dataBatida } })).data
+        : [];
+      if (!consultaAtual.current.atual(consulta)) return;
+      if (resultado.espelho) setEspelho(resultado.espelho);
+      setResumo(resultado.resumo);
+      setBatidas(novasBatidas);
+    } catch {
+      if (consultaAtual.current.atual(consulta)) setErro('Não foi possível consultar as batidas do período.');
+    }
   }, [competencia, dataBatida]);
 
   useEffect(() => { if (usuarioId) void consultarEspelhoRh(Number(usuarioId)); }, [usuarioId, dataBatida, consultarEspelhoRh]);

@@ -25,6 +25,7 @@ import { after, before, beforeEach, test } from 'node:test';
 const webPort = 31000 + (process.pid % 1000);
 const apiCalls = [];
 let falharEspelho = false;
+let falharBatidas = false;
 let proximaBatida = 10;
 let batidas = [];
 let conflitarPatch = false;
@@ -50,6 +51,7 @@ function iniciarApi() {
       const url = new URL(req.url, 'http://localhost');
       apiCalls.push(url.pathname + url.search);
       if (falharEspelho && url.pathname.includes('/espelho-ponto')) return resposta(res, 500, { message: 'offline' });
+      if (falharBatidas && url.pathname === '/api/v1/admin/ponto/batidas' && req.method === 'GET') return resposta(res, 500, { message: 'offline' });
       if (url.pathname === '/api/v1/auth/profile') return resposta(res, 200, { id: 1, nome: 'Admin', email: 'admin@teste.local', role: 'ADMIN', restauranteId: 3 });
       if (url.pathname === '/api/v1/admin/usuarios') return resposta(res, 200, [{ id: 7, nome: 'Ana', role: 'COLLABORATOR' }]);
       if (url.pathname === '/api/v1/admin/escalas-trabalho' || url.pathname === '/api/v1/admin/banco-horas/lancamentos') return resposta(res, 200, []);
@@ -243,7 +245,7 @@ after(async () => {
 });
 
 beforeEach(async () => {
-  falharEspelho = false; batidas = []; mutacoes.length = 0; conflitarPatch = false;
+  falharEspelho = false; falharBatidas = false; batidas = []; mutacoes.length = 0; conflitarPatch = false;
   await cdp.comando('Page.navigate', { url: `http://127.0.0.1:${webPort}/admin/ponto` });
   await esperarDom('Ponto e banco de horas');
 });
@@ -280,10 +282,11 @@ test('consulta espelho RH pela UI renderizada e mostra resultado', async () => {
   ].includes(url)), JSON.stringify(espelhoCalls));
 });
 
-test('CFT insere, corrige, recebe 409 e remove batida com mouse e teclado reais', async () => {
+test('CFT UI-only insere, corrige, recebe 409 e remove batida com mouse e teclado reais', async () => {
   batidas = []; mutacoes.length = 0;
   await clicar('#espelho-colaborador'); await tecla('ArrowDown', 'ArrowDown', 40); await tecla('Enter', 'Enter', 13);
   assert.equal(await avaliar("document.querySelector('#espelho-colaborador').value"), '7');
+  for (let i = 0; i < 120 && !await elemento('button', 'Inserir batida'); i++) await new Promise((r) => setTimeout(r, 100));
   await preencher('#correcao-motivo', 'Inserção auditável'); await clicar('button', 'Inserir batida');
   for (let i = 0; i < 50 && !mutacoes.length; i++) await new Promise((r) => setTimeout(r, 50));
   assert.ok(mutacoes.length, await avaliar('document.body.innerText'));
@@ -302,4 +305,13 @@ test('mostra erro quando a consulta real falha', async () => {
   await clicar('button', 'Consultar período');
   await esperarDom('Não foi possível consultar o espelho do período.');
   assert.equal(await avaliar('document.body.innerText.includes("Não foi possível consultar o espelho do período.")'), true);
+});
+
+test('falha ao buscar batidas preserva o espelho anterior e mostra erro', async () => {
+  await clicar('#espelho-colaborador'); await tecla('ArrowDown', 'ArrowDown', 40); await tecla('Enter', 'Enter', 13);
+  await esperarDom('Espelho individual: realizado 08:00');
+  falharBatidas = true;
+  await clicar('button', 'Consultar período');
+  await esperarDom('Não foi possível consultar as batidas do período.');
+  assert.equal(await avaliar('document.body.innerText.includes("Espelho individual: realizado 08:00")'), true);
 });
