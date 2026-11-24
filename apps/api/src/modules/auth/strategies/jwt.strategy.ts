@@ -39,6 +39,10 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('Usuário aguardando aprovação');
     }
 
+    if (user.role === 'SUPPLIER' && !await this.prisma.fornecedorAcesso.findFirst({ where: { usuarioId: user.id, restauranteId: user.restauranteId ?? undefined, status: 'APROVADO', fornecedor: { ativo: true } }, select: { id: true } })) {
+      throw new UnauthorizedException('Acesso de fornecedor inválido');
+    }
+
     if (payload.impersonationSessionId) {
       const session = await this.prisma.impersonationSession.findFirst({
         where: {

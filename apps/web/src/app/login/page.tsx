@@ -36,7 +36,7 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      await login(email, senha, manterConectado);
+      const user = await login(email, senha, manterConectado);
 
       if (salvarDados) {
         localStorage.setItem('loginEmail', email);
@@ -50,7 +50,12 @@ export default function LoginPage() {
         localStorage.removeItem('manterConectado');
       }
 
-      router.push('/');
+      const returnUrl = new URLSearchParams(window.location.search).get('returnUrl');
+      const safeReturnUrl = returnUrl?.startsWith('/') && !returnUrl.startsWith('//') ? returnUrl : null;
+      const roleReturnUrl = user.role === 'SUPPLIER'
+        ? (safeReturnUrl?.startsWith('/supplier') ? safeReturnUrl : null)
+        : (safeReturnUrl?.startsWith('/supplier') ? null : safeReturnUrl);
+      router.push(roleReturnUrl ?? (user.role === 'SUPPLIER' ? '/supplier' : '/'));
     } catch (err) {
       setError(getApiErrorMessage(err, 'Erro ao fazer login'));
     } finally {

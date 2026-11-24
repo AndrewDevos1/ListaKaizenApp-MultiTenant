@@ -230,6 +230,10 @@ export class AuthService {
       throw new UnauthorizedException('Usuário aguardando aprovação do administrador');
     }
 
+    if (user.role === UserRole.SUPPLIER && !await this.prisma.fornecedorAcesso.findFirst({ where: { usuarioId: user.id, restauranteId: user.restauranteId ?? undefined, status: 'APROVADO', fornecedor: { ativo: true } }, select: { id: true } })) {
+      throw new UnauthorizedException('Acesso de fornecedor inválido');
+    }
+
     const passwordValid = await bcrypt.compare(dto.senha, user.senha);
     if (!passwordValid) {
       throw new UnauthorizedException('Credenciais inválidas');
@@ -323,6 +327,10 @@ export class AuthService {
 
     if (!user) {
       throw new UnauthorizedException('Usuário não encontrado');
+    }
+    if (!user.ativo || !user.aprovado) throw new UnauthorizedException('Usuário sem acesso');
+    if (user.role === UserRole.SUPPLIER && !await this.prisma.fornecedorAcesso.findFirst({ where: { usuarioId: user.id, restauranteId: user.restauranteId ?? undefined, status: 'APROVADO', fornecedor: { ativo: true } }, select: { id: true } })) {
+      throw new UnauthorizedException('Acesso de fornecedor inválido');
     }
 
     return {

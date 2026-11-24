@@ -14,6 +14,8 @@ export default function Home() {
         router.replace('/login');
       } else if (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN') {
         router.replace('/admin/listas');
+      } else if (user.role === 'SUPPLIER') {
+        router.replace('/supplier');
       } else if (user.role === 'CONTADOR') {
         router.replace('/contador');
       } else {

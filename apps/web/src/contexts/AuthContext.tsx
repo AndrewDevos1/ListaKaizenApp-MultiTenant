@@ -14,7 +14,7 @@ import { AuthUser, LoginResponse } from 'shared';
 interface AuthContextType {
   user: AuthUser | null;
   loading: boolean;
-  login: (identificador: string, senha: string, manterConectado?: boolean) => Promise<void>;
+  login: (identificador: string, senha: string, manterConectado?: boolean) => Promise<AuthUser>;
   logout: () => Promise<void>;
   isAdmin: boolean;
   isSuperAdmin: boolean;
@@ -84,6 +84,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     invalidateTokenCache();
     setUser(data.user);
+    return data.user;
   }, []);
 
   const replaceAuth = useCallback((data: LoginResponse) => {
