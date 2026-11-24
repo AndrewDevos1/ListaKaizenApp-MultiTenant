@@ -37,6 +37,18 @@ export class EspelhoRhController {
     return this.service.resumirRh(restauranteId, competencia);
   }
 
+  @Get('calendario')
+  @ApiOperation({ summary: 'Calendário read-only do time por colaborador ou área' })
+  calendario(@TenantId() restauranteId: number, @Query('competencia') competencia: string, @Query('usuarioId') usuarioId?: string, @Query('areaId') areaId?: string) {
+    const numero = (valor: string | undefined, rotulo: string) => {
+      if (!valor) return undefined;
+      const id = Number(valor);
+      if (!Number.isInteger(id) || id <= 0) throw new ForbiddenException(`${rotulo} inválido`);
+      return id;
+    };
+    return this.service.calendarioRh(restauranteId, competencia, numero(usuarioId, 'Colaborador'), numero(areaId, 'Área'));
+  }
+
   @Get()
   @ApiOperation({ summary: 'Consultar espelho mensal de colaborador do tenant' })
   consultar(@TenantId() restauranteId: number, @Query('usuarioId') usuarioId: string, @Query('competencia') competencia: string) {

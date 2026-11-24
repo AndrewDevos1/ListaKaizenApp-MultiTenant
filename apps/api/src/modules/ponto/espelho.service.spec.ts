@@ -344,6 +344,41 @@ describe('EspelhoService', () => {
     expect(espelho.dias).toContainEqual(expect.objectContaining({ data: '2026-10-31', minutosPrevistos: 480, minutosRealizados: 480, saldoOperacionalMinutos: 0, fonteJornada: { tipo: 'MODELO', modeloId: 12, versao: 1 } }));
   });
 
+  it('calendário do time filtra área e mantém planejado, realizado, folga e jornada noturna somente para leitura', async () => {
+    const data = new Date('2026-11-03T00:00:00Z');
+    prisma.usuario.findMany.mockResolvedValue([{ id: 7, nome: 'Ana', areas: [{ area: { id: 4, nome: 'Cozinha' } }] }]);
+    prisma.registroPonto.findMany.mockResolvedValue([
+      { usuarioId: 7, tipo: 'ENTRADA', registradoEm: new Date('2026-11-03T21:00:00Z'), dataOperacional: data },
+      { usuarioId: 7, tipo: 'SAIDA', registradoEm: new Date('2026-11-04T05:00:00Z'), dataOperacional: data },
+    ]);
+    prisma.escalaTrabalho.findMany.mockResolvedValue([{ usuarioId: 7, vigenciaInicio: new Date('2026-11-01T00:00:00Z'), vigenciaFim: null, dias: [{ diaSemana: 2, trabalha: true, entradaPrevista: '18:00', saidaPrevista: '02:00', toleranciaMinutos: 0 }] }]);
+    prisma.classificacaoAusencia.findMany.mockResolvedValue([{ usuarioId: 7, data, tipo: 'FOLGA', motivo: 'Autorizada' }]);
+
+    const calendario = await service.calendarioRh(3, '2026-11', undefined, 4);
+
+    expect(calendario.colaboradores).toContainEqual(expect.objectContaining({ usuarioId: 7, areas: [{ id: 4, nome: 'Cozinha' }], dias: expect.arrayContaining([expect.objectContaining({ data: '2026-11-03', minutosPrevistos: 480, minutosRealizados: 480, classificacao: expect.objectContaining({ tipo: 'FOLGA' }), conflitos: { ativo: false, motivos: [] } })]) }));
+    expect(prisma.usuario.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ restauranteId: 3, areas: expect.any(Object) }) }));
+  });
+
+  it('expõe conflitos read-only de atribuições sobrepostas e exceção incompatível', async () => {
+    const data = new Date('2026-11-03T00:00:00Z');
+    prisma.usuario.findMany.mockResolvedValue([{ id: 7, nome: 'Ana', areas: [] }]);
+    prisma.registroPonto.findMany.mockResolvedValue([]);
+    prisma.escalaTrabalho.findMany.mockResolvedValue([]);
+    prisma.atestado.findMany.mockResolvedValue([]);
+    prisma.lancamentoBancoHoras.findMany.mockResolvedValue([]);
+    prisma.atribuicaoJornada.findMany.mockResolvedValue([
+      { usuarioId: 7, modeloId: 1, modeloVersao: 1, vigenciaInicio: new Date('2026-11-01T00:00:00Z'), vigenciaFim: null, dias: [{ diaSemana: 2, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00' }] },
+      { usuarioId: 7, modeloId: 1, modeloVersao: 1, vigenciaInicio: new Date('2026-11-02T00:00:00Z'), vigenciaFim: null, dias: [{ diaSemana: 2, trabalha: true, entradaPrevista: '09:00', saidaPrevista: '18:00' }] },
+    ]);
+    prisma.jornadaExcecao.findMany.mockResolvedValue([{ usuarioId: 7, data, trabalha: true, entradaPrevista: '09:00', saidaPrevista: '18:00' }]);
+    prisma.classificacaoAusencia.findMany.mockResolvedValue([{ usuarioId: 7, data, tipo: 'FOLGA', motivo: 'Folga' }]);
+
+    const calendario = await service.calendarioRh(3, '2026-11');
+
+    expect(calendario.colaboradores[0].dias).toContainEqual(expect.objectContaining({ data: '2026-11-03', conflitos: { ativo: true, motivos: expect.arrayContaining(['ATRIBUICOES_SOBREPOSTAS', 'ATRIBUICOES_DUPLICADAS', 'EXCECAO_INCOMPATIVEL_COM_AUSENCIA']) } }));
+  });
+
   it('resume o RH em consultas fixas por equipe, incluindo jornada noturna e pendência', async () => {
     const data = new Date('2026-11-03T00:00:00Z');
     prisma.usuario.findMany.mockResolvedValue([{ id: 7, nome: 'Ana' }, { id: 8, nome: 'Beto' }]);

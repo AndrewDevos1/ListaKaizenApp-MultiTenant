@@ -559,6 +559,11 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
                   href: '/admin/ponto',
                   icon: <FaClock />,
                   status: 'available' as const,
+                }, {
+                  label: 'Calendário da equipe',
+                  href: '/admin/calendario-equipe',
+                  icon: <FaClock />,
+                  status: 'available' as const,
                 }]
               : []),
           ],
