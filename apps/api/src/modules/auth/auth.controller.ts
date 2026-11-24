@@ -9,7 +9,9 @@ import { ChangePasswordDto } from './dto/change-password.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { SaveNavbarLayoutDto } from './dto/save-navbar-layout.dto';
 import { SaveNavbarStyleDto } from './dto/save-navbar-style.dto';
-import { CurrentUser } from '../../common/decorators';
+import { CurrentUser, Roles } from '../../common/decorators';
+import { RolesGuard } from '../../common/guards';
+import { SuperAdminTenantGuard } from '../almoxarifado/super-admin-tenant.guard';
 
 @ApiTags('Auth')
 @Controller('v1/auth')
@@ -113,7 +115,8 @@ export class AuthController {
   }
 
   @Post('navbar-layout')
-  @UseGuards(AuthGuard('jwt'))
+  @UseGuards(AuthGuard('jwt'), RolesGuard, SuperAdminTenantGuard)
+  @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Salvar layout do navbar para uma role' })
   saveNavbarLayout(

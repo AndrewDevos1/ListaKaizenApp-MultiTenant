@@ -6,6 +6,8 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { ConvitesModule } from '../convites/convites.module';
+import { RolesGuard } from '../../common/guards';
+import { SuperAdminTenantGuard } from '../almoxarifado/super-admin-tenant.guard';
 
 @Module({
   imports: [
@@ -22,7 +24,7 @@ import { ConvitesModule } from '../convites/convites.module';
     ConvitesModule,
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy],
+  providers: [AuthService, JwtStrategy, RolesGuard, SuperAdminTenantGuard],
   exports: [AuthService],
 })
 export class AuthModule {}
