@@ -90,10 +90,22 @@ describe('EscalaService', () => {
     expect(prisma.escalaTrabalho.update).toHaveBeenCalledWith({ where: { id: 9 }, data: { vigenciaFim: new Date('2026-11-30T00:00:00.000Z') } });
   });
 
+  it('preserva cobertura posterior ao inserir intervalo finito B em A', async () => {
+    prisma.usuario.findFirst.mockResolvedValue({ id: 7 });
+    prisma.escalaTrabalho.findFirst.mockResolvedValue({ id: 9, usuarioId: 7, restauranteId: 3, nome: 'A', vigenciaInicio: new Date('2026-11-01T00:00:00.000Z'), vigenciaFim: null, criadoPorId: 10, dias: [{ diaSemana: 1, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00', toleranciaMinutos: 0 }] });
+    prisma.escalaTrabalho.update.mockResolvedValue({ id: 9 });
+    prisma.escalaTrabalho.create.mockResolvedValueOnce({ id: 10 }).mockResolvedValueOnce({ id: 11, usuarioId: 7 });
+
+    await expect(service.criar(3, 10, { usuarioId: 7, nome: 'B', vigenciaInicio: '2026-12-01', vigenciaFim: '2026-12-10', dias: [{ diaSemana: 1, trabalha: true, entradaPrevista: '09:00', saidaPrevista: '18:00' }] })).resolves.toMatchObject({ id: 11 });
+    expect(prisma.escalaTrabalho.update).toHaveBeenCalledWith({ where: { id: 9 }, data: { vigenciaFim: new Date('2026-11-30T00:00:00.000Z') } });
+    expect(prisma.escalaTrabalho.create).toHaveBeenNthCalledWith(1, expect.objectContaining({ data: expect.objectContaining({ nome: 'A', vigenciaInicio: new Date('2026-12-11T00:00:00.000Z'), vigenciaFim: null }) }));
+    expect(prisma.escalaTrabalho.create).toHaveBeenNthCalledWith(2, expect.objectContaining({ data: expect.objectContaining({ nome: 'B', vigenciaInicio: new Date('2026-12-01T00:00:00.000Z'), vigenciaFim: new Date('2026-12-10T00:00:00.000Z') }) }));
+  });
+
   it('cancela somente escala futura, restaura a anterior e audita a transação', async () => {
     const futura = { id: 10, restauranteId: 3, usuarioId: 7, vigenciaInicio: new Date('2026-12-01T00:00:00.000Z'), vigenciaFim: null };
     prisma.escalaTrabalho.findUnique.mockResolvedValue(futura);
-    prisma.escalaTrabalho.findFirst.mockResolvedValue({ id: 9, vigenciaFim: new Date('2026-11-30T00:00:00.000Z') });
+    prisma.escalaTrabalho.findFirst.mockResolvedValueOnce({ id: 9, vigenciaFim: new Date('2026-11-30T00:00:00.000Z') }).mockResolvedValueOnce(null);
     prisma.escalaTrabalho.delete.mockResolvedValue(futura);
 
     await expect(service.cancelar(3, 10, 10)).resolves.toMatchObject({ id: 10, restaurada: true });
@@ -101,6 +113,16 @@ describe('EscalaService', () => {
     expect(prisma.escalaTrabalho.update).toHaveBeenCalledWith({ where: { id: 9 }, data: { vigenciaFim: null } });
     expect(prisma.escalaTrabalho.delete).toHaveBeenCalledWith({ where: { id: 10 } });
     expect(prisma.appLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ acao: 'CANCELAR_ESCALA_TRABALHO', entidadeId: 10 }) }));
+  });
+
+  it('cancela B finita e recompõe A sem sobrepor a cauda', async () => {
+    const b = { id: 10, restauranteId: 3, usuarioId: 7, vigenciaInicio: new Date('2026-12-01T00:00:00.000Z'), vigenciaFim: new Date('2026-12-10T00:00:00.000Z') };
+    prisma.escalaTrabalho.findUnique.mockResolvedValue(b);
+    prisma.escalaTrabalho.findFirst.mockResolvedValueOnce({ id: 9, vigenciaFim: new Date('2026-11-30T00:00:00.000Z') }).mockResolvedValueOnce({ id: 11, vigenciaFim: new Date('2026-12-31T00:00:00.000Z') });
+
+    await service.cancelar(3, 10, 10);
+    expect(prisma.escalaTrabalho.delete).toHaveBeenCalledWith({ where: { id: 11 } });
+    expect(prisma.escalaTrabalho.update).toHaveBeenCalledWith({ where: { id: 9 }, data: { vigenciaFim: new Date('2026-12-31T00:00:00.000Z') } });
   });
 
   it('não cancela escala atual ou passada', async () => {

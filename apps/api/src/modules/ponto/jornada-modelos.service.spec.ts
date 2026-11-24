@@ -29,10 +29,19 @@ describe('JornadaModelosService', () => {
   });
 
   it('rejeita vigência inicial de hoje ou passada', async () => {
-    const hoje = new Date().toISOString().slice(0, 10);
-    const ontem = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-    for (const vigenciaInicio of [hoje, ontem]) await expect(service.atribuir(3, 10, { modeloId: 9, usuarioIds: [7], vigenciaInicio, chaveIdempotencia: vigenciaInicio })).rejects.toThrow('Vigência inicial deve ser futura');
+    jest.useFakeTimers().setSystemTime(new Date('2026-01-01T12:00:00.000Z'));
+    for (const vigenciaInicio of ['2026-01-01', '2025-12-31']) await expect(service.atribuir(3, 10, { modeloId: 9, usuarioIds: [7], vigenciaInicio, chaveIdempotencia: vigenciaInicio })).rejects.toThrow('Vigência inicial deve ser futura');
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('aceita amanhã em São Paulo quando UTC já é o dia seguinte', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-01-02T01:30:00.000Z'));
+    prisma.modeloJornada.findFirst.mockResolvedValue({ id: 9, restauranteId: 3, ativo: true, versao: 1, dias: [] });
+    prisma.usuario.findMany.mockResolvedValue([{ id: 7 }]);
+    prisma.atribuicaoJornada.findFirst.mockResolvedValue(null);
+    prisma.atribuicaoJornada.create.mockResolvedValue({ id: 1 });
+
+    await expect(service.atribuir(3, 10, { modeloId: 9, usuarioIds: [7], vigenciaInicio: '2026-01-02', chaveIdempotencia: 'brt-tomorrow' })).resolves.toHaveLength(1);
   });
 
   it('rejeita intervalo fora ou cruzando a jornada operacional', async () => {

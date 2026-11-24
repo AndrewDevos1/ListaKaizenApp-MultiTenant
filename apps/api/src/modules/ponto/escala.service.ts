@@ -23,8 +23,10 @@ export class EscalaService {
       if (!escala || escala.restauranteId !== restauranteId) throw new NotFoundException('Escala não encontrada');
       if (escala.vigenciaInicio <= hojeSaoPaulo()) throw new BadRequestException('Somente escalas futuras podem ser canceladas');
       const anterior = await tx.escalaTrabalho.findFirst({ where: { restauranteId, usuarioId: escala.usuarioId, vigenciaInicio: { lt: escala.vigenciaInicio }, vigenciaFim: diaAnterior(escala.vigenciaInicio) }, orderBy: { vigenciaInicio: 'desc' } });
+      const posterior = escala.vigenciaFim ? await tx.escalaTrabalho.findFirst({ where: { restauranteId, usuarioId: escala.usuarioId, vigenciaInicio: diaSeguinte(escala.vigenciaFim) } }) : null;
       await tx.escalaTrabalho.delete({ where: { id: escala.id } });
-      const restaurada = anterior ? await tx.escalaTrabalho.update({ where: { id: anterior.id }, data: { vigenciaFim: null } }) : null;
+      if (posterior) await tx.escalaTrabalho.delete({ where: { id: posterior.id } });
+      const restaurada = anterior ? await tx.escalaTrabalho.update({ where: { id: anterior.id }, data: { vigenciaFim: posterior?.vigenciaFim ?? null } }) : null;
       await tx.appLog.create({ data: { acao: 'CANCELAR_ESCALA_TRABALHO', entidade: 'EscalaTrabalho', entidadeId: escala.id, restauranteId, usuarioId: adminId, detalhes: { usuarioId: escala.usuarioId, vigenciaInicio: escala.vigenciaInicio.toISOString().slice(0, 10), escalaRestauradaId: restaurada?.id ?? null } } });
       return { ...escala, restaurada: true, escalaRestaurada: restaurada, explicacao: 'A escala anterior voltará a valer.' };
     }, { isolationLevel: 'Serializable' });
@@ -43,11 +45,13 @@ export class EscalaService {
       if (!usuario) throw new NotFoundException('Usuário não encontrado para este restaurante');
       const conflito = await tx.escalaTrabalho.findFirst({
         where: { usuarioId: usuario.id, restauranteId, vigenciaInicio: { lte: fim ?? new Date('9999-12-31T00:00:00.000Z') }, OR: [{ vigenciaFim: null }, { vigenciaFim: { gte: inicio } }] },
-        select: { id: true, vigenciaInicio: true, vigenciaFim: true }, orderBy: { vigenciaInicio: 'desc' },
+        include: { dias: true }, orderBy: { vigenciaInicio: 'desc' },
       });
-      // Uma nova versão só pode começar depois da versão encontrada; histórico nunca é reescrito.
       if (conflito && conflito.vigenciaInicio >= inicio) throw new BadRequestException('A vigência se sobrepõe a uma escala existente');
-      if (conflito) await tx.escalaTrabalho.update({ where: { id: conflito.id }, data: { vigenciaFim: diaAnterior(inicio) } });
+      if (conflito) {
+        await tx.escalaTrabalho.update({ where: { id: conflito.id }, data: { vigenciaFim: diaAnterior(inicio) } });
+        if (fim && (!conflito.vigenciaFim || conflito.vigenciaFim > fim)) await tx.escalaTrabalho.create({ data: { usuarioId: conflito.usuarioId, restauranteId, nome: conflito.nome, vigenciaInicio: diaSeguinte(fim), vigenciaFim: conflito.vigenciaFim, criadoPorId: conflito.criadoPorId, dias: { create: conflito.dias.map(({ diaSemana, trabalha, entradaPrevista, saidaPrevista, toleranciaMinutos }) => ({ diaSemana, trabalha, entradaPrevista, saidaPrevista, toleranciaMinutos })) } } });
+      }
       const escala = await tx.escalaTrabalho.create({
         data: { usuarioId: usuario.id, restauranteId, nome: dto.nome.trim(), vigenciaInicio: inicio, vigenciaFim: fim, criadoPorId: adminId, dias: { create: dto.dias.map((dia) => ({ ...dia, entradaPrevista: dia.trabalha ? dia.entradaPrevista : null, saidaPrevista: dia.trabalha ? dia.saidaPrevista : null })) } },
         include: { dias: { orderBy: { diaSemana: 'asc' } } },
@@ -59,6 +63,7 @@ export class EscalaService {
 }
 
 function diaAnterior(data: Date) { return new Date(data.valueOf() - 86_400_000); }
+function diaSeguinte(data: Date) { return new Date(data.valueOf() + 86_400_000); }
 function hojeSaoPaulo() { return new Date(`${new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })}T00:00:00.000Z`); }
 function parseData(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new BadRequestException('Data inválida');
