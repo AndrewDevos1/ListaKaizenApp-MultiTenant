@@ -254,7 +254,10 @@ export class AuthService {
 
   private authResponse(user: { id: number; nome: string; email: string; role: UserRole; restauranteId: number | null; avatarUrl: string | null }, extras: Record<string, unknown> = {}) {
     return {
-      accessToken: this.jwtService.sign({ sub: user.id, email: user.email, role: user.role, restauranteId: user.restauranteId, ...extras }, { expiresIn: extras.impersonationSessionId ? '15m' : undefined }),
+      accessToken: this.jwtService.sign(
+        { sub: user.id, email: user.email, role: user.role, restauranteId: user.restauranteId, ...extras },
+        extras.impersonationSessionId ? { expiresIn: '15m' } : undefined,
+      ),
       user: { id: user.id, nome: user.nome, email: user.email, role: user.role, restauranteId: user.restauranteId, avatarUrl: user.avatarUrl, impersonating: Boolean(extras.impersonationSessionId) },
     };
   }

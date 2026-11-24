@@ -229,6 +229,7 @@ describe('Auth and password reset (e2e)', () => {
       .set('Authorization', `Bearer ${superAdminToken}`)
       .send({ targetUserId: alvoA.id, restauranteId: restauranteA })
       .expect(404);
+    await prisma.usuario.update({ where: { id: alvoA.id }, data: { ativo: true } });
   });
 
   it('authenticates exact persisted email and case-sensitive username identifiers', async () => {
