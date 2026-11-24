@@ -19,6 +19,8 @@ describe('Auth and password reset (e2e)', () => {
   let restauranteB: number;
   let adminAToken: string;
   let superAdminToken: string;
+  let superAdminId: number;
+  let adminAId: number;
   let alvoA: { id: number; email: string; username: string };
   let alvoB: { id: number };
 
@@ -40,7 +42,7 @@ describe('Auth and password reset (e2e)', () => {
     await app.listen(0, '127.0.0.1');
 
     const [a, b] = await Promise.all([
-      prisma.restaurante.create({ data: { nome: 'Tenant A', moduloFuncionarios: true } }),
+      prisma.restaurante.create({ data: { nome: 'Tenant A', moduloFuncionarios: true, moduloPonto: true } }),
       prisma.restaurante.create({ data: { nome: 'Tenant B', moduloFuncionarios: true } }),
     ]);
     restauranteA = a.id;
@@ -56,6 +58,8 @@ describe('Auth and password reset (e2e)', () => {
       prisma.usuario.create({ data: { nome: 'Colisão email', email: 'colisao', senha: hash, aprovado: true, ativo: true, restauranteId: a.id } }),
       prisma.usuario.create({ data: { nome: 'Colisão username', email: 'outra@e2e.local', username: 'colisao', senha: hash, aprovado: true, ativo: true, restauranteId: a.id } }),
     ]);
+    adminAId = users[0].id;
+    superAdminId = users[1].id;
     alvoA = { id: users[2].id, email: users[2].email, username: users[2].username! };
     alvoB = { id: users[3].id };
     adminAToken = (await login('admin.a@e2e.local')).body.accessToken;
@@ -233,6 +237,58 @@ describe('Auth and password reset (e2e)', () => {
       .send({ targetUserId: alvoA.id, restauranteId: restauranteA })
       .expect(404);
     await prisma.usuario.update({ where: { id: alvoA.id }, data: { ativo: true } });
+  });
+
+  it('persists effective target and actual SUPER_ADMIN for an impersonated audited mutation', async () => {
+    const started = await request(app.getHttpServer())
+      .post('/api/v1/auth/impersonation/start')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ targetUserId: adminAId, restauranteId: restauranteA })
+      .expect(201);
+    const session = await prisma.impersonationSession.findFirstOrThrow({
+      where: { targetUserId: adminAId, endedAt: null }, orderBy: { id: 'desc' },
+    });
+    const futureDate = new Date();
+    futureDate.setUTCDate(futureDate.getUTCDate() + 2);
+    const response = await request(app.getHttpServer())
+      .post('/api/v1/admin/escalas-trabalho')
+      .set('Authorization', `Bearer ${started.body.accessToken}`)
+      .send({
+        usuarioId: alvoA.id,
+        nome: 'Escala auditada',
+        vigenciaInicio: futureDate.toISOString().slice(0, 10),
+        dias: [{ diaSemana: 1, trabalha: true, entradaPrevista: '09:00', saidaPrevista: '18:00', toleranciaMinutos: 0 }],
+      })
+      .expect(201);
+    await expect(prisma.appLog.findFirstOrThrow({
+      where: { acao: 'CRIAR_ESCALA_TRABALHO', entidadeId: response.body.id },
+    })).resolves.toMatchObject({
+      usuarioId: adminAId,
+      operatorId: superAdminId,
+      impersonationSessionId: session.id,
+    });
+  });
+
+  it('keeps operator and impersonation session null for a normal audited mutation', async () => {
+    const futureDate = new Date();
+    futureDate.setUTCDate(futureDate.getUTCDate() + 3);
+    const response = await request(app.getHttpServer())
+      .post('/api/v1/admin/escalas-trabalho')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({
+        usuarioId: alvoA.id,
+        nome: 'Escala normal auditada',
+        vigenciaInicio: futureDate.toISOString().slice(0, 10),
+        dias: [{ diaSemana: 2, trabalha: true, entradaPrevista: '09:00', saidaPrevista: '18:00', toleranciaMinutos: 0 }],
+      })
+      .expect(201);
+    await expect(prisma.appLog.findFirstOrThrow({
+      where: { acao: 'CRIAR_ESCALA_TRABALHO', entidadeId: response.body.id },
+    })).resolves.toMatchObject({
+      usuarioId: adminAId,
+      operatorId: null,
+      impersonationSessionId: null,
+    });
   });
 
   it('revokes an impersonation session on logout, rejects replay, and preserves normal logout', async () => {
