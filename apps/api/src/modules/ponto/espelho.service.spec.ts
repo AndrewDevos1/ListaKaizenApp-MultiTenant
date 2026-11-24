@@ -356,7 +356,7 @@ describe('EspelhoService', () => {
 
     const calendario = await service.calendarioRh(3, '2026-11', undefined, 4);
 
-    expect(calendario.colaboradores).toContainEqual(expect.objectContaining({ usuarioId: 7, areas: [{ id: 4, nome: 'Cozinha' }], dias: expect.arrayContaining([expect.objectContaining({ data: '2026-11-03', minutosPrevistos: 480, minutosRealizados: 480, classificacao: expect.objectContaining({ tipo: 'FOLGA' }) })] }));
+    expect(calendario.colaboradores).toContainEqual(expect.objectContaining({ usuarioId: 7, areas: [{ id: 4, nome: 'Cozinha' }], dias: expect.arrayContaining([expect.objectContaining({ data: '2026-11-03', minutosPrevistos: 480, minutosRealizados: 480, classificacao: expect.objectContaining({ tipo: 'FOLGA' }) })]) }));
     expect(prisma.usuario.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ restauranteId: 3, areas: expect.any(Object) }) }));
   });
 

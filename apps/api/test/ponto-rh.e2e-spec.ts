@@ -622,6 +622,37 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
     expect(espelho.body.dias.find((x: any) => x.data === '2026-12-11')).toMatchObject({ minutosPrevistos: 540 });
   });
 
+  it('J12 calendário: tenants, RBAC, módulo, SUPER_ADMIN e pendência sem mutação', async () => {
+    mover('2026-11-04T12:00:00Z');
+    const areaA = await prisma.area.create({ data: { nome: 'Área Calendário A', restauranteId: A.id } });
+    const areaB = await prisma.area.create({ data: { nome: 'Área Calendário B', restauranteId: B.id } });
+    const ca = await colaborador('Colab Calendário A', A.id);
+    const cb = await colaborador('Colab Calendário B', B.id);
+    await prisma.areaColaborador.createMany({ data: [{ areaId: areaA.id, usuarioId: ca.u.id }, { areaId: areaB.id, usuarioId: cb.u.id }] });
+    await prisma.escalaTrabalho.createMany({ data: [{ usuarioId: ca.u.id, restauranteId: A.id, nome: 'Calendário A', vigenciaInicio: new Date('2026-11-01T00:00:00Z'), criadoPorId: adminAId }, { usuarioId: cb.u.id, restauranteId: B.id, nome: 'Calendário B', vigenciaInicio: new Date('2026-11-01T00:00:00Z'), criadoPorId: adminAId }] });
+    const escalas = await prisma.escalaTrabalho.findMany({ where: { usuarioId: { in: [ca.u.id, cb.u.id] } } });
+    await prisma.diaEscalaTrabalho.createMany({ data: escalas.flatMap((escala) => [1, 2, 3, 4, 5].map((diaSemana) => ({ escalaId: escala.id, diaSemana, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00', toleranciaMinutos: 0 }))) });
+    expect((await batida(ca.token, '2026-11-03T11:00:00Z', { tipo: 'ENTRADA' })).status).toBe(201);
+    const antes = await prisma.registroPonto.count();
+    const proprio = await get(adminA, '/admin/espelho-ponto/calendario?competencia=2026-11');
+    expect(proprio.status).toBe(200);
+    expect(proprio.body.colaboradores.map((item: any) => item.usuarioId)).toContain(ca.u.id);
+    expect(proprio.body.colaboradores.map((item: any) => item.usuarioId)).not.toContain(cb.u.id);
+    expect(proprio.body.colaboradores.find((item: any) => item.usuarioId === ca.u.id).dias.find((item: any) => item.data === '2026-11-03')).toMatchObject({ pendente: true, minutosPrevistos: 540 });
+    expect(await prisma.registroPonto.count()).toBe(antes);
+    const area = await get(adminA, `/admin/espelho-ponto/calendario?competencia=2026-11&areaId=${areaA.id}`);
+    const externo = await get(adminA, `/admin/espelho-ponto/calendario?competencia=2026-11&usuarioId=${cb.u.id}`);
+    const semToken = await api(app).get('/api/v1/admin/espelho-ponto/calendario?competencia=2026-11');
+    const colaboradorNegado = await get(ca.token, '/admin/espelho-ponto/calendario?competencia=2026-11');
+    expect([area.status, externo.status, semToken.status, colaboradorNegado.status]).toEqual([200, 404, 401, 403]);
+    expect(area.body.colaboradores.map((item: any) => item.usuarioId)).toEqual([ca.u.id]);
+    const superSemTenant = await get(superT, '/admin/espelho-ponto/calendario?competencia=2026-11');
+    const superA = await get(superT, `/admin/espelho-ponto/calendario?competencia=2026-11&restauranteId=${A.id}`);
+    const superC = await get(superT, `/admin/espelho-ponto/calendario?competencia=2026-11&restauranteId=${C.id}`);
+    expect([superSemTenant.status, superA.status, superC.status]).toEqual([403, 200, 403]);
+    expect(superA.body.colaboradores.map((item: any) => item.usuarioId)).toContain(ca.u.id);
+  });
+
   it('J6 governança: módulo desativado bloqueia API, preserva dados, AppLog auditável, SUPER_ADMIN respeita tenant', async () => {
     const t = await mkTenant(prisma, 'E2E Governanca');
     const admin = await mkUser(prisma, 'Admin Gov', UserRole.ADMIN, t.id);
