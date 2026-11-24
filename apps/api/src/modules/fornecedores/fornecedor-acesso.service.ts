@@ -16,6 +16,20 @@ export class FornecedorAcessoService {
     });
   }
 
+  async revogarConvite(fornecedorId: number, conviteId: number, restauranteId: number, adminId: number) {
+    return this.prisma.$transaction(async (tx) => {
+      const revoked = await tx.fornecedorConvite.updateMany({ where: { id: conviteId, fornecedorId, restauranteId, usadoEm: null, revogadoEm: null }, data: { revogadoEm: new Date() } });
+      if (revoked.count) {
+        await tx.appLog.create({ data: { acao: 'FORNECEDOR_CONVITE_REVOGADO', entidade: 'FornecedorConvite', entidadeId: conviteId, restauranteId, usuarioId: adminId, detalhes: { fornecedorId, conviteId } } });
+        return { status: 'REVOGADO' };
+      }
+      const convite = await tx.fornecedorConvite.findFirst({ where: { id: conviteId, fornecedorId, restauranteId }, select: { usadoEm: true, revogadoEm: true } });
+      if (!convite) throw new NotFoundException('Convite não encontrado');
+      if (convite.revogadoEm) return { status: 'REVOGADO' };
+      throw new ConflictException('Convite não está pendente');
+    });
+  }
+
   async aprovar(fornecedorId: number, usuarioId: number, restauranteId: number, adminId: number) {
     return this.prisma.$transaction(async (tx) => {
       const now = new Date();

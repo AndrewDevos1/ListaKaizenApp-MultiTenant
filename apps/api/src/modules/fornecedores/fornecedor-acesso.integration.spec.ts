@@ -51,17 +51,35 @@ d('fornecedor #89 (HTTP + PostgreSQL real)', () => {
     return { invitation, userId: registration.body.user.id };
   }
 
-  it('preserva cadastro público ADMIN/COLLABORATOR sem convite', async () => {
-    await http().post('/api/v1/auth/register').send({ nome: 'Sem convite', email: 'sem-convite@x.test', senha: 'password123' }).expect(201);
+  it('recusa autocadastro sem convite, inclusive COLLABORATOR, sem criar usuário nem revelar email', async () => {
+    const first = await http().post('/api/v1/auth/register').send({ nome: 'Sem convite', email: 'sem-convite@x.test', senha: 'password123' }).expect(400);
+    const second = await http().post('/api/v1/auth/register').send({ nome: 'Sem convite', email: 'sem-convite@x.test', senha: 'password123' }).expect(400);
+    await http().post('/api/v1/auth/register').send({ nome: 'Sem convite', email: 'colaborador@x.test', senha: 'password123', role: 'COLLABORATOR' }).expect(400);
+    expect(second.body.message).toBe(first.body.message);
+    await expect(prisma.usuario.count({ where: { email: { in: ['sem-convite@x.test', 'colaborador@x.test'] } } })).resolves.toBe(0);
+  });
+
+  it('revoga convite pendente uma vez, é idempotente, isola tenant e impede cadastro', async () => {
+    const invitation = await http().post(`/api/v1/admin/fornecedores/${fornecedorA}/acessos/convites`).set(auth(adminA)).send({ email: 'revogado@x.test' }).expect(201);
+    await http().put(`/api/v1/admin/fornecedores/${fornecedorB}/acessos/convites/${invitation.body.id}/revogar`).set(auth(adminB)).expect(404);
+    const responses = await Promise.all([
+      http().put(`/api/v1/admin/fornecedores/${fornecedorA}/acessos/convites/${invitation.body.id}/revogar`).set(auth(adminA)),
+      http().put(`/api/v1/admin/fornecedores/${fornecedorA}/acessos/convites/${invitation.body.id}/revogar`).set(auth(adminA)),
+    ]);
+    expect(responses.map((response) => response.status)).toEqual([200, 200]);
+    await http().post('/api/v1/auth/register').send({ nome: 'Revogado', email: 'revogado@x.test', senha: 'password123', conviteFornecedorToken: invitation.body.token }).expect(400);
+    await expect(prisma.usuario.findUnique({ where: { email: 'revogado@x.test' } })).resolves.toBeNull();
+    expect(await prisma.appLog.count({ where: { restauranteId: restauranteA, acao: 'FORNECEDOR_CONVITE_REVOGADO', detalhes: { path: ['conviteId'], equals: invitation.body.id } } })).toBe(1);
   });
 
   it('convite cria vínculo pendente, consome uma vez, expira e audita', async () => {
+    const auditsBefore = await prisma.appLog.count({ where: { restauranteId: restauranteA, acao: { in: ['FORNECEDOR_CONVITE_EMITIDO', 'FORNECEDOR_CONVITE_CONSUMIDO'] } } });
     const invitation = await http().post(`/api/v1/admin/fornecedores/${fornecedorA}/acessos/convites`).set(auth(adminA)).send({ email: 'supplier@x.test', expiresInDays: 1 }).expect(201);
     const registration = await http().post('/api/v1/auth/register').send({ nome: 'Supplier', email: 'supplier@x.test', senha: 'password123', conviteFornecedorToken: invitation.body.token }).expect(201);
     const access = await prisma.fornecedorAcesso.findUniqueOrThrow({ where: { usuarioId_restauranteId: { usuarioId: registration.body.user.id, restauranteId: restauranteA } } });
     expect(access).toMatchObject({ fornecedorId: fornecedorA, status: 'PENDENTE' });
     expect((await prisma.usuario.findUniqueOrThrow({ where: { id: registration.body.user.id } })).aprovado).toBe(false);
-    expect(await prisma.appLog.count({ where: { restauranteId: restauranteA, acao: { in: ['FORNECEDOR_CONVITE_EMITIDO', 'FORNECEDOR_CONVITE_CONSUMIDO'] } } })).toBe(2);
+    expect(await prisma.appLog.count({ where: { restauranteId: restauranteA, acao: { in: ['FORNECEDOR_CONVITE_EMITIDO', 'FORNECEDOR_CONVITE_CONSUMIDO'] } } })).toBe(auditsBefore + 2);
     await http().post('/api/v1/auth/register').send({ nome: 'Twice', email: 'twice@x.test', senha: 'password123', conviteFornecedorToken: invitation.body.token }).expect(400);
     const expired = await http().post(`/api/v1/admin/fornecedores/${fornecedorA}/acessos/convites`).set(auth(adminA)).send({ email: 'expired@x.test' }).expect(201);
     await prisma.fornecedorConvite.update({ where: { token: expired.body.token }, data: { expiraEm: new Date(Date.now() - 1) } });

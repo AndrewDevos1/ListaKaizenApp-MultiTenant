@@ -105,6 +105,17 @@ export class FornecedoresController {
     return this.acessoService.convidar(fornecedorId, restauranteId, adminId, dto.email, dto.expiresInDays);
   }
 
+  @Put(':id/acessos/convites/:conviteId/revogar')
+  @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
+  revogarConviteAcesso(
+    @Param('id', ParseIntPipe) fornecedorId: number,
+    @Param('conviteId', ParseIntPipe) conviteId: number,
+    @TenantId() restauranteId: number,
+    @CurrentUser('id') adminId: number,
+  ) {
+    return this.acessoService.revogarConvite(fornecedorId, conviteId, restauranteId, adminId);
+  }
+
   @Put(':id/acessos/:usuarioId/aprovar')
   @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
   aprovarAcesso(

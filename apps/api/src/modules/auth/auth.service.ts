@@ -145,20 +145,12 @@ export class AuthService {
 
     try {
       return await this.prisma.$transaction(async (tx) => {
-        const existing = await tx.usuario.findUnique({ where: { email: dto.email } });
-        if (existing) throw new ConflictException('Email já cadastrado');
-
-        if (dto.username) {
-          const existingUsername = await tx.usuario.findUnique({ where: { username: dto.username } });
-          if (existingUsername) throw new ConflictException('Username já em uso');
-        }
-
         let convite: { restauranteId: number | null; role: UserRole } | null = null;
         let conviteFornecedor: { id: number; fornecedorId: number; restauranteId: number } | null = null;
         if (dto.conviteFornecedorToken) {
           const token = await tx.fornecedorConvite.findUnique({ where: { token: dto.conviteFornecedorToken } });
           if (!token || token.usadoEm || token.revogadoEm || token.expiraEm <= new Date() || token.email !== dto.email) {
-            throw new BadRequestException('Convite inválido, expirado ou revogado');
+            throw new BadRequestException('Cadastro requer convite válido');
           }
           const consumed = await tx.fornecedorConvite.updateMany({
             where: { id: token.id, usadoEm: null, revogadoEm: null, expiraEm: { gt: new Date() } },
@@ -168,11 +160,8 @@ export class AuthService {
           conviteFornecedor = token;
         } else if (dto.conviteToken) {
           const token = await tx.conviteToken.findUnique({ where: { token: dto.conviteToken } });
-          if (!token || token.usado || token.expiresAt <= new Date()) {
-            throw new BadRequestException('Convite inválido, expirado ou já utilizado');
-          }
-          if (token.email && token.email !== dto.email) {
-            throw new BadRequestException('O email não corresponde ao convite');
+          if (!token || token.usado || token.expiresAt <= new Date() || (token.email && token.email !== dto.email)) {
+            throw new BadRequestException('Cadastro requer convite válido');
           }
 
           const consumed = await tx.conviteToken.updateMany({
@@ -183,6 +172,14 @@ export class AuthService {
             throw new ConflictException('Convite já utilizado');
           }
           convite = token;
+        } else {
+          throw new BadRequestException('Cadastro requer convite válido');
+        }
+
+        const existing = await tx.usuario.findUnique({ where: { email: dto.email } });
+        if (existing) throw new BadRequestException('Cadastro requer convite válido');
+        if (dto.username && await tx.usuario.findUnique({ where: { username: dto.username } })) {
+          throw new BadRequestException('Cadastro requer convite válido');
         }
 
         const user = await tx.usuario.create({
