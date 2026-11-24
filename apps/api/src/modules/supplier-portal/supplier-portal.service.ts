@@ -5,35 +5,35 @@ import { PrismaService } from '../../prisma/prisma.service';
 export class SupplierPortalService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private async binding(usuarioId: number) {
+  private async binding(usuarioId: number, restauranteId: number) {
     const acesso = await this.prisma.fornecedorAcesso.findFirst({
-      where: { usuarioId, status: 'APROVADO', fornecedor: { ativo: true } },
+      where: { usuarioId, restauranteId, status: 'APROVADO', fornecedor: { ativo: true, restauranteId } },
       include: { fornecedor: { select: { id: true, nome: true, ativo: true, restauranteId: true } } },
     });
-    if (!acesso || acesso.fornecedor.restauranteId !== acesso.restauranteId) throw new ForbiddenException('Acesso de fornecedor inválido');
+    if (!acesso || acesso.restauranteId !== restauranteId || acesso.fornecedor.restauranteId !== restauranteId) throw new ForbiddenException('Acesso de fornecedor inválido');
     return acesso;
   }
 
-  private async item(usuarioId: number, itemId: number) {
-    const acesso = await this.binding(usuarioId);
+  private async item(usuarioId: number, restauranteId: number, itemId: number) {
+    const acesso = await this.binding(usuarioId, restauranteId);
     const item = await this.prisma.item.findFirst({ where: { id: itemId, fornecedorId: acesso.fornecedorId, restauranteId: acesso.restauranteId } });
     if (!item) throw new NotFoundException('Item não encontrado');
     return { acesso, item };
   }
 
-  async perfil(usuarioId: number) {
-    const acesso = await this.binding(usuarioId);
+  async perfil(usuarioId: number, restauranteId: number) {
+    const acesso = await this.binding(usuarioId, restauranteId);
     const usuario = await this.prisma.usuario.findUnique({ where: { id: usuarioId }, select: { id: true, nome: true, email: true, username: true } });
     return { usuario, fornecedor: acesso.fornecedor };
   }
 
-  async catalogo(usuarioId: number) {
-    const acesso = await this.binding(usuarioId);
+  async catalogo(usuarioId: number, restauranteId: number) {
+    const acesso = await this.binding(usuarioId, restauranteId);
     return this.prisma.item.findMany({ where: { fornecedorId: acesso.fornecedorId, restauranteId: acesso.restauranteId }, orderBy: { nome: 'asc' } });
   }
 
-  async criar(usuarioId: number, dto: { nome: string; unidadeMedida: string; codigoFornecedor?: string; marca?: string; descricao?: string; precoAtual?: number; ativo?: boolean }, autor: { id: number; nome: string }) {
-    const acesso = await this.binding(usuarioId);
+  async criar(usuarioId: number, restauranteId: number, dto: { nome: string; unidadeMedida: string; codigoFornecedor?: string; marca?: string; descricao?: string; precoAtual?: number; ativo?: boolean }, autor: { id: number; nome: string }) {
+    const acesso = await this.binding(usuarioId, restauranteId);
     try {
       return await this.prisma.$transaction(async (tx) => {
         const item = await tx.item.create({ data: { ...dto, nome: dto.nome.trim(), unidadeMedida: dto.unidadeMedida.trim().toLowerCase(), fornecedorId: acesso.fornecedorId, restauranteId: acesso.restauranteId } });
@@ -46,13 +46,13 @@ export class SupplierPortalService {
     }
   }
 
-  async historico(usuarioId: number, itemId: number) {
-    const { acesso } = await this.item(usuarioId, itemId);
+  async historico(usuarioId: number, restauranteId: number, itemId: number) {
+    const { acesso } = await this.item(usuarioId, restauranteId, itemId);
     return this.prisma.historicoPrecoItem.findMany({ where: { itemId, fornecedorId: acesso.fornecedorId, restauranteId: acesso.restauranteId }, orderBy: [{ criadoEm: 'desc' }, { id: 'desc' }] });
   }
 
-  async atualizar(usuarioId: number, itemId: number, dto: { nome?: string; unidadeMedida?: string; marca?: string | null; descricao?: string | null; precoAtual?: number }, autor: { id: number; nome: string }) {
-    const { acesso } = await this.item(usuarioId, itemId);
+  async atualizar(usuarioId: number, restauranteId: number, itemId: number, dto: { nome?: string; unidadeMedida?: string; marca?: string | null; descricao?: string | null; precoAtual?: number }, autor: { id: number; nome: string }) {
+    const { acesso } = await this.item(usuarioId, restauranteId, itemId);
     return this.prisma.$transaction(async (tx) => {
       const atual = await tx.item.findFirst({ where: { id: itemId, fornecedorId: acesso.fornecedorId, restauranteId: acesso.restauranteId } });
       if (!atual) throw new NotFoundException('Item não encontrado');

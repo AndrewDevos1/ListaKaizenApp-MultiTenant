@@ -16,32 +16,33 @@ export class SupplierPortalController {
   constructor(private readonly service: SupplierPortalService) {}
 
   @Get('profile')
-  perfil(@CurrentUser('id') usuarioId: number) {
-    return this.service.perfil(usuarioId);
+  perfil(@CurrentUser('id') usuarioId: number, @CurrentUser('restauranteId') restauranteId: number) {
+    return this.service.perfil(usuarioId, restauranteId);
   }
 
   @Get('catalog')
-  catalogo(@CurrentUser('id') usuarioId: number) {
-    return this.service.catalogo(usuarioId);
+  catalogo(@CurrentUser('id') usuarioId: number, @CurrentUser('restauranteId') restauranteId: number) {
+    return this.service.catalogo(usuarioId, restauranteId);
   }
 
   @Post('catalog')
-  criar(@CurrentUser('id') usuarioId: number, @CurrentUser('nome') nome: string, @Body() dto: CreateCatalogoItemDto) {
-    return this.service.criar(usuarioId, dto, { id: usuarioId, nome: nome ?? 'Fornecedor' });
+  criar(@CurrentUser('id') usuarioId: number, @CurrentUser('restauranteId') restauranteId: number, @CurrentUser('nome') nome: string, @Body() dto: CreateCatalogoItemDto) {
+    return this.service.criar(usuarioId, restauranteId, dto, { id: usuarioId, nome: nome ?? 'Fornecedor' });
   }
 
   @Get('catalog/:id/price-history')
-  historico(@CurrentUser('id') usuarioId: number, @Param('id', ParseIntPipe) itemId: number) {
-    return this.service.historico(usuarioId, itemId);
+  historico(@CurrentUser('id') usuarioId: number, @CurrentUser('restauranteId') restauranteId: number, @Param('id', ParseIntPipe) itemId: number) {
+    return this.service.historico(usuarioId, restauranteId, itemId);
   }
 
   @Put('catalog/:id')
   atualizar(
     @CurrentUser('id') usuarioId: number,
+    @CurrentUser('restauranteId') restauranteId: number,
     @CurrentUser('nome') nome: string,
     @Param('id', ParseIntPipe) itemId: number,
     @Body() dto: UpdateCatalogoItemDto,
   ) {
-    return this.service.atualizar(usuarioId, itemId, dto, { id: usuarioId, nome: nome ?? 'Fornecedor' });
+    return this.service.atualizar(usuarioId, restauranteId, itemId, dto, { id: usuarioId, nome: nome ?? 'Fornecedor' });
   }
 }
