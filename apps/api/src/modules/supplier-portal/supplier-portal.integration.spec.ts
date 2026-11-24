@@ -15,7 +15,7 @@ d('supplier portal #120 (HTTP + PostgreSQL real)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   let jwt: JwtService;
-  let tokenA: string, supplierA: number, itemA: number, itemA2: number, itemB: number;
+  let tokenA: string, supplierA: number, fornecedorA: number, restaurantB: number, itemA: number, itemA2: number, itemB: number;
   const http = () => request(app.getHttpServer());
   const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
 
@@ -30,21 +30,23 @@ d('supplier portal #120 (HTTP + PostgreSQL real)', () => {
     prisma = app.get(PrismaService);
     jwt = app.get(JwtService);
     const n = Date.now();
-    const [restaurantA, restaurantB] = await Promise.all([prisma.restaurante.create({ data: { nome: `A${n}` } }), prisma.restaurante.create({ data: { nome: `B${n}` } })]);
-    const [fornecedorA, fornecedorA2, fornecedorB] = await Promise.all([
+    const [restaurantA, restaurantBRecord] = await Promise.all([prisma.restaurante.create({ data: { nome: `A${n}` } }), prisma.restaurante.create({ data: { nome: `B${n}` } })]);
+    restaurantB = restaurantBRecord.id;
+    const [fornecedorARecord, fornecedorA2, fornecedorB] = await Promise.all([
       prisma.fornecedor.create({ data: { nome: 'Fornecedor A', nomeNormalizado: `a${n}`, restauranteId: restaurantA.id } }),
       prisma.fornecedor.create({ data: { nome: 'Fornecedor A2', nomeNormalizado: `a2${n}`, restauranteId: restaurantA.id } }),
-      prisma.fornecedor.create({ data: { nome: 'Fornecedor B', nomeNormalizado: `b${n}`, restauranteId: restaurantB.id } }),
+      prisma.fornecedor.create({ data: { nome: 'Fornecedor B', nomeNormalizado: `b${n}`, restauranteId: restaurantBRecord.id } }),
     ]);
+    fornecedorA = fornecedorARecord.id;
     const senha = await bcrypt.hash('password123', 4);
     const supplier = await prisma.usuario.create({ data: { nome: 'Supplier A', email: `supplier${n}@x.test`, senha, role: 'SUPPLIER', aprovado: true, restauranteId: restaurantA.id } });
     supplierA = supplier.id;
-    const convite = await prisma.fornecedorConvite.create({ data: { token: crypto.randomUUID(), email: supplier.email, fornecedorId: fornecedorA.id, restauranteId: restaurantA.id, criadoPorId: supplier.id, expiraEm: new Date(Date.now() + 86_400_000) } });
-    await prisma.fornecedorAcesso.create({ data: { usuarioId: supplier.id, fornecedorId: fornecedorA.id, restauranteId: restaurantA.id, conviteId: convite.id, status: 'APROVADO', aprovadoPorId: supplier.id, aprovadoEm: new Date() } });
+    const convite = await prisma.fornecedorConvite.create({ data: { token: crypto.randomUUID(), email: supplier.email, fornecedorId: fornecedorA, restauranteId: restaurantA.id, criadoPorId: supplier.id, expiraEm: new Date(Date.now() + 86_400_000) } });
+    await prisma.fornecedorAcesso.create({ data: { usuarioId: supplier.id, fornecedorId: fornecedorA, restauranteId: restaurantA.id, conviteId: convite.id, status: 'APROVADO', aprovadoPorId: supplier.id, aprovadoEm: new Date() } });
     [itemA, itemA2, itemB] = (await Promise.all([
-      prisma.item.create({ data: { nome: 'Item A', unidadeMedida: 'kg', restauranteId: restaurantA.id, fornecedorId: fornecedorA.id, precoAtual: 10 } }),
+      prisma.item.create({ data: { nome: 'Item A', unidadeMedida: 'kg', restauranteId: restaurantA.id, fornecedorId: fornecedorA, precoAtual: 10 } }),
       prisma.item.create({ data: { nome: 'Item A2', unidadeMedida: 'kg', restauranteId: restaurantA.id, fornecedorId: fornecedorA2.id, precoAtual: 20 } }),
-      prisma.item.create({ data: { nome: 'Item B', unidadeMedida: 'kg', restauranteId: restaurantB.id, fornecedorId: fornecedorB.id, precoAtual: 30 } }),
+      prisma.item.create({ data: { nome: 'Item B', unidadeMedida: 'kg', restauranteId: restaurantB, fornecedorId: fornecedorB.id, precoAtual: 30 } }),
     ])).map((item) => item.id);
     tokenA = jwt.sign({ sub: supplier.id, email: supplier.email, role: 'SUPPLIER', restauranteId: restaurantA.id });
   });
@@ -58,6 +60,11 @@ d('supplier portal #120 (HTTP + PostgreSQL real)', () => {
     await http().get(`/api/v1/supplier/catalog/${itemA}/price-history`).set(auth(tokenA)).expect(200).expect(({ body }) => expect(body).toHaveLength(1));
     await http().get(`/api/v1/supplier/catalog/${itemA2}/price-history`).set(auth(tokenA)).expect(404);
     await http().put(`/api/v1/supplier/catalog/${itemB}`).set(auth(tokenA)).send({ precoAtual: 31 }).expect(404);
+  });
+
+  it('blocks a supplier whose fornecedor is linked to another tenant', async () => {
+    await prisma.fornecedor.update({ where: { id: fornecedorA }, data: { restauranteId: restaurantB } });
+    await http().get('/api/v1/supplier/catalog').set(auth(tokenA)).expect(401);
   });
 
   it('blocks pending and revoked current supplier sessions', async () => {

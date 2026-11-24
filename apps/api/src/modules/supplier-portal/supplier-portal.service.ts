@@ -10,7 +10,7 @@ export class SupplierPortalService {
       where: { usuarioId, status: 'APROVADO', fornecedor: { ativo: true } },
       include: { fornecedor: { select: { id: true, nome: true, ativo: true, restauranteId: true } } },
     });
-    if (!acesso) throw new ForbiddenException('Acesso de fornecedor inválido');
+    if (!acesso || acesso.fornecedor.restauranteId !== acesso.restauranteId) throw new ForbiddenException('Acesso de fornecedor inválido');
     return acesso;
   }
 

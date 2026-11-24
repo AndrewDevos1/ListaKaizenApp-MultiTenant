@@ -28,6 +28,11 @@ describe('SupplierPortalService', () => {
     await expect(service.catalogo(7)).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('rejects a fornecedor linked to another tenant', async () => {
+    const { service } = setup({ ...access, fornecedor: { ...access.fornecedor, restauranteId: 2 } });
+    await expect(service.catalogo(7)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('rejects tampered item IDs outside own supplier tenant', async () => {
     const { prisma, service } = setup();
     prisma.item.findFirst.mockResolvedValue(null);

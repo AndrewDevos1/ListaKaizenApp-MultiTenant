@@ -6,9 +6,9 @@ export class SupplierBindingGuard implements CanActivate {
   constructor(private readonly prisma: PrismaService) {}
 
   async canActivate(context: ExecutionContext) {
-    const usuarioId = context.switchToHttp().getRequest().user?.id;
+    const user = context.switchToHttp().getRequest().user;
     const acesso = await this.prisma.fornecedorAcesso.findFirst({
-      where: { usuarioId, status: 'APROVADO', usuario: { role: 'SUPPLIER', ativo: true, aprovado: true }, fornecedor: { ativo: true } },
+      where: { usuarioId: user?.id, restauranteId: user?.restauranteId ?? undefined, status: 'APROVADO', usuario: { role: 'SUPPLIER', ativo: true, aprovado: true }, fornecedor: { ativo: true, restauranteId: user?.restauranteId ?? undefined } },
       select: { id: true },
     });
     if (!acesso) throw new ForbiddenException('Acesso de fornecedor inválido');
