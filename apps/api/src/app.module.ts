@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
 import { PrismaModule } from './prisma/prisma.module';
 import { AuthModule } from './modules/auth/auth.module';
@@ -26,8 +27,10 @@ import { ProntuariosModule } from './modules/prontuarios/prontuarios.module';
 import { POPModule } from './modules/pop/pop.module';
 import { ContadorModule } from './modules/contador/contador.module';
 import { SupplierPortalModule } from './modules/supplier-portal/supplier-portal.module';
+import { AuditContextInterceptor } from './common/audit/audit-context.interceptor';
 
 @Module({
+  providers: [{ provide: APP_INTERCEPTOR, useClass: AuditContextInterceptor }],
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     PrismaModule,

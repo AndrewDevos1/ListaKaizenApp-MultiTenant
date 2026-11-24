@@ -1532,10 +1532,12 @@ model ImpersonationSession {
 }
 
 model AppLog {
-  id            Int      @id @default(autoincrement())
-  restauranteId Int?     @map("restaurante_id")
-  usuarioId     Int?     @map("usuario_id")
-  acao          String
+  id                     Int      @id @default(autoincrement())
+  restauranteId          Int?     @map("restaurante_id")
+  usuarioId              Int?     @map("usuario_id")
+  operatorId             Int?     @map("operator_id")
+  impersonationSessionId Int?     @map("impersonation_session_id")
+  acao                   String
   entidade      String?
   entidadeId    Int?     @map("entidade_id")
   detalhes      Json?
