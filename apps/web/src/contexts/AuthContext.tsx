@@ -8,6 +8,7 @@ import React, {
   useEffect,
 } from 'react';
 import api, { invalidateTokenCache } from '@/lib/api';
+import { logoutWithLocalCleanup } from '@/lib/logout-local';
 import { AuthUser, LoginResponse } from 'shared';
 
 interface AuthContextType {
@@ -106,13 +107,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [replaceAuth]);
 
   const logout = useCallback(async () => {
-    await api.post('/v1/auth/logout');
-    invalidateTokenCache();
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('user');
-    sessionStorage.removeItem('accessToken');
-    sessionStorage.removeItem('user');
-    setUser(null);
+    await logoutWithLocalCleanup(
+      () => api.post('/v1/auth/logout'),
+      () => {
+        invalidateTokenCache();
+        localStorage.removeItem('accessToken');
+        localStorage.removeItem('user');
+        sessionStorage.removeItem('accessToken');
+        sessionStorage.removeItem('user');
+        setUser(null);
+      },
+    );
     window.location.href = '/login';
   }, []);
 
