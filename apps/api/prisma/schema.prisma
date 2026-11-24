@@ -391,6 +391,7 @@ model JornadaExcecao {
   entradaPrevista String? @map("entrada_prevista") @db.VarChar(5)
   saidaPrevista String? @map("saida_prevista") @db.VarChar(5)
   chaveIdempotencia String @map("chave_idempotencia") @db.VarChar(120)
+  payloadHash String @map("payload_hash") @db.Char(64)
   criadoPorId Int @map("criado_por_id")
   canceladaEm DateTime? @map("cancelada_em")
   canceladaPorId Int? @map("cancelada_por_id")
@@ -400,7 +401,6 @@ model JornadaExcecao {
   criadoPor Usuario @relation("JornadaExcecaoCriadaPor", fields: [criadoPorId], references: [id])
   canceladaPor Usuario? @relation("JornadaExcecaoCanceladaPor", fields: [canceladaPorId], references: [id], onDelete: SetNull)
   @@unique([restauranteId, usuarioId, chaveIdempotencia], map: "jornada_excecoes_restaurante_id_usuario_id_chave_idempotencia_k")
-  @@unique([restauranteId, usuarioId, data])
   @@index([restauranteId, usuarioId, data])
   @@map("jornada_excecoes")
 }

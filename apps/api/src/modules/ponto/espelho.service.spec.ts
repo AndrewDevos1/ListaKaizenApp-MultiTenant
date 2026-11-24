@@ -243,7 +243,7 @@ describe('EspelhoService', () => {
     const espelho = await service.consultar(3, 7, '2026-11');
 
     expect(espelho.semanas).toContainEqual(expect.objectContaining({
-      inicio: '2026-11-09', fim: '2026-11-15', minutosPrevistos: 2_400, minutosRealizados: 720, minutosAbonados: 240, saldoOperacionalMinutos: -1_440,
+      inicio: '2026-11-09', fim: '2026-11-15', minutosPrevistos: 2_580, minutosRealizados: 720, minutosAbonados: 300, saldoOperacionalMinutos: -1_560,
     }));
   });
 

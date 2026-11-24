@@ -71,7 +71,7 @@ export class EspelhoService {
     const apurarDia = (data: string) => apurarDiaEspelho(data, porDia, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, hoje);
     const dias = diasDoMes(inicio, fim).map(apurarDia);
     const concluidos = dias.filter((dia) => !dia.pendente && (dia.batidas.length > 0 || dia.minutosAbonados > 0 || dia.minutosBancoHoras !== 0 || dia.classificacao));
-    const semanas = apurarSemanas(diasDoIntervalo(segunda(dataCivil(inicio)), domingo(dataCivil(fim))).map(apurarDia), escalas, atribuicoes, atestados, hoje);
+    const semanas = apurarSemanas(diasDoIntervalo(segunda(dataCivil(inicio)), domingo(dataCivil(fim))).map(apurarDia), hoje);
     return { competencia, dias, semanas, totais: {
       minutosRealizados: concluidos.reduce((t, d) => t + d.minutosRealizados, 0), minutosAbonados: concluidos.reduce((t, d) => t + d.minutosAbonados, 0), minutosBancoHoras: concluidos.reduce((t, d) => t + d.minutosBancoHoras, 0), minutosPrevistos: concluidos.reduce((t, d) => t + d.minutosPrevistos, 0), saldoOperacionalMinutos: concluidos.reduce((t, d) => t + (d.saldoOperacionalMinutos ?? 0), 0), diasPendentes: dias.filter((d) => d.pendente).length,
     } };
@@ -131,25 +131,15 @@ function apurarDiaEspelho(data: string, porDia: Map<string, RegistroEspelho[]>, 
   const naoEncerrado = data > hoje || (data === hoje && (batidas.length === 0 || pendente));
   return { data, batidas, minutosPrevistos, minutosAbonados, minutosRealizados: apuracao.minutos, minutosBancoHoras, classificacao, lancamentos, pendente, fonteJornada: jornada?.fonteJornada ?? null, saldoOperacionalMinutos: pendente || naoEncerrado ? null : Math.abs(saldoBruto) <= (diaJornada?.toleranciaMinutos ?? 0) ? 0 : saldoBruto };
 }
-function apurarSemanas(dias: Array<ReturnType<typeof apurarDiaEspelho>>, escalas: EscalaComDias[], atribuicoes: AtribuicaoComDias[], atestados: AtestadoEspelho[], hoje: string) {
+function apurarSemanas(dias: Array<ReturnType<typeof apurarDiaEspelho>>, hoje: string) {
   const semanas = new Map<string, typeof dias>();
   for (const dia of dias) { const inicio = segunda(dia.data); semanas.set(inicio, [...(semanas.get(inicio) ?? []), dia]); }
   return [...semanas.entries()].map(([inicio, diasSemana]) => {
-    const fim = adicionarDias(inicio, 6), jornadaSemanalLegada = jornadaDaData(escalas, [], inicio);
-    const jornadaDoDia = (data: string) => {
-      const atribuicao = vigente(atribuicoes, data);
-      const dias = atribuicao?.dias ?? jornadaSemanalLegada?.dias;
-      return dias?.find((dia) => dia.diaSemana === weekday(data));
-    };
-    const minutosPrevistos = diasSemana.reduce((total, dia) => {
-      const jornada = jornadaDoDia(dia.data);
-      return total + (jornada?.trabalha ? minutos(jornada.entradaPrevista!, jornada.saidaPrevista!) : 0);
-    }, 0);
-    const minutosRealizados = diasSemana.reduce((total, dia) => total + dia.minutosRealizados, 0);
-    const minutosAbonados = diasSemana.reduce((total, dia) => {
-      const jornada = jornadaDoDia(dia.data);
-      return !jornada?.trabalha ? total : total + Math.min(Math.max(0, minutos(jornada.entradaPrevista!, jornada.saidaPrevista!) - dia.minutosRealizados), cobertura(atestados, dia.data, jornada.entradaPrevista!, jornada.saidaPrevista!));
-    }, 0);
+    const fim = adicionarDias(inicio, 6);
+    const encerrados = diasSemana.filter((dia) => dia.data <= hoje);
+    const minutosPrevistos = encerrados.reduce((total, dia) => total + dia.minutosPrevistos, 0);
+    const minutosRealizados = encerrados.reduce((total, dia) => total + dia.minutosRealizados, 0);
+    const minutosAbonados = encerrados.reduce((total, dia) => total + dia.minutosAbonados, 0);
     const minutosBancoHoras = diasSemana.reduce((total, dia) => total + dia.minutosBancoHoras, 0), pendente = fim >= hoje || diasSemana.some((dia) => dia.pendente);
     return { inicio, fim, minutosPrevistos, minutosRealizados, minutosAbonados, minutosBancoHoras, pendente, saldoOperacionalMinutos: pendente ? null : minutosRealizados + minutosAbonados - minutosPrevistos + minutosBancoHoras };
   });

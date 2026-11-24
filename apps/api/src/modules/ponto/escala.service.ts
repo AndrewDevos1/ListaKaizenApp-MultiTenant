@@ -17,10 +17,12 @@ export class EscalaService {
   async criar(restauranteId: number, adminId: number, dto: CriarEscalaDto) {
     const inicio = parseData(dto.vigenciaInicio);
     const fim = dto.vigenciaFim ? parseData(dto.vigenciaFim) : undefined;
+    if (inicio <= hojeSaoPaulo()) throw new BadRequestException('A vigência da escala deve começar no futuro');
     if (fim && fim < inicio) throw new BadRequestException('Vigência final anterior à inicial');
     validarDias(dto.dias);
 
     return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT pg_advisory_xact_lock(${restauranteId}, ${dto.usuarioId})`;
       const usuario = await tx.usuario.findFirst({ where: { id: dto.usuarioId, restauranteId, role: { in: ['ADMIN', 'COLLABORATOR'] } }, select: { id: true } });
       if (!usuario) throw new NotFoundException('Usuário não encontrado para este restaurante');
       const conflito = await tx.escalaTrabalho.findFirst({
@@ -41,6 +43,7 @@ export class EscalaService {
 }
 
 function diaAnterior(data: Date) { return new Date(data.valueOf() - 86_400_000); }
+function hojeSaoPaulo() { return new Date(`${new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })}T00:00:00.000Z`); }
 function parseData(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new BadRequestException('Data inválida');
   const data = new Date(`${value}T00:00:00.000Z`);

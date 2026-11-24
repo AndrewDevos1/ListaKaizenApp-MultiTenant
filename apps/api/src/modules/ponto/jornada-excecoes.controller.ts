@@ -1,7 +1,7 @@
-import { Body, Controller, Delete, ForbiddenException, Param, Post, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Param, ParseIntPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { CurrentUser, Modulo, Roles, TenantId } from '../../common/decorators';
+import { CurrentUser, Modulo, Roles } from '../../common/decorators';
 import { ModuloGuard, RolesGuard, TenantGuard } from '../../common/guards';
 import { JornadaExcecoesService } from './jornada-excecoes.service';
 import { JornadaExcecaoDto } from './dto/jornada-excecao.dto';
@@ -14,7 +14,15 @@ import { JornadaExcecaoDto } from './dto/jornada-excecao.dto';
 @ApiBearerAuth()
 export class JornadaExcecoesController {
   constructor(private readonly service: JornadaExcecoesService) {}
-  @Post() salvar(@TenantId() tenant: number | null, @CurrentUser('id') adminId: number, @Body() dto: JornadaExcecaoDto) { return this.service.salvar(this.tenant(tenant), adminId, dto); }
-  @Delete(':id') cancelar(@TenantId() tenant: number | null, @CurrentUser('id') adminId: number, @Param('id') id: string) { return this.service.cancelar(this.tenant(tenant), adminId, Number(id)); }
-  private tenant(id: number | null) { if (!id) throw new ForbiddenException('Usuário não está vinculado a nenhum restaurante'); return id; }
+  @Get() listar(@CurrentUser() user: { role: string; restauranteId?: number }, @Query('restauranteId') restauranteId?: string) { return this.service.listar(this.tenant(user, restauranteId)); }
+  @Post() salvar(@CurrentUser() user: { id: number; role: string; restauranteId?: number }, @Query('restauranteId') restauranteId: string | undefined, @Body() dto: JornadaExcecaoDto) { return this.service.salvar(this.tenant(user, restauranteId), user.id, dto); }
+  @Delete(':id') cancelar(@CurrentUser() user: { id: number; role: string; restauranteId?: number }, @Query('restauranteId') restauranteId: string | undefined, @Param('id', new ParseIntPipe({ errorHttpStatusCode: 400 })) id: number) { return this.service.cancelar(this.tenant(user, restauranteId), user.id, id); }
+  private tenant(user: { role: string; restauranteId?: number }, restauranteId?: string) {
+    if (user.role === 'SUPER_ADMIN') {
+      if (!/^[1-9]\d*$/.test(restauranteId ?? '')) throw new BadRequestException('SUPER_ADMIN deve informar restauranteId positivo na query');
+      return Number(restauranteId);
+    }
+    if (!user.restauranteId) throw new ForbiddenException('Usuário não está vinculado a nenhum restaurante');
+    return user.restauranteId;
+  }
 }

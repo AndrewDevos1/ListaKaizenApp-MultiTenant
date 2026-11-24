@@ -1,5 +1,6 @@
 import { INestApplication } from '@nestjs/common';
 import { PrismaClient, UserRole } from '@prisma/client';
+import { createHash } from 'crypto';
 import { api, bearer, bootApp, describeDb, login, mkTenant, mkUser, mover, relogio, reporter } from './helpers/e2e-app';
 
 // E2E de PONTO / RH: API NestJS real + JWT real + PostgreSQL descartável.
@@ -569,6 +570,28 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
     expect(espelhoSemanal.body.semanas).toContainEqual(expect.objectContaining({ inicio: '2026-11-09', fim: '2026-11-15', minutosPrevistos: 2_520, saldoOperacionalMinutos: -2_520 }));
     await putSuper(superT, t.id, { moduloPonto: false }).expect(200);
     expect((await post(adminT, '/admin/modelos-jornada', { nome: 'Negado', dias })).status).toBe(403);
+  });
+
+  it('J10 exceções: fixture PostgreSQL cobre hash, conflito, cancelamento, isolamento e SUPER_ADMIN', async () => {
+    const t = await mkTenant(prisma, 'E2E Excecoes');
+    const admin = await mkUser(prisma, 'Admin Excecoes', UserRole.ADMIN, t.id);
+    const adminT = await login(app, admin.email);
+    const colab = await colaborador('Colab Excecoes', t.id);
+    const externo = await colaborador('Colab Excecoes Externo', B.id);
+    const corpo = { usuarioId: colab.u.id, data: '2026-11-20', trabalha: true, entradaPrevista: '09:00', saidaPrevista: '18:00', chaveIdempotencia: 'j10-excecao' };
+    expect((await post(superT, '/admin/jornada-excecoes', corpo)).status).toBe(400);
+    expect((await post(superT, `/admin/jornada-excecoes?restauranteId=${t.id}`, corpo)).status).toBe(201);
+    const esperada = createHash('sha256').update(JSON.stringify({ data: corpo.data, trabalha: corpo.trabalha, entradaPrevista: corpo.entradaPrevista, saidaPrevista: corpo.saidaPrevista })).digest('hex');
+    const criada = await prisma.jornadaExcecao.findFirstOrThrow({ where: { restauranteId: t.id, chaveIdempotencia: corpo.chaveIdempotencia } });
+    expect(criada.payloadHash).toBe(esperada);
+    expect((await post(adminT, '/admin/jornada-excecoes', corpo)).status).toBe(201);
+    expect((await post(adminT, '/admin/jornada-excecoes', { ...corpo, data: '2026-11-21' })).status).toBe(409);
+    expect((await post(adminT, '/admin/jornada-excecoes', { ...corpo, chaveIdempotencia: 'j10-conflito' })).status).toBe(409);
+    expect((await post(adminT, '/admin/jornada-excecoes', { ...corpo, usuarioId: externo.u.id, chaveIdempotencia: 'j10-externo' })).status).toBe(404);
+    expect((await del(adminT, `/admin/jornada-excecoes/${criada.id}`)).status).toBe(200);
+    expect((await post(adminT, '/admin/jornada-excecoes', { ...corpo, chaveIdempotencia: 'j10-reativada' })).status).toBe(201);
+    expect(await prisma.jornadaExcecao.count({ where: { restauranteId: t.id, usuarioId: colab.u.id, data: new Date('2026-11-20T00:00:00.000Z') } })).toBe(2);
+    expect(await prisma.appLog.count({ where: { restauranteId: t.id, entidade: 'JornadaExcecao', acao: { in: ['SALVAR_EXCECAO_JORNADA', 'CANCELAR_EXCECAO_JORNADA'] } } })).toBe(3);
   });
 
   it('J6 governança: módulo desativado bloqueia API, preserva dados, AppLog auditável, SUPER_ADMIN respeita tenant', async () => {

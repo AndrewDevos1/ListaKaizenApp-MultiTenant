@@ -29,6 +29,7 @@ type Lancamento = {
   motivo: string;
   usuario: { nome: string };
 };
+type JornadaExcecao = { id: number; usuarioId: number; data: string; trabalha: boolean; entradaPrevista: string | null; saidaPrevista: string | null; canceladaEm: string | null; usuario: { nome: string } };
 
 const diasSemana = [
   { diaSemana: 1, nome: 'Seg' },
@@ -69,6 +70,9 @@ export default function AdminPontoPage() {
   const [intervaloFim, setIntervaloFim] = useState('');
   const [vigenciaFimModelo, setVigenciaFimModelo] = useState('');
   const [lancamentos, setLancamentos] = useState<Lancamento[]>([]);
+  const [excecoes, setExcecoes] = useState<JornadaExcecao[]>([]);
+  const [excecaoTrabalha, setExcecaoTrabalha] = useState(true);
+  const chaveExcecao = useRef<{ payload: string; chave: string } | null>(null);
   const [competencia, setCompetencia] = useState(dataHojeLocal().slice(0, 7));
   const [resumo, setResumo] = useState<EspelhoResumo[]>([]);
   const [espelho, setEspelho] = useState<Espelho | null>(null);
@@ -92,14 +96,15 @@ export default function AdminPontoPage() {
   const chaveAtribuicao = useRef<{ payload: string; chave: string } | null>(null);
   const duracao = minutosEntre(entrada, saida);
   const diaSeguinte = saida < entrada;
+  const conflitoExcecao = excecoes.find((excecao) => !excecao.canceladaEm && excecao.usuarioId === Number(usuarioId) && excecao.data.slice(0, 10) === inicio);
 
   const carregar = useCallback(async () => {
     try {
       setCarregando(true);
-      const [u, a, b, m, atribuicoesAtuais] = await Promise.all([
-        api.get<Usuario[]>('/v1/admin/usuarios'), api.get<Escala[]>('/v1/admin/escalas-trabalho'), api.get<Lancamento[]>('/v1/admin/banco-horas/lancamentos'), api.get<ModeloJornada[]>('/v1/admin/modelos-jornada'), api.get<AtribuicaoModelo[]>('/v1/admin/modelos-jornada/atribuicoes'),
+      const [u, a, b, m, atribuicoesAtuais, excecoesAtuais] = await Promise.all([
+        api.get<Usuario[]>('/v1/admin/usuarios'), api.get<Escala[]>('/v1/admin/escalas-trabalho'), api.get<Lancamento[]>('/v1/admin/banco-horas/lancamentos'), api.get<ModeloJornada[]>('/v1/admin/modelos-jornada'), api.get<AtribuicaoModelo[]>('/v1/admin/modelos-jornada/atribuicoes'), api.get<JornadaExcecao[]>('/v1/admin/jornada-excecoes'),
       ]);
-      setUsuarios(u.data.filter((usuario) => usuario.role === 'COLLABORATOR' && usuario.ativo !== false)); setEscalas(a.data); setLancamentos(b.data); setModelos(m.data); setAtribuicoes(atribuicoesAtuais.data);
+      setUsuarios(u.data.filter((usuario) => usuario.role === 'COLLABORATOR' && usuario.ativo !== false)); setEscalas(a.data); setLancamentos(b.data); setModelos(m.data); setAtribuicoes(atribuicoesAtuais.data); setExcecoes(excecoesAtuais.data);
     } catch {
       setErro('Não foi possível carregar funcionários, escalas e banco de horas.');
     } finally {
@@ -216,6 +221,27 @@ export default function AdminPontoPage() {
     if (chaveAtribuicao.current?.payload !== payload) chaveAtribuicao.current = { payload, chave: crypto.randomUUID() };
     setSalvando(true); setErro(''); try { await api.post('/v1/admin/modelos-jornada/atribuicoes', { ...JSON.parse(payload), vigenciaFim: vigenciaFimModelo || undefined, chaveIdempotencia: chaveAtribuicao.current.chave }); chaveAtribuicao.current = null; await carregar(); setOk('Modelo atribuído ao lote selecionado.'); } catch (e: any) { setErro(e?.response?.data?.message || 'Atribuição recusada.'); } finally { setSalvando(false); }
   };
+  const salvarExcecao = async (evento: FormEvent) => {
+    evento.preventDefault();
+    const id = Number(usuarioId);
+    if (!usuarios.some((usuario) => usuario.id === id)) { setErro('Selecione um colaborador do restaurante.'); return; }
+    if (conflitoExcecao) { setErro('Já existe exceção ativa para este colaborador e data.'); return; }
+    if (excecaoTrabalha && (!hora(entrada) || !hora(saida) || entrada === saida)) { setErro('Informe horários válidos e diferentes para a exceção.'); return; }
+    const payload = JSON.stringify({ usuarioId: id, data: inicio, trabalha: excecaoTrabalha, entradaPrevista: excecaoTrabalha ? entrada : undefined, saidaPrevista: excecaoTrabalha ? saida : undefined });
+    if (chaveExcecao.current?.payload !== payload) chaveExcecao.current = { payload, chave: crypto.randomUUID() };
+    setSalvando(true); setErro('');
+    try { await api.post('/v1/admin/jornada-excecoes', { ...JSON.parse(payload), chaveIdempotencia: chaveExcecao.current.chave }); chaveExcecao.current = null; setOk('Exceção de jornada registrada.'); await carregar(); }
+    catch (e: any) { setErro(e?.response?.data?.message || 'Exceção recusada.'); }
+    finally { setSalvando(false); }
+  };
+  const cancelarExcecao = async (id: number) => {
+    setSalvando(true); setErro('');
+    try { await api.delete(`/v1/admin/jornada-excecoes/${id}`); setOk('Exceção cancelada; a jornada aplicável voltará a valer.'); await carregar(); }
+    catch (e: any) { setErro(e?.response?.data?.message || 'Cancelamento recusado.'); }
+    finally { setSalvando(false); }
+  };
+  const hora = (valor: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(valor);
+
   const seletorColaborador = (id: string) => (
     <Form.Group className="mb-3" controlId={id}>
       <Form.Label>Colaborador</Form.Label>
@@ -248,6 +274,7 @@ export default function AdminPontoPage() {
         </Card.Body>
       </Card>
       <Card className="mb-3"><Card.Body><Card.Title>Modelos de jornada</Card.Title><Form onSubmit={(e) => void salvarModelo(e)}><Row className="g-2"><Col md={4}><Form.Label>Nome</Form.Label><Form.Control aria-label="Nome do modelo" value={nome} onChange={e => setNome(e.target.value)} /></Col><Col md={2}><Form.Label>Entrada</Form.Label><Form.Control type="time" value={entrada} onChange={e => setEntrada(e.target.value)} /></Col><Col md={2}><Form.Label>Saída</Form.Label><Form.Control type="time" value={saida} onChange={e => setSaida(e.target.value)} /></Col><Col md={2}><Form.Label>Intervalo início</Form.Label><Form.Control type="time" value={intervaloInicio} onChange={e => setIntervaloInicio(e.target.value)} /></Col><Col md={2}><Form.Label>Intervalo fim</Form.Label><Form.Control type="time" value={intervaloFim} onChange={e => setIntervaloFim(e.target.value)} /></Col></Row><Form.Label className="mt-2">Dias</Form.Label>{diasSemana.map(d => <Form.Check inline key={`modelo-${d.diaSemana}`} label={d.nome} checked={dias.includes(d.diaSemana)} onChange={e => alternarDia(d.diaSemana, e.target.checked)} />)}<Alert className="mt-2 mb-2" variant="info">Prévia: {dias.length} dia(s), {horas(duracao)} por dia{diaSeguinte ? ', saída no dia seguinte' : ''}{intervaloInicio && intervaloFim ? `, intervalo ${intervaloInicio}–${intervaloFim}` : ''}.</Alert><Button type="submit" disabled={salvando}>Criar modelo</Button></Form><hr/><Form onSubmit={(e) => void atribuirModelo(e)}><Row className="g-2"><Col md={4}><Form.Label>Modelo</Form.Label><Form.Select aria-label="Modelo de jornada" value={modeloId} onChange={e => setModeloId(e.target.value)}><option value="">Selecione</option>{modelos.map(m => <option key={m.id} value={m.id}>{m.nome} v{m.versao}</option>)}</Form.Select></Col><Col md={3}><Form.Label>Início vigência</Form.Label><Form.Control type="date" value={inicio} onChange={e => setInicio(e.target.value)} /></Col><Col md={3}><Form.Label>Fim vigência</Form.Label><Form.Control type="date" value={vigenciaFimModelo} onChange={e => setVigenciaFimModelo(e.target.value)} /></Col></Row><Form.Label className="mt-2">Colaboradores</Form.Label>{usuarios.map(u => <Form.Check id={`modelo-user-${u.id}`} key={`modelo-user-${u.id}`} label={u.nome} checked={selecionados.includes(u.id)} onChange={e => setSelecionados(s => e.target.checked ? [...s, u.id] : s.filter(id => id !== u.id))} />)}<Alert className="mt-2 mb-2" variant="info">Prévia da atribuição: {modelos.find((m) => m.id === Number(modeloId))?.nome ?? 'selecione um modelo'}; {selecionados.length} colaborador(es), vigência {inicio}{vigenciaFimModelo ? ` até ${vigenciaFimModelo}` : ' aberta'}. Conflitos existentes são recusados na confirmação.</Alert><Button className="mt-2" type="submit" disabled={salvando || !modeloId || !selecionados.length}>Atribuir aos selecionados</Button></Form>{atribuicoes.length > 0 && <Table responsive className="mt-3 mb-0"><thead><tr><th>Colaborador</th><th>Modelo</th><th>Vigência</th></tr></thead><tbody>{atribuicoes.map((atribuicao) => <tr key={atribuicao.id}><td>{atribuicao.usuario.nome}</td><td>Modelo #{atribuicao.modeloId} v{atribuicao.modeloVersao}</td><td>{dataBR(atribuicao.vigenciaInicio)} — {atribuicao.vigenciaFim ? dataBR(atribuicao.vigenciaFim) : 'Aberta'}</td></tr>)}</tbody></Table>}</Card.Body></Card>
+      <Card className="mb-3"><Card.Body><Card.Title>Exceção diária de jornada</Card.Title><Form onSubmit={(e) => void salvarExcecao(e)}><Row className="g-2 align-items-end"><Col md={3}>{seletorColaborador('excecao-colaborador')}</Col><Col md={2}><Form.Group controlId="excecao-data"><Form.Label>Data</Form.Label><Form.Control type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} required /></Form.Group></Col><Col md={2}><Form.Group controlId="excecao-tipo"><Form.Label>Tipo</Form.Label><Form.Select value={excecaoTrabalha ? 'TRABALHO' : 'FOLGA'} onChange={(e) => setExcecaoTrabalha(e.target.value === 'TRABALHO')}><option value="TRABALHO">Trabalho</option><option value="FOLGA">Folga</option></Form.Select></Form.Group></Col>{excecaoTrabalha && <><Col md={2}><Form.Group controlId="excecao-entrada"><Form.Label>Entrada</Form.Label><Form.Control type="time" value={entrada} onChange={(e) => setEntrada(e.target.value)} required /></Form.Group></Col><Col md={2}><Form.Group controlId="excecao-saida"><Form.Label>Saída</Form.Label><Form.Control type="time" value={saida} onChange={(e) => setSaida(e.target.value)} required /></Form.Group></Col></>}<Col md={1}><Button id="excecao-registrar" type="button" disabled={salvando} onClick={() => void salvarExcecao({ preventDefault() {} } as FormEvent)}> {salvando ? 'Salvando...' : 'Registrar'}</Button></Col></Row><Alert className="mt-2 mb-2" variant={conflitoExcecao ? 'warning' : 'info'}>Prévia: {excecaoTrabalha ? `Trabalho ${entrada}–${saida}` : 'Folga'} em {inicio}.{conflitoExcecao ? ' Conflito: já existe exceção ativa; cancele-a antes de registrar outra.' : ' A exceção substituirá a jornada aplicável nesta data.'}</Alert></Form><Table responsive className="mt-3 mb-0"><thead><tr><th>Colaborador</th><th>Data</th><th>Exceção</th><th>Status</th><th /></tr></thead><tbody>{excecoes.map((excecao) => <tr key={excecao.id}><td>{excecao.usuario.nome}</td><td>{dataBR(excecao.data)}</td><td>{excecao.trabalha ? `Trabalho ${excecao.entradaPrevista}–${excecao.saidaPrevista}` : 'Folga'}</td><td>{excecao.canceladaEm ? 'Cancelada' : 'Ativa'}</td><td>{!excecao.canceladaEm && <Button size="sm" variant="outline-danger" disabled={salvando} onClick={() => void cancelarExcecao(excecao.id)}>Cancelar</Button>}</td></tr>)}</tbody></Table></Card.Body></Card>
       <Row className="g-3">
         <Col lg={6}>
           <Card>

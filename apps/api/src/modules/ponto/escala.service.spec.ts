@@ -6,15 +6,22 @@ describe('EscalaService', () => {
     usuario: { findFirst: jest.fn() },
     escalaTrabalho: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
     appLog: { create: jest.fn() },
+    $queryRaw: jest.fn(),
     $transaction: jest.fn(),
   } as any;
   const service = new EscalaService(prisma);
 
   beforeEach(() => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-01-01T12:00:00.000Z'));
     jest.resetAllMocks();
     prisma.$transaction.mockImplementation((callback: (tx: any) => unknown) => callback({
-      usuario: prisma.usuario, escalaTrabalho: prisma.escalaTrabalho, appLog: prisma.appLog,
+      usuario: prisma.usuario, escalaTrabalho: prisma.escalaTrabalho, appLog: prisma.appLog, $queryRaw: prisma.$queryRaw,
     }));
+  });
+
+  it('rejeita início hoje ou no passado', async () => {
+    await expect(service.criar(3, 10, { usuarioId: 7, nome: 'Comercial', vigenciaInicio: '2026-01-01', dias: [] })).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it('cria escala vigente sem sobrepor outra do mesmo colaborador', async () => {
