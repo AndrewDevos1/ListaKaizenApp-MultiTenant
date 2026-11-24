@@ -41,6 +41,22 @@ export class EspelhoService {
     return { competencia, totalColaboradores: colaboradores.length, totalPendentes: colaboradores.filter((item) => item.pendente).length, colaboradores };
   }
 
+  async calendarioRh(restauranteId: number, competencia: string, usuarioId?: number, areaId?: number) {
+    const { inicio, fim } = competenciaMes(competencia);
+    const usuarios = await this.prisma.usuario.findMany({
+      where: { restauranteId, role: 'COLLABORATOR', ativo: true, ...(usuarioId ? { id: usuarioId } : {}), ...(areaId ? { areas: { some: { areaId, area: { restauranteId } } } } : {}) },
+      select: { id: true, nome: true, areas: { select: { area: { select: { id: true, nome: true } } } } }, orderBy: { nome: 'asc' },
+    });
+    if (usuarioId && !usuarios.length) throw new NotFoundException('Colaborador não encontrado');
+    const ids = usuarios.map((usuario) => usuario.id);
+    if (!ids.length) return { competencia, colaboradores: [] };
+    const [registros, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras] = await this.consultarDados(restauranteId, { in: ids }, inicio, fim);
+    return { competencia, colaboradores: usuarios.map((usuario) => ({
+      usuarioId: usuario.id, nome: usuario.nome, areas: usuario.areas.map((vinculo) => vinculo.area),
+      dias: this.apurarEspelho(competencia, registros.filter((item) => item.usuarioId === usuario.id), escalas.filter((item) => item.usuarioId === usuario.id), atribuicoes.filter((item) => item.usuarioId === usuario.id), excecoes.filter((item) => item.usuarioId === usuario.id), atestados.filter((item) => item.usuarioId === usuario.id), ausencias.filter((item) => item.usuarioId === usuario.id), bancoHoras.filter((item) => item.usuarioId === usuario.id)).dias,
+    })) };
+  }
+
   private async exigirColaborador(restauranteId: number, usuarioId: number) {
     const usuario = await this.prisma.usuario.findFirst({ where: { id: usuarioId, restauranteId, role: 'COLLABORATOR', ativo: true }, select: { id: true } });
     if (!usuario) throw new NotFoundException('Colaborador não encontrado');
@@ -87,14 +103,14 @@ function weekday(data: string) { return new Date(`${data}T00:00:00.000Z`).getUTC
 type JornadaDia = { diaSemana: number; trabalha: boolean; entradaPrevista: string | null; saidaPrevista: string | null; toleranciaMinutos: number; intervaloInicio?: string | null; intervaloFim?: string | null };
 type EscalaComDias = { usuarioId: number; vigenciaInicio: Date; vigenciaFim: Date | null; dias: JornadaDia[] };
 type AtribuicaoComDias = { usuarioId: number; modeloId: number; modeloVersao: number; vigenciaInicio: Date; vigenciaFim: Date | null; dias: Array<Omit<JornadaDia, 'toleranciaMinutos'> & { intervaloInicio: string | null; intervaloFim: string | null }> };
-type JornadaResolvida = { dias: JornadaDia[]; fonteJornada: { tipo: 'MODELO'; modeloId: number; versao: number } | { tipo: 'LEGADO' } };
+type JornadaResolvida = { dias: JornadaDia[]; fonteJornada: { tipo: 'MODELO'; modeloId: number; versao: number } | { tipo: 'LEGADO' }; vigenciaInicio: Date; vigenciaFim: Date | null };
 function vigente<T extends { vigenciaInicio: Date; vigenciaFim: Date | null }>(itens: T[], data: string) { const dia = new Date(`${data}T00:00:00.000Z`); return itens.find((item) => item.vigenciaInicio <= dia && (!item.vigenciaFim || item.vigenciaFim >= dia)); }
 function jornadaDaData(escalas: EscalaComDias[], atribuicoes: AtribuicaoComDias[], data: string): JornadaResolvida | undefined {
   // A atribuição snapshot vigente vence a escala legada vigente; vigências são inclusivas.
   const atribuicao = vigente(atribuicoes, data);
-  if (atribuicao) return { dias: atribuicao.dias.map((dia) => ({ ...dia, toleranciaMinutos: 0 })), fonteJornada: { tipo: 'MODELO', modeloId: atribuicao.modeloId, versao: atribuicao.modeloVersao } };
+  if (atribuicao) return { dias: atribuicao.dias.map((dia) => ({ ...dia, toleranciaMinutos: 0 })), fonteJornada: { tipo: 'MODELO', modeloId: atribuicao.modeloId, versao: atribuicao.modeloVersao }, vigenciaInicio: atribuicao.vigenciaInicio, vigenciaFim: atribuicao.vigenciaFim };
   const escala = vigente(escalas, data);
-  return escala && { dias: escala.dias, fonteJornada: { tipo: 'LEGADO' } };
+  return escala && { dias: escala.dias, fonteJornada: { tipo: 'LEGADO' }, vigenciaInicio: escala.vigenciaInicio, vigenciaFim: escala.vigenciaFim };
 }
 function minutos(inicio: string, fim: string) { const [hi, mi] = inicio.split(':').map(Number); const [hf, mf] = fim.split(':').map(Number); const diferenca = hf * 60 + mf - hi * 60 - mi; return diferenca < 0 ? diferenca + 1_440 : diferenca; }
 function minutosPrevistosDaJornada(jornada: JornadaDia) { const carga = minutos(jornada.entradaPrevista!, jornada.saidaPrevista!); return jornada.intervaloInicio && jornada.intervaloFim ? carga - minutos(jornada.intervaloInicio, jornada.intervaloFim) : carga; }
@@ -130,7 +146,7 @@ function apurarDiaEspelho(data: string, porDia: Map<string, RegistroEspelho[]>, 
   const classificacao = ausencias.find((item) => dataCivil(item.data) === data) ?? null, lancamentos = bancoHoras.filter((item) => dataCivil(item.dataReferencia) === data);
   const minutosBancoHoras = lancamentos.reduce((total, item) => total + item.minutosDelta, 0), saldoBruto = apuracao.minutos + minutosAbonados - minutosPrevistos + minutosBancoHoras;
   const naoEncerrado = data > hoje || (data === hoje && (batidas.length === 0 || pendente));
-  return { data, batidas, minutosPrevistos, minutosAbonados, minutosRealizados: apuracao.minutos, minutosBancoHoras, classificacao, lancamentos, pendente, fonteJornada: jornada?.fonteJornada ?? null, saldoOperacionalMinutos: pendente || naoEncerrado ? null : Math.abs(saldoBruto) <= (diaJornada?.toleranciaMinutos ?? 0) ? 0 : saldoBruto };
+  return { data, batidas, minutosPrevistos, minutosAbonados, minutosRealizados: apuracao.minutos, minutosBancoHoras, classificacao, lancamentos, pendente, excecao: !!excecao, overnight: !!diaJornada?.trabalha && diaJornada.saidaPrevista! < diaJornada.entradaPrevista!, vigencia: jornada ? { inicio: dataIso(jornada.vigenciaInicio), fim: jornada.vigenciaFim ? dataIso(jornada.vigenciaFim) : null } : null, fonteJornada: jornada?.fonteJornada ?? null, saldoOperacionalMinutos: pendente || naoEncerrado ? null : Math.abs(saldoBruto) <= (diaJornada?.toleranciaMinutos ?? 0) ? 0 : saldoBruto };
 }
 function apurarSemanas(dias: Array<ReturnType<typeof apurarDiaEspelho>>, hoje: string) {
   const semanas = new Map<string, typeof dias>();
