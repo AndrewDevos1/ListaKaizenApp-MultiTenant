@@ -129,13 +129,21 @@ function apurarSemanas(dias: Array<ReturnType<typeof apurarDiaEspelho>>, escalas
   const semanas = new Map<string, typeof dias>();
   for (const dia of dias) { const inicio = segunda(dia.data); semanas.set(inicio, [...(semanas.get(inicio) ?? []), dia]); }
   return [...semanas.entries()].map(([inicio, diasSemana]) => {
-    const fim = adicionarDias(inicio, 6), jornada = jornadaDaData(escalas, atribuicoes, inicio);
-    const minutosPrevistos = jornada ? jornada.dias.reduce((total, dia) => total + (dia.trabalha ? minutos(dia.entradaPrevista!, dia.saidaPrevista!) : 0), 0) : 0;
+    const fim = adicionarDias(inicio, 6), jornadaSemanalLegada = jornadaDaData(escalas, [], inicio);
+    const jornadaDoDia = (data: string) => {
+      const atribuicao = vigente(atribuicoes, data);
+      const dias = atribuicao?.dias ?? jornadaSemanalLegada?.dias;
+      return dias?.find((dia) => dia.diaSemana === weekday(data));
+    };
+    const minutosPrevistos = diasSemana.reduce((total, dia) => {
+      const jornada = jornadaDoDia(dia.data);
+      return total + (jornada?.trabalha ? minutos(jornada.entradaPrevista!, jornada.saidaPrevista!) : 0);
+    }, 0);
     const minutosRealizados = diasSemana.reduce((total, dia) => total + dia.minutosRealizados, 0);
-    const minutosAbonados = jornada ? diasSemana.reduce((total, dia) => {
-      const diaJornada = jornada.dias.find((item) => item.diaSemana === weekday(dia.data));
-      return !diaJornada?.trabalha ? total : total + Math.min(Math.max(0, minutos(diaJornada.entradaPrevista!, diaJornada.saidaPrevista!) - dia.minutosRealizados), cobertura(atestados, dia.data, diaJornada.entradaPrevista!, diaJornada.saidaPrevista!));
-    }, 0) : 0;
+    const minutosAbonados = diasSemana.reduce((total, dia) => {
+      const jornada = jornadaDoDia(dia.data);
+      return !jornada?.trabalha ? total : total + Math.min(Math.max(0, minutos(jornada.entradaPrevista!, jornada.saidaPrevista!) - dia.minutosRealizados), cobertura(atestados, dia.data, jornada.entradaPrevista!, jornada.saidaPrevista!));
+    }, 0);
     const minutosBancoHoras = diasSemana.reduce((total, dia) => total + dia.minutosBancoHoras, 0), pendente = fim >= hoje || diasSemana.some((dia) => dia.pendente);
     return { inicio, fim, minutosPrevistos, minutosRealizados, minutosAbonados, minutosBancoHoras, pendente, saldoOperacionalMinutos: pendente ? null : minutosRealizados + minutosAbonados - minutosPrevistos + minutosBancoHoras };
   });

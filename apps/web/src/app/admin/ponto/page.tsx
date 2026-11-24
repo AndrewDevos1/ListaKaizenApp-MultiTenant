@@ -214,7 +214,7 @@ export default function AdminPontoPage() {
     evento.preventDefault(); if (!modeloId || !selecionados.length) { setErro('Selecione modelo e colaboradores.'); return; }
     const payload = JSON.stringify({ modeloId: Number(modeloId), usuarioIds: [...selecionados].sort((a, b) => a - b), vigenciaInicio: inicio, vigenciaFim: vigenciaFimModelo || null });
     if (chaveAtribuicao.current?.payload !== payload) chaveAtribuicao.current = { payload, chave: crypto.randomUUID() };
-    setSalvando(true); setErro(''); try { await api.post('/v1/admin/modelos-jornada/atribuicoes', { ...JSON.parse(payload), vigenciaFim: vigenciaFimModelo || undefined, chaveIdempotencia: chaveAtribuicao.current.chave }); chaveAtribuicao.current = null; setOk('Modelo atribuído ao lote selecionado.'); } catch (e: any) { setErro(e?.response?.data?.message || 'Atribuição recusada.'); } finally { setSalvando(false); }
+    setSalvando(true); setErro(''); try { await api.post('/v1/admin/modelos-jornada/atribuicoes', { ...JSON.parse(payload), vigenciaFim: vigenciaFimModelo || undefined, chaveIdempotencia: chaveAtribuicao.current.chave }); chaveAtribuicao.current = null; await carregar(); setOk('Modelo atribuído ao lote selecionado.'); } catch (e: any) { setErro(e?.response?.data?.message || 'Atribuição recusada.'); } finally { setSalvando(false); }
   };
   const seletorColaborador = (id: string) => (
     <Form.Group className="mb-3" controlId={id}>

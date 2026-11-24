@@ -246,6 +246,22 @@ describe('EspelhoService', () => {
     }));
   });
 
+  it('apura semana por jornada atribuída em cada dia quando a atribuição muda no meio da semana', async () => {
+    jest.spyOn(Date, 'now').mockReturnValue(new Date('2026-11-16T12:00:00Z').valueOf());
+    prisma.registroPonto.findMany.mockResolvedValue([]);
+    prisma.escalaTrabalho.findMany.mockResolvedValue([]);
+    prisma.atribuicaoJornada.findMany.mockResolvedValue([
+      { usuarioId: 7, modeloId: 1, modeloVersao: 1, vigenciaInicio: new Date('2026-11-01T00:00:00Z'), vigenciaFim: new Date('2026-11-11T00:00:00Z'), dias: [1, 2, 3, 4, 5].map((diaSemana) => ({ diaSemana, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '16:00' })) },
+      { usuarioId: 7, modeloId: 2, modeloVersao: 1, vigenciaInicio: new Date('2026-11-12T00:00:00Z'), vigenciaFim: null, dias: [1, 2, 3, 4, 5].map((diaSemana) => ({ diaSemana, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00' })) },
+    ]);
+
+    const espelho = await service.consultar(3, 7, '2026-11');
+
+    expect(espelho.semanas).toContainEqual(expect.objectContaining({
+      inicio: '2026-11-09', fim: '2026-11-15', minutosPrevistos: 2_520, saldoOperacionalMinutos: -2_520,
+    }));
+  });
+
   it('atestado de dia inteiro sobre jornada já cumprida não duplica horas (abono limitado ao faltante)', async () => {
     prisma.registroPonto.findMany.mockResolvedValue([
       { tipo: 'ENTRADA', registradoEm: new Date('2026-11-03T11:00:00Z'), dataOperacional: new Date('2026-11-03T00:00:00Z') },

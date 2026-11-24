@@ -556,6 +556,17 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
     expect(corrida.map((r) => r.status)).toEqual([201, 201]);
     expect(await prisma.atribuicaoJornada.count({ where: { restauranteId: t.id, usuarioId: concorrente.u.id } })).toBe(1);
     expect((await post(adminT, '/admin/modelos-jornada/atribuicoes', { ...concorrenteCorpo, chaveIdempotencia: 'j9-overlap' })).status).toBe(409);
+    const semanal = await colaborador('Modelo Troca Semanal', t.id);
+    const diasUteis = [1, 2, 3, 4, 5].map((diaSemana) => ({ diaSemana, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '16:00' }));
+    const primeiroModelo = await post(adminT, '/admin/modelos-jornada', { nome: 'Modelo 8h semanal', dias: diasUteis });
+    const segundoModelo = await post(adminT, '/admin/modelos-jornada', { nome: 'Modelo 9h semanal', dias: diasUteis.map((dia) => ({ ...dia, saidaPrevista: '17:00' })) });
+    expect([primeiroModelo.status, segundoModelo.status]).toEqual([201, 201]);
+    expect((await post(adminT, '/admin/modelos-jornada/atribuicoes', { modeloId: primeiroModelo.body.id, usuarioIds: [semanal.u.id], vigenciaInicio: '2026-11-01', vigenciaFim: '2026-11-11', chaveIdempotencia: 'j9-semana-8h' })).status).toBe(201);
+    expect((await post(adminT, '/admin/modelos-jornada/atribuicoes', { modeloId: segundoModelo.body.id, usuarioIds: [semanal.u.id], vigenciaInicio: '2026-11-12', chaveIdempotencia: 'j9-semana-9h' })).status).toBe(201);
+    mover('2026-11-16T12:00:00Z');
+    const espelhoSemanal = await get(adminT, `/admin/espelho-ponto?competencia=2026-11&usuarioId=${semanal.u.id}`);
+    expect(espelhoSemanal.status).toBe(200);
+    expect(espelhoSemanal.body.semanas).toContainEqual(expect.objectContaining({ inicio: '2026-11-09', fim: '2026-11-15', minutosPrevistos: 2_520, saldoOperacionalMinutos: -2_520 }));
     await putSuper(superT, t.id, { moduloPonto: false }).expect(200);
     expect((await post(adminT, '/admin/modelos-jornada', { nome: 'Negado', dias })).status).toBe(403);
   });

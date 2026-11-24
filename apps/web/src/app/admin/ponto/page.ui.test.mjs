@@ -412,6 +412,8 @@ test('atribuição pela UI reutiliza chave após erro e limpa após sucesso', as
   falharAtribuicao = false; await tecla(' ', 'Space', 32);
   for (let i = 0; i < 100 && atribuicoesModelo.length < 2; i++) await new Promise((r) => setTimeout(r, 50));
   assert.equal(atribuicoesModelo.length, 2);
+  for (let i = 0; i < 100 && apiCalls.filter((url) => url === '/api/v1/admin/modelos-jornada/atribuicoes').length < 2; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.ok(apiCalls.filter((url) => url === '/api/v1/admin/modelos-jornada/atribuicoes').length >= 2);
   assert.equal(atribuicoesModelo[0].chaveIdempotencia, atribuicoesModelo[1].chaveIdempotencia);
   assert.match(atribuicoesModelo[0].chaveIdempotencia, /^[0-9a-f-]{36}$/i);
   await esperarHabilitado('button', 'Atribuir aos selecionados');
