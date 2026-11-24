@@ -523,6 +523,43 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
     expect(await prisma.registroPonto.count({ where: { restauranteId: rh.id } })).toBe(antes);
   });
 
+  it('J9 modelos: lote HTTP preserva tenant, idempotência, concorrência e snapshot', async () => {
+    const t = await mkTenant(prisma, 'E2E Modelos');
+    const admin = await mkUser(prisma, 'Admin Modelos', UserRole.ADMIN, t.id);
+    const adminT = await login(app, admin.email);
+    const u1 = await colaborador('Modelo Um', t.id);
+    const u2 = await colaborador('Modelo Dois', t.id);
+    const externo = await colaborador('Modelo Externo', B.id);
+    const dias = [{ diaSemana: 1, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00', intervaloInicio: '12:00', intervaloFim: '13:00' }];
+    const modelo = await post(adminT, '/admin/modelos-jornada', { nome: 'Modelo HTTP', dias });
+    expect(modelo.status).toBe(201);
+    const corpo = { modeloId: modelo.body.id, usuarioIds: [u1.u.id, u2.u.id], vigenciaInicio: '2026-11-01', chaveIdempotencia: 'j9-idempotente' };
+    expect((await post(adminB, '/admin/modelos-jornada/atribuicoes', corpo)).status).toBe(404);
+    expect(await prisma.atribuicaoJornada.count({ where: { restauranteId: B.id } })).toBe(0);
+    expect((await post(superT, '/admin/modelos-jornada/atribuicoes', corpo)).status).toBe(403);
+    expect((await post(superT, `/admin/modelos-jornada/atribuicoes?restauranteId=${t.id}`, corpo)).status).toBe(201);
+    const replay = await post(superT, `/admin/modelos-jornada/atribuicoes?restauranteId=${t.id}`, corpo);
+    expect(replay.status).toBe(201);
+    expect(replay.body).toHaveLength(2);
+    expect((await post(superT, `/admin/modelos-jornada/atribuicoes?restauranteId=${t.id}`, { ...corpo, vigenciaInicio: '2026-11-02' })).status).toBe(409);
+    expect(await prisma.atribuicaoJornada.count({ where: { restauranteId: t.id } })).toBe(2);
+    expect((await post(adminT, '/admin/modelos-jornada/atribuicoes', { ...corpo, chaveIdempotencia: 'j9-invalido', usuarioIds: [u1.u.id, externo.u.id], vigenciaInicio: '2026-12-01' })).status).toBe(400);
+    expect(await prisma.atribuicaoJornada.count({ where: { restauranteId: t.id } })).toBe(2);
+    const futuro = await post(adminT, `/admin/modelos-jornada/${modelo.body.id}/versoes`, { nome: 'Modelo HTTP', dias: [{ ...dias[0], entradaPrevista: '09:00' }] });
+    expect(futuro.status).toBe(201);
+    const snapshot = await prisma.atribuicaoJornada.findFirst({ where: { restauranteId: t.id, usuarioId: u1.u.id }, include: { dias: true } });
+    expect(snapshot).toMatchObject({ modeloVersao: 1 });
+    expect(snapshot?.dias[0]).toMatchObject({ entradaPrevista: '08:00' });
+    const concorrente = await colaborador('Modelo Concorrente', t.id);
+    const concorrenteCorpo = { modeloId: futuro.body.id, usuarioIds: [concorrente.u.id], vigenciaInicio: '2026-12-01', chaveIdempotencia: 'j9-concorrente' };
+    const corrida = await Promise.all([post(adminT, '/admin/modelos-jornada/atribuicoes', concorrenteCorpo), post(adminT, '/admin/modelos-jornada/atribuicoes', concorrenteCorpo)]);
+    expect(corrida.map((r) => r.status)).toEqual([201, 201]);
+    expect(await prisma.atribuicaoJornada.count({ where: { restauranteId: t.id, usuarioId: concorrente.u.id } })).toBe(1);
+    expect((await post(adminT, '/admin/modelos-jornada/atribuicoes', { ...concorrenteCorpo, chaveIdempotencia: 'j9-overlap' })).status).toBe(409);
+    await putSuper(superT, t.id, { moduloPonto: false }).expect(200);
+    expect((await post(adminT, '/admin/modelos-jornada', { nome: 'Negado', dias })).status).toBe(403);
+  });
+
   it('J6 governança: módulo desativado bloqueia API, preserva dados, AppLog auditável, SUPER_ADMIN respeita tenant', async () => {
     const t = await mkTenant(prisma, 'E2E Governanca');
     const admin = await mkUser(prisma, 'Admin Gov', UserRole.ADMIN, t.id);

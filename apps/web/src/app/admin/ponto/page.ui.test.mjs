@@ -193,12 +193,59 @@ async function elemento(selector, texto) {
 async function clicar(selector, texto) {
   const box = await elemento(selector, texto);
   assert.ok(box && box.width > 0 && box.height > 0, `Elemento não encontrado: ${selector} ${texto ?? ''}`);
+  await cdp.comando('Input.dispatchMouseEvent', { type: 'mouseMoved', x: box.x, y: box.y, button: 'none' });
   await cdp.comando('Input.dispatchMouseEvent', { type: 'mousePressed', x: box.x, y: box.y, button: 'left', clickCount: 1 });
   await cdp.comando('Input.dispatchMouseEvent', { type: 'mouseReleased', x: box.x, y: box.y, button: 'left', clickCount: 1 });
 }
 
+async function no(selector) {
+  await cdp.comando('DOM.enable');
+  const { root } = await cdp.comando('DOM.getDocument');
+  const node = await cdp.comando('DOM.querySelector', { nodeId: root.nodeId, selector });
+  assert.ok(node.nodeId, `Elemento não encontrado: ${selector}`);
+  return node.nodeId;
+}
+
+async function focar(selector) {
+  await cdp.comando('DOM.focus', { nodeId: await no(selector) });
+}
+
+async function clicarReal(selector) {
+  const nodeId = await no(selector);
+  await cdp.comando('DOM.scrollIntoViewIfNeeded', { nodeId });
+  const { model } = await cdp.comando('DOM.getBoxModel', { nodeId });
+  const [x1, y1, x2, y2, x3, y3, x4, y4] = model.content;
+  const x = (x1 + x2 + x3 + x4) / 4, y = (y1 + y2 + y3 + y4) / 4;
+  await cdp.comando('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none', buttons: 0 });
+  await cdp.comando('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: 1 });
+  await cdp.comando('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: 1 });
+}
+
+async function esperarValor(selector, valor, tentativas = 100) {
+  for (let tentativa = 0; tentativa < tentativas; tentativa += 1) {
+    if (await avaliar(`document.querySelector(${JSON.stringify(selector)})?.value`) === valor) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`Valor não selecionado: ${selector}=${valor}`);
+}
+
+async function selecionarOpcao(selector, valor) {
+  await focar(selector);
+  await tecla('ArrowDown', 'ArrowDown', 40);
+  await esperarValor(selector, valor);
+}
+
+async function esperarHabilitado(selector, texto, tentativas = 100) {
+  for (let tentativa = 0; tentativa < tentativas; tentativa += 1) {
+    const habilitado = await avaliar(`(() => [...document.querySelectorAll(${JSON.stringify(selector)})].find((item) => item.textContent.includes(${JSON.stringify(texto)}))?.disabled === false)()`);
+    if (habilitado) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`Elemento não habilitado: ${selector} ${texto}`);
+}
+
 async function tecla(key, code, windowsVirtualKeyCode, modifiers = 0) {
-  await cdp.comando('Input.dispatchKeyEvent', { type: 'rawKeyDown', key, code, windowsVirtualKeyCode, nativeVirtualKeyCode: windowsVirtualKeyCode, modifiers });
+  await cdp.comando('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode, nativeVirtualKeyCode: windowsVirtualKeyCode, modifiers });
   await cdp.comando('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode, nativeVirtualKeyCode: windowsVirtualKeyCode, modifiers });
 }
 
@@ -311,7 +358,7 @@ test('consulta espelho RH pela UI renderizada e mostra resultado', async () => {
 
 test('CFT UI-only insere, corrige, recebe 409 e remove batida com mouse e teclado reais', async () => {
   batidas = []; mutacoes.length = 0;
-  await clicar('#espelho-colaborador'); await tecla('ArrowDown', 'ArrowDown', 40); await tecla('Enter', 'Enter', 13);
+  await selecionarOpcao('#espelho-colaborador', '7');
   assert.equal(await avaliar("document.querySelector('#espelho-colaborador').value"), '7');
   for (let i = 0; i < 120 && !await elemento('button', 'Inserir batida'); i++) await new Promise((r) => setTimeout(r, 100));
   await preencher('#correcao-motivo', 'Inserção auditável'); await clicar('button', 'Inserir batida');
@@ -335,7 +382,7 @@ test('mostra erro quando a consulta real falha', async () => {
 });
 
 test('falha ao buscar batidas preserva o espelho anterior e mostra erro', async () => {
-  await clicar('#espelho-colaborador'); await tecla('ArrowDown', 'ArrowDown', 40); await tecla('Enter', 'Enter', 13);
+  await selecionarOpcao('#espelho-colaborador', '7');
   await esperarDom('Espelho individual: realizado 08:00');
   falharBatidas = true;
   await clicar('button', 'Consultar período');
@@ -345,16 +392,31 @@ test('falha ao buscar batidas preserva o espelho anterior e mostra erro', async 
 
 
 test('atribuição pela UI reutiliza chave após erro e limpa após sucesso', async () => {
-  for (let i = 0; i < 100 && await avaliar('document.querySelector(\'select[aria-label="Modelo de jornada"]\')?.options.length') < 2; i++) await new Promise((r) => setTimeout(r, 50));
-  await clicar('select[aria-label="Modelo de jornada"]'); await tecla('ArrowDown', 'ArrowDown', 40); await tecla('Enter', 'Enter', 13);
-  assert.equal(await avaliar('document.querySelector(\'select[aria-label="Modelo de jornada"]\').value'), '9');
-  await clicar('label[for="modelo-user-7"]');
+  const seletor = 'select[aria-label="Modelo de jornada"]';
+  for (let i = 0; i < 100 && await avaliar(`document.querySelector(${JSON.stringify(seletor)})?.options.length`) < 2; i++) await new Promise((r) => setTimeout(r, 50));
+  await selecionarOpcao(seletor, '9');
+  assert.equal(await avaliar(`document.querySelector(${JSON.stringify(seletor)}).value`), '9');
+  await focar('#modelo-user-7');
+  await tecla(' ', 'Space', 32);
+  for (let i = 0; i < 50 && !await avaliar('document.querySelector(\'#modelo-user-7\').checked'); i++) await new Promise((r) => setTimeout(r, 50));
   assert.equal(await avaliar('document.querySelector(\'#modelo-user-7\').checked'), true);
-  falharAtribuicao = true; await clicar('button', 'Atribuir aos selecionados');
-  await esperarDom('offline');
-  falharAtribuicao = false; await clicar('button', 'Atribuir aos selecionados');
-  for (let i = 0; i < 50 && atribuicoesModelo.length < 2; i++) await new Promise((r) => setTimeout(r, 50));
+  await esperarHabilitado('button', 'Atribuir aos selecionados');
+  const enviar = 'button.mt-2[type="submit"]';
+  await focar(enviar);
+  falharAtribuicao = true; await tecla(' ', 'Space', 32);
+  for (let i = 0; i < 100 && atribuicoesModelo.length < 1; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(atribuicoesModelo.length, 1);
+  await esperarHabilitado('button', 'Atribuir aos selecionados');
+  await focar(enviar);
+  falharAtribuicao = false; await tecla(' ', 'Space', 32);
+  for (let i = 0; i < 100 && atribuicoesModelo.length < 2; i++) await new Promise((r) => setTimeout(r, 50));
   assert.equal(atribuicoesModelo.length, 2);
   assert.equal(atribuicoesModelo[0].chaveIdempotencia, atribuicoesModelo[1].chaveIdempotencia);
   assert.match(atribuicoesModelo[0].chaveIdempotencia, /^[0-9a-f-]{36}$/i);
+  await esperarHabilitado('button', 'Atribuir aos selecionados');
+  await focar(enviar);
+  await tecla(' ', 'Space', 32);
+  for (let i = 0; i < 100 && atribuicoesModelo.length < 3; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(atribuicoesModelo.length, 3);
+  assert.notEqual(atribuicoesModelo[2].chaveIdempotencia, atribuicoesModelo[1].chaveIdempotencia);
 });
