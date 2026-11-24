@@ -127,14 +127,18 @@ describe('EscalaService', () => {
     expect(prisma.appLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ acao: 'CANCELAR_ESCALA_TRABALHO', entidadeId: 10 }) }));
   });
 
-  it('cancela B finita e recompõe A sem sobrepor a cauda', async () => {
+  it('cancela B finita, preserva sucessora independente e restaura A até ela', async () => {
     const b = { id: 10, restauranteId: 3, usuarioId: 7, vigenciaInicio: new Date('2026-12-01T00:00:00.000Z'), vigenciaFim: new Date('2026-12-10T00:00:00.000Z') };
     prisma.escalaTrabalho.findUnique.mockResolvedValue(b);
-    prisma.escalaTrabalho.findFirst.mockResolvedValueOnce({ id: 9, vigenciaFim: new Date('2026-11-30T00:00:00.000Z') }).mockResolvedValueOnce({ id: 11, vigenciaFim: new Date('2026-12-31T00:00:00.000Z') });
+    prisma.escalaTrabalho.findFirst.mockResolvedValueOnce({ id: 9, vigenciaFim: new Date('2026-11-30T00:00:00.000Z') }).mockResolvedValueOnce({ id: 11, vigenciaInicio: new Date('2026-12-11T00:00:00.000Z'), vigenciaFim: null });
+    prisma.escalaTrabalho.delete.mockResolvedValue(b);
+    prisma.escalaTrabalho.update.mockResolvedValue({ id: 9 });
 
     await service.cancelar(3, 10, 10);
-    expect(prisma.escalaTrabalho.delete).toHaveBeenCalledWith({ where: { id: 11 } });
-    expect(prisma.escalaTrabalho.update).toHaveBeenCalledWith({ where: { id: 9 }, data: { vigenciaFim: new Date('2026-12-31T00:00:00.000Z') } });
+    expect(prisma.escalaTrabalho.delete).toHaveBeenCalledTimes(1);
+    expect(prisma.escalaTrabalho.delete).toHaveBeenCalledWith({ where: { id: 10 } });
+    expect(prisma.escalaTrabalho.update).toHaveBeenCalledWith({ where: { id: 9 }, data: { vigenciaFim: new Date('2026-12-10T00:00:00.000Z') } });
+    expect(prisma.appLog.create).toHaveBeenCalledWith({ data: { acao: 'CANCELAR_ESCALA_TRABALHO', entidade: 'EscalaTrabalho', entidadeId: 10, restauranteId: 3, usuarioId: 10, detalhes: { usuarioId: 7, vigenciaInicio: '2026-12-01', escalaRestauradaId: 9 } } });
   });
 
   it('não cancela escala atual ou passada', async () => {
