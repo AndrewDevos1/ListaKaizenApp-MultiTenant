@@ -1,4 +1,4 @@
-import { BadRequestException, Body, Controller, ForbiddenException, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Param, ParseIntPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Modulo, Roles, TenantId } from '../../common/decorators';
@@ -25,6 +25,12 @@ export class EscalaController {
   @ApiOperation({ summary: 'Criar escala de trabalho com vigência' })
   criar(@TenantId() restauranteId: number | null, @CurrentUser('id') adminId: number, @Body() dto: CriarEscalaDto) {
     return this.service.criar(this.tenant(restauranteId), adminId, dto);
+  }
+
+  @Delete(':id')
+  @ApiOperation({ summary: 'Cancelar escala futura e restaurar a escala anterior' })
+  cancelar(@TenantId() restauranteId: number | null, @CurrentUser('id') adminId: number, @Param('id', new ParseIntPipe({ errorHttpStatusCode: 400 })) id: number) {
+    return this.service.cancelar(this.tenant(restauranteId), adminId, id);
   }
 
   private tenant(id: number | null) {

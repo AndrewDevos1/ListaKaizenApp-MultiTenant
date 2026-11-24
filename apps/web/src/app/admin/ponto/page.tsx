@@ -240,6 +240,12 @@ export default function AdminPontoPage() {
     catch (e: any) { setErro(e?.response?.data?.message || 'Cancelamento recusado.'); }
     finally { setSalvando(false); }
   };
+  const cancelarEscala = async (id: number) => {
+    setSalvando(true); setErro('');
+    try { await api.delete(`/v1/admin/escalas-trabalho/${id}`); setOk('Escala futura cancelada; a escala anterior voltará a valer.'); await carregar(); }
+    catch (e: any) { setErro(e?.response?.data?.message || 'Cancelamento recusado.'); }
+    finally { setSalvando(false); }
+  };
   const hora = (valor: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(valor);
 
   const seletorColaborador = (id: string) => (
@@ -358,13 +364,14 @@ export default function AdminPontoPage() {
       <Card className="mt-3">
         <Card.Header>Escalas vigentes e históricas</Card.Header>
         <Table responsive>
-          <thead><tr><th>Colaborador</th><th>Escala</th><th>Início</th><th>Fim</th></tr></thead>
+          <thead><tr><th>Colaborador</th><th>Escala</th><th>Início</th><th>Fim</th><th /></tr></thead>
           <tbody>
             {escalas.map((escala) => (
               <tr key={escala.id}>
                 <td>{escala.usuario.nome}</td><td>{escala.nome}</td>
                 <td>{dataBR(escala.vigenciaInicio)}</td>
                 <td>{escala.vigenciaFim ? dataBR(escala.vigenciaFim) : "Aberta"}</td>
+                <td>{escala.vigenciaInicio > dataHojeLocal() && <Button size="sm" variant="outline-danger" disabled={salvando} onClick={() => void cancelarEscala(escala.id)}>Cancelar futura</Button>}</td>
               </tr>
             ))}
           </tbody>

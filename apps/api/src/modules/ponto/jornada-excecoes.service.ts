@@ -14,7 +14,7 @@ export class JornadaExcecoesService {
     if (dto.trabalha && (!hora(entradaPrevista) || !hora(saidaPrevista) || entradaPrevista === saidaPrevista)) throw new BadRequestException('Horários da exceção inválidos');
     const payloadHash = hash({ data: dto.data, trabalha: dto.trabalha, entradaPrevista, saidaPrevista });
     return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(${restauranteId}, ${dto.usuarioId})`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${restauranteId}::int, ${dto.usuarioId}::int)`;
       const usuario = await tx.usuario.findFirst({ where: { id: dto.usuarioId, restauranteId, role: { in: ['ADMIN', 'COLLABORATOR'] } }, select: { id: true } });
       if (!usuario) throw new NotFoundException('Usuário não encontrado para este restaurante');
       const anterior = await tx.jornadaExcecao.findUnique({ where: { restauranteId_usuarioId_chaveIdempotencia: { restauranteId, usuarioId: usuario.id, chaveIdempotencia: dto.chaveIdempotencia } } });

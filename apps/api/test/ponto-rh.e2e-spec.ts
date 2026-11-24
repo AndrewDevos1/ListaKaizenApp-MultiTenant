@@ -594,6 +594,30 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
     expect(await prisma.appLog.count({ where: { restauranteId: t.id, entidade: 'JornadaExcecao', acao: { in: ['SALVAR_EXCECAO_JORNADA', 'CANCELAR_EXCECAO_JORNADA'] } } })).toBe(3);
   });
 
+  it('J11 cancela escala futura, restaura anterior e preserva jornada anterior/exceção/próxima', async () => {
+    mover('2026-10-01T12:00:00Z');
+    const t = await mkTenant(prisma, 'E2E Cancelamento Escala');
+    const admin = await mkUser(prisma, 'Admin Cancela Escala', UserRole.ADMIN, t.id);
+    const adminT = await login(app, admin.email);
+    const colab = await colaborador('Colab Cancela Escala', t.id);
+    const anterior = await post(adminT, '/admin/escalas-trabalho', { usuarioId: colab.u.id, ...escalaSemana('2026-11-01', '08:00', '17:00') });
+    expect(anterior.status).toBe(201);
+    const futura = await post(adminT, '/admin/escalas-trabalho', { usuarioId: colab.u.id, ...escalaSemana('2026-12-01', '09:00', '18:00') });
+    expect(futura.status).toBe(201);
+    const excecao = await post(adminT, '/admin/jornada-excecoes', { usuarioId: colab.u.id, data: '2026-12-02', trabalha: true, entradaPrevista: '10:00', saidaPrevista: '16:00', chaveIdempotencia: 'j11-excecao' });
+    expect(excecao.status).toBe(201);
+    expect((await del(adminT, `/admin/escalas-trabalho/${futura.body.id}`)).status).toBe(200);
+    expect((await prisma.escalaTrabalho.findUniqueOrThrow({ where: { id: anterior.body.id } })).vigenciaFim).toBeNull();
+    expect(await prisma.escalaTrabalho.findUnique({ where: { id: futura.body.id } })).toBeNull();
+    expect(await prisma.appLog.count({ where: { restauranteId: t.id, entidadeId: futura.body.id, acao: 'CANCELAR_ESCALA_TRABALHO' } })).toBe(1);
+    mover('2026-12-03T12:00:00Z');
+    const espelho = await get(adminT, `/admin/espelho-ponto?competencia=2026-12&usuarioId=${colab.u.id}`);
+    expect(espelho.status).toBe(200);
+    expect(espelho.body.dias.find((x: any) => x.data === '2026-12-01')).toMatchObject({ minutosPrevistos: 540 });
+    expect(espelho.body.dias.find((x: any) => x.data === '2026-12-02')).toMatchObject({ minutosPrevistos: 360 });
+    expect(espelho.body.dias.find((x: any) => x.data === '2026-12-03')).toMatchObject({ minutosPrevistos: 540 });
+  });
+
   it('J6 governança: módulo desativado bloqueia API, preserva dados, AppLog auditável, SUPER_ADMIN respeita tenant', async () => {
     const t = await mkTenant(prisma, 'E2E Governanca');
     const admin = await mkUser(prisma, 'Admin Gov', UserRole.ADMIN, t.id);

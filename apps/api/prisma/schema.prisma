@@ -391,7 +391,7 @@ model JornadaExcecao {
   entradaPrevista String? @map("entrada_prevista") @db.VarChar(5)
   saidaPrevista String? @map("saida_prevista") @db.VarChar(5)
   chaveIdempotencia String @map("chave_idempotencia") @db.VarChar(120)
-  payloadHash String @map("payload_hash") @db.Char(64)
+  payloadHash String @default(dbgenerated("repeat('0'::text, 64)")) @map("payload_hash") @db.Char(64)
   criadoPorId Int @map("criado_por_id")
   canceladaEm DateTime? @map("cancelada_em")
   canceladaPorId Int? @map("cancelada_por_id")

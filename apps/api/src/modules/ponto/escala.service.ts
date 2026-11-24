@@ -14,6 +14,22 @@ export class EscalaService {
     });
   }
 
+  async cancelar(restauranteId: number, adminId: number, id: number) {
+    return this.prisma.$transaction(async (tx) => {
+      const alvo = await tx.escalaTrabalho.findUnique({ where: { id }, select: { restauranteId: true, usuarioId: true } });
+      if (!alvo || alvo.restauranteId !== restauranteId) throw new NotFoundException('Escala não encontrada');
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${restauranteId}::int, ${alvo.usuarioId}::int)`;
+      const escala = await tx.escalaTrabalho.findUnique({ where: { id } });
+      if (!escala || escala.restauranteId !== restauranteId) throw new NotFoundException('Escala não encontrada');
+      if (escala.vigenciaInicio <= hojeSaoPaulo()) throw new BadRequestException('Somente escalas futuras podem ser canceladas');
+      const anterior = await tx.escalaTrabalho.findFirst({ where: { restauranteId, usuarioId: escala.usuarioId, vigenciaInicio: { lt: escala.vigenciaInicio }, vigenciaFim: diaAnterior(escala.vigenciaInicio) }, orderBy: { vigenciaInicio: 'desc' } });
+      await tx.escalaTrabalho.delete({ where: { id: escala.id } });
+      const restaurada = anterior ? await tx.escalaTrabalho.update({ where: { id: anterior.id }, data: { vigenciaFim: null } }) : null;
+      await tx.appLog.create({ data: { acao: 'CANCELAR_ESCALA_TRABALHO', entidade: 'EscalaTrabalho', entidadeId: escala.id, restauranteId, usuarioId: adminId, detalhes: { usuarioId: escala.usuarioId, vigenciaInicio: escala.vigenciaInicio.toISOString().slice(0, 10), escalaRestauradaId: restaurada?.id ?? null } } });
+      return { ...escala, restaurada: true, escalaRestaurada: restaurada, explicacao: 'A escala anterior voltará a valer.' };
+    }, { isolationLevel: 'Serializable' });
+  }
+
   async criar(restauranteId: number, adminId: number, dto: CriarEscalaDto) {
     const inicio = parseData(dto.vigenciaInicio);
     const fim = dto.vigenciaFim ? parseData(dto.vigenciaFim) : undefined;
@@ -22,7 +38,7 @@ export class EscalaService {
     validarDias(dto.dias);
 
     return this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw`SELECT pg_advisory_xact_lock(${restauranteId}, ${dto.usuarioId})`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${restauranteId}::int, ${dto.usuarioId}::int)`;
       const usuario = await tx.usuario.findFirst({ where: { id: dto.usuarioId, restauranteId, role: { in: ['ADMIN', 'COLLABORATOR'] } }, select: { id: true } });
       if (!usuario) throw new NotFoundException('Usuário não encontrado para este restaurante');
       const conflito = await tx.escalaTrabalho.findFirst({

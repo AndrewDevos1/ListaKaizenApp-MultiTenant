@@ -313,6 +313,8 @@ beforeEach(async () => {
   falharEspelho = false; falharBatidas = false; batidas = []; mutacoes.length = 0; logins.length = 0; conflitarPatch = false; falharAtribuicao = false; falharExcecao = false; excecoes.length = 0; excecaoMutacoes.length = 0; atribuicoesModelo.length = 0;
   await cdp.comando('Page.navigate', { url: `http://127.0.0.1:${webPort}/admin/ponto` });
   await esperarDom('Ponto e banco de horas');
+  for (let i = 0; i < 100 && await avaliar("document.querySelector('#excecao-colaborador')?.options.length") < 2; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(await avaliar("document.querySelector('#excecao-colaborador')?.options.length"), 2);
 });
 
 test('CFT UI-only identifica username e o submete à API canônica simulada', async () => {

@@ -4,9 +4,10 @@ import { EscalaService } from './escala.service';
 describe('EscalaService', () => {
   const prisma = {
     usuario: { findFirst: jest.fn() },
-    escalaTrabalho: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
+    escalaTrabalho: { findFirst: jest.fn(), findUnique: jest.fn(), create: jest.fn(), update: jest.fn(), delete: jest.fn() },
     appLog: { create: jest.fn() },
     $queryRaw: jest.fn(),
+    $executeRaw: jest.fn(),
     $transaction: jest.fn(),
   } as any;
   const service = new EscalaService(prisma);
@@ -15,7 +16,7 @@ describe('EscalaService', () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-01-01T12:00:00.000Z'));
     jest.resetAllMocks();
     prisma.$transaction.mockImplementation((callback: (tx: any) => unknown) => callback({
-      usuario: prisma.usuario, escalaTrabalho: prisma.escalaTrabalho, appLog: prisma.appLog, $queryRaw: prisma.$queryRaw,
+      usuario: prisma.usuario, escalaTrabalho: prisma.escalaTrabalho, appLog: prisma.appLog, $queryRaw: prisma.$queryRaw, $executeRaw: prisma.$executeRaw,
     }));
   });
 
@@ -87,5 +88,25 @@ describe('EscalaService', () => {
       dias: [{ diaSemana: 1, trabalha: true, entradaPrevista: '09:00', saidaPrevista: '18:00' }],
     })).resolves.toMatchObject({ id: 10 });
     expect(prisma.escalaTrabalho.update).toHaveBeenCalledWith({ where: { id: 9 }, data: { vigenciaFim: new Date('2026-11-30T00:00:00.000Z') } });
+  });
+
+  it('cancela somente escala futura, restaura a anterior e audita a transação', async () => {
+    const futura = { id: 10, restauranteId: 3, usuarioId: 7, vigenciaInicio: new Date('2026-12-01T00:00:00.000Z'), vigenciaFim: null };
+    prisma.escalaTrabalho.findUnique.mockResolvedValue(futura);
+    prisma.escalaTrabalho.findFirst.mockResolvedValue({ id: 9, vigenciaFim: new Date('2026-11-30T00:00:00.000Z') });
+    prisma.escalaTrabalho.delete.mockResolvedValue(futura);
+
+    await expect(service.cancelar(3, 10, 10)).resolves.toMatchObject({ id: 10, restaurada: true });
+    expect(prisma.$executeRaw).toHaveBeenCalled();
+    expect(prisma.escalaTrabalho.update).toHaveBeenCalledWith({ where: { id: 9 }, data: { vigenciaFim: null } });
+    expect(prisma.escalaTrabalho.delete).toHaveBeenCalledWith({ where: { id: 10 } });
+    expect(prisma.appLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ acao: 'CANCELAR_ESCALA_TRABALHO', entidadeId: 10 }) }));
+  });
+
+  it('não cancela escala atual ou passada', async () => {
+    prisma.escalaTrabalho.findUnique.mockResolvedValue({ id: 10, restauranteId: 3, usuarioId: 7, vigenciaInicio: new Date('2026-01-01T00:00:00.000Z') });
+    await expect(service.cancelar(3, 10, 10)).rejects.toBeInstanceOf(BadRequestException);
+    expect(prisma.escalaTrabalho.delete).not.toHaveBeenCalled();
+    expect(prisma.appLog.create).not.toHaveBeenCalled();
   });
 });

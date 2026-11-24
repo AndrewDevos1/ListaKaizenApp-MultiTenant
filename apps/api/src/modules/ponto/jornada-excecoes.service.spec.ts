@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, NotFoundException } from '@nest
 import { JornadaExcecoesService } from './jornada-excecoes.service';
 
 describe('JornadaExcecoesService', () => {
-  const prisma = { usuario: { findFirst: jest.fn() }, jornadaExcecao: { findUnique: jest.fn(), findFirst: jest.fn(), create: jest.fn(), updateMany: jest.fn() }, appLog: { create: jest.fn() }, $queryRaw: jest.fn(), $transaction: jest.fn() } as any;
+  const prisma = { usuario: { findFirst: jest.fn() }, jornadaExcecao: { findUnique: jest.fn(), findFirst: jest.fn(), create: jest.fn(), updateMany: jest.fn() }, appLog: { create: jest.fn() }, $queryRaw: jest.fn(), $executeRaw: jest.fn(), $transaction: jest.fn() } as any;
   const service = new JornadaExcecoesService(prisma);
   beforeEach(() => { jest.resetAllMocks(); prisma.$transaction.mockImplementation((fn: any) => fn(prisma)); });
 
