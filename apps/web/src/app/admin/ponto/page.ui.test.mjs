@@ -29,6 +29,8 @@ let falharBatidas = false;
 let proximaBatida = 10;
 let batidas = [];
 let conflitarPatch = false;
+let falharAtribuicao = false;
+const atribuicoesModelo = [];
 const mutacoes = [];
 const logins = [];
 let apiServer;
@@ -61,6 +63,8 @@ function iniciarApi() {
       }
       if (url.pathname === '/api/v1/auth/profile') return resposta(res, 200, { id: 1, nome: 'Admin', email: 'admin@teste.local', role: 'ADMIN', restauranteId: 3 });
       if (url.pathname === '/api/v1/admin/usuarios') return resposta(res, 200, [{ id: 7, nome: 'Ana', role: 'COLLABORATOR' }]);
+      if (url.pathname === '/api/v1/admin/modelos-jornada' && req.method === 'GET') return resposta(res, 200, [{ id: 9, nome: 'Noturno', versao: 1, dias: [] }]);
+      if (url.pathname === '/api/v1/admin/modelos-jornada/atribuicoes' && req.method === 'POST') { let body = ''; req.on('data', (chunk) => { body += chunk; }); return req.on('end', () => { const payload = JSON.parse(body); atribuicoesModelo.push(payload); if (falharAtribuicao) return resposta(res, 500, { message: 'offline' }); return resposta(res, 201, []); }); }
       if (url.pathname === '/api/v1/admin/escalas-trabalho' || url.pathname === '/api/v1/admin/banco-horas/lancamentos') return resposta(res, 200, []);
       if (url.pathname === '/api/v1/admin/espelho-ponto') return resposta(res, 200, { totais: { minutosRealizados: 480, minutosPrevistos: 480, saldoOperacionalMinutos: 0, diasPendentes: 0 } });
       if (url.pathname === '/api/v1/admin/espelho-ponto/resumo') return resposta(res, 200, { colaboradores: [{ usuarioId: 7, nome: 'Ana', pendente: false, minutosRealizados: 480, minutosPrevistos: 480, saldoOperacionalMinutos: 0, diasPendentes: 0 }] });
@@ -252,7 +256,7 @@ after(async () => {
 });
 
 beforeEach(async () => {
-  falharEspelho = false; falharBatidas = false; batidas = []; mutacoes.length = 0; logins.length = 0; conflitarPatch = false;
+  falharEspelho = false; falharBatidas = false; batidas = []; mutacoes.length = 0; logins.length = 0; conflitarPatch = false; falharAtribuicao = false; atribuicoesModelo.length = 0;
   await cdp.comando('Page.navigate', { url: `http://127.0.0.1:${webPort}/admin/ponto` });
   await esperarDom('Ponto e banco de horas');
 });
@@ -337,4 +341,20 @@ test('falha ao buscar batidas preserva o espelho anterior e mostra erro', async 
   await clicar('button', 'Consultar período');
   await esperarDom('Não foi possível consultar as batidas do período.');
   assert.equal(await avaliar('document.body.innerText.includes("Espelho individual: realizado 08:00")'), true);
+});
+
+
+test('atribuição pela UI reutiliza chave após erro e limpa após sucesso', async () => {
+  for (let i = 0; i < 100 && await avaliar('document.querySelector(\'select[aria-label="Modelo de jornada"]\')?.options.length') < 2; i++) await new Promise((r) => setTimeout(r, 50));
+  await clicar('select[aria-label="Modelo de jornada"]'); await tecla('ArrowDown', 'ArrowDown', 40); await tecla('Enter', 'Enter', 13);
+  assert.equal(await avaliar('document.querySelector(\'select[aria-label="Modelo de jornada"]\').value'), '9');
+  await clicar('label[for="modelo-user-7"]');
+  assert.equal(await avaliar('document.querySelector(\'#modelo-user-7\').checked'), true);
+  falharAtribuicao = true; await clicar('button', 'Atribuir aos selecionados');
+  await esperarDom('offline');
+  falharAtribuicao = false; await clicar('button', 'Atribuir aos selecionados');
+  for (let i = 0; i < 50 && atribuicoesModelo.length < 2; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(atribuicoesModelo.length, 2);
+  assert.equal(atribuicoesModelo[0].chaveIdempotencia, atribuicoesModelo[1].chaveIdempotencia);
+  assert.match(atribuicoesModelo[0].chaveIdempotencia, /^[0-9a-f-]{36}$/i);
 });

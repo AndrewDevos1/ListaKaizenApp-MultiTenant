@@ -341,7 +341,7 @@ model ModeloJornada {
   criadoPor Usuario @relation("ModeloJornadaCriadoPor", fields: [criadoPorId], references: [id])
   dias DiaModeloJornada[]
   atribuicoes AtribuicaoJornada[]
-  @@index([restauranteId, nome, versao])
+  @@unique([restauranteId, nome, versao])
   @@index([restauranteId, ativo])
   @@map("modelos_jornada")
 }

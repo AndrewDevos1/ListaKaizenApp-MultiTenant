@@ -8,6 +8,7 @@ describe('JornadaModelosService', () => {
     usuario: { findMany: jest.fn() },
     appLog: { create: jest.fn() },
     $transaction: jest.fn(),
+    $executeRaw: jest.fn(),
   } as any;
   const service = new JornadaModelosService(prisma);
 
@@ -15,7 +16,7 @@ describe('JornadaModelosService', () => {
     jest.resetAllMocks();
     prisma.$transaction.mockImplementation((callback: (tx: any) => unknown) => callback({
       modeloJornada: prisma.modeloJornada, loteAtribuicaoJornada: prisma.loteAtribuicaoJornada, atribuicaoJornada: prisma.atribuicaoJornada,
-      usuario: prisma.usuario, appLog: prisma.appLog,
+      usuario: prisma.usuario, appLog: prisma.appLog, $executeRaw: prisma.$executeRaw,
     }));
   });
 
@@ -25,6 +26,16 @@ describe('JornadaModelosService', () => {
       nome: 'Noturno', dias: [{ diaSemana: 1, trabalha: true, entradaPrevista: '18:00', saidaPrevista: '02:00', intervaloInicio: '22:00', intervaloFim: '23:00' }],
     })).resolves.toMatchObject({ id: 9 });
     expect(prisma.modeloJornada.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ restauranteId: 3, versao: 1 }) }));
+  });
+
+  it('serializa o lote por chaves ordenadas antes de verificar sobreposição', async () => {
+    const modelo = { id: 9, restauranteId: 3, ativo: true, versao: 2, dias: [] };
+    prisma.modeloJornada.findFirst.mockResolvedValue(modelo);
+    prisma.usuario.findMany.mockResolvedValue([{ id: 7 }, { id: 8 }]);
+    prisma.atribuicaoJornada.findFirst.mockResolvedValue(null);
+    prisma.atribuicaoJornada.create.mockResolvedValue({ id: 1 });
+    await service.atribuir(3, 10, { modeloId: 9, usuarioIds: [8, 7], vigenciaInicio: '2026-11-01', chaveIdempotencia: 'lote-lock' });
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(2);
   });
 
   it('atribui lote idempotente e preserva snapshot do modelo', async () => {

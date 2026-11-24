@@ -78,4 +78,5 @@ CREATE TABLE "lotes_atribuicao_jornada" (
   CONSTRAINT "lotes_atribuicao_jornada_restaurante_id_chave_idempotencia_key" UNIQUE ("restaurante_id", "chave_idempotencia"),
   CONSTRAINT "lotes_atribuicao_jornada_restaurante_id_fkey" FOREIGN KEY ("restaurante_id") REFERENCES "restaurantes"("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
-CREATE INDEX "modelos_jornada_restaurante_id_nome_versao_idx" ON "modelos_jornada"("restaurante_id", "nome", "versao");
+CREATE UNIQUE INDEX "modelos_jornada_restaurante_id_nome_versao_key" ON "modelos_jornada"("restaurante_id", "nome", "versao");
+CREATE UNIQUE INDEX "modelos_jornada_um_ativo_por_linha" ON "modelos_jornada"("restaurante_id", "nome") WHERE "ativo";

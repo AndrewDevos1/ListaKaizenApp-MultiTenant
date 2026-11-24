@@ -10,7 +10,7 @@ export class JornadaModelosService {
   listarModelos(restauranteId: number) { return this.prisma.modeloJornada.findMany({ where: { restauranteId }, include: { dias: { orderBy: { diaSemana: 'asc' } } }, orderBy: [{ nome: 'asc' }, { versao: 'desc' }] }); }
   async criarModelo(restauranteId: number, criadoPorId: number, dto: CriarModeloJornadaDto) { validarDias(dto.dias); return this.prisma.modeloJornada.create({ data: { restauranteId, criadoPorId, nome: dto.nome.trim(), versao: 1, dias: { create: snapshot(dto.dias) } }, include: { dias: { orderBy: { diaSemana: 'asc' } } } }); }
   async evoluirModelo(restauranteId: number, criadoPorId: number, modeloId: number, dto: CriarModeloJornadaDto) {
-    validarDias(dto.dias); return this.prisma.$transaction(async tx => { const antigo = await tx.modeloJornada.findFirst({ where: { id: modeloId, restauranteId, ativo: true } }); if (!antigo) throw new NotFoundException('Modelo de jornada não encontrado'); await tx.modeloJornada.update({ where: { id: antigo.id }, data: { ativo: false } }); return tx.modeloJornada.create({ data: { restauranteId, criadoPorId, nome: dto.nome.trim(), versao: antigo.versao + 1, dias: { create: snapshot(dto.dias) } }, include: { dias: { orderBy: { diaSemana: 'asc' } } } }); });
+    validarDias(dto.dias); return this.prisma.$transaction(async tx => { await tx.$executeRaw`SELECT pg_advisory_xact_lock(${restauranteId}, ${modeloId})`; const antigo = await tx.modeloJornada.findFirst({ where: { id: modeloId, restauranteId, ativo: true } }); if (!antigo) throw new NotFoundException('Modelo de jornada não encontrado'); await tx.modeloJornada.update({ where: { id: antigo.id }, data: { ativo: false } }); return tx.modeloJornada.create({ data: { restauranteId, criadoPorId, nome: dto.nome.trim(), versao: antigo.versao + 1, dias: { create: snapshot(dto.dias) } }, include: { dias: { orderBy: { diaSemana: 'asc' } } } }); }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   }
   async atribuir(restauranteId: number, criadoPorId: number, dto: AtribuirModeloJornadaDto) {
     const inicio = data(dto.vigenciaInicio), fim = dto.vigenciaFim ? data(dto.vigenciaFim) : null;
@@ -18,6 +18,7 @@ export class JornadaModelosService {
     const usuarioIds = [...new Set(dto.usuarioIds)].sort((a, b) => a - b); if (usuarioIds.length !== dto.usuarioIds.length) throw new BadRequestException('Colaboradores duplicados');
     const payloadHash = hash({ modeloId: dto.modeloId, usuarioIds, vigenciaInicio: dto.vigenciaInicio, vigenciaFim: dto.vigenciaFim ?? null });
     try { return await this.prisma.$transaction(async tx => {
+      for (const usuarioId of usuarioIds) await tx.$executeRaw`SELECT pg_advisory_xact_lock(${restauranteId}, ${usuarioId})`;
       const lote = await tx.loteAtribuicaoJornada.findUnique({ where: { restauranteId_chaveIdempotencia: { restauranteId, chaveIdempotencia: dto.chaveIdempotencia } } });
       if (lote) return this.replay(tx, restauranteId, dto.chaveIdempotencia, payloadHash, lote.payloadHash);
       const modelo = await tx.modeloJornada.findFirst({ where: { id: dto.modeloId, restauranteId, ativo: true }, include: { dias: { orderBy: { diaSemana: 'asc' } } } }); if (!modelo) throw new NotFoundException('Modelo de jornada não encontrado');
