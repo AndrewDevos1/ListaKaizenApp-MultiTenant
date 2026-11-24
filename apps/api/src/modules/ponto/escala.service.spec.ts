@@ -25,6 +25,18 @@ describe('EscalaService', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it('aceita amanhã em São Paulo quando UTC já é o dia seguinte sem depender de locale', async () => {
+    jest.setSystemTime(new Date('2026-01-02T01:30:00.000Z'));
+    const locale = jest.spyOn(Date.prototype, 'toLocaleDateString').mockImplementation(() => { throw new Error('locale'); });
+    prisma.usuario.findFirst.mockResolvedValue({ id: 7 });
+    prisma.escalaTrabalho.findFirst.mockResolvedValue(null);
+    prisma.escalaTrabalho.create.mockResolvedValue({ id: 1, usuarioId: 7 });
+
+    await expect(service.criar(3, 10, { usuarioId: 7, nome: 'Comercial', vigenciaInicio: '2026-01-02', dias: [] })).resolves.toMatchObject({ id: 1 });
+    expect(locale).not.toHaveBeenCalled();
+    locale.mockRestore();
+  });
+
   it('cria escala vigente sem sobrepor outra do mesmo colaborador', async () => {
     prisma.usuario.findFirst.mockResolvedValue({ id: 7 });
     prisma.escalaTrabalho.findFirst.mockResolvedValue(null);

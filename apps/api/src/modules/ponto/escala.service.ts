@@ -64,7 +64,7 @@ export class EscalaService {
 
 function diaAnterior(data: Date) { return new Date(data.valueOf() - 86_400_000); }
 function diaSeguinte(data: Date) { return new Date(data.valueOf() + 86_400_000); }
-function hojeSaoPaulo() { return new Date(`${new Date().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' })}T00:00:00.000Z`); }
+function hojeSaoPaulo() { const partes = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date()); const valor = (tipo: Intl.DateTimeFormatPartTypes) => partes.find((parte) => parte.type === tipo)?.value; return new Date(`${valor('year')}-${valor('month')}-${valor('day')}T00:00:00.000Z`); }
 function parseData(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new BadRequestException('Data inválida');
   const data = new Date(`${value}T00:00:00.000Z`);

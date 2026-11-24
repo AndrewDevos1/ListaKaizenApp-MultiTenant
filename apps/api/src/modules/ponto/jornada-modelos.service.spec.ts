@@ -34,14 +34,17 @@ describe('JornadaModelosService', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it('aceita amanhã em São Paulo quando UTC já é o dia seguinte', async () => {
+  it('aceita amanhã em São Paulo quando UTC já é o dia seguinte sem depender de locale', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-01-02T01:30:00.000Z'));
+    const locale = jest.spyOn(Date.prototype, 'toLocaleDateString').mockImplementation(() => { throw new Error('locale'); });
     prisma.modeloJornada.findFirst.mockResolvedValue({ id: 9, restauranteId: 3, ativo: true, versao: 1, dias: [] });
     prisma.usuario.findMany.mockResolvedValue([{ id: 7 }]);
     prisma.atribuicaoJornada.findFirst.mockResolvedValue(null);
     prisma.atribuicaoJornada.create.mockResolvedValue({ id: 1 });
 
     await expect(service.atribuir(3, 10, { modeloId: 9, usuarioIds: [7], vigenciaInicio: '2026-01-02', chaveIdempotencia: 'brt-tomorrow' })).resolves.toHaveLength(1);
+    expect(locale).not.toHaveBeenCalled();
+    locale.mockRestore();
   });
 
   it('rejeita intervalo fora ou cruzando a jornada operacional', async () => {
