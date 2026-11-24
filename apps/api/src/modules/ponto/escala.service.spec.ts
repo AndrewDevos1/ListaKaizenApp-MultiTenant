@@ -4,7 +4,7 @@ import { EscalaService } from './escala.service';
 describe('EscalaService', () => {
   const prisma = {
     usuario: { findFirst: jest.fn() },
-    escalaTrabalho: { findFirst: jest.fn(), create: jest.fn() },
+    escalaTrabalho: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn() },
     appLog: { create: jest.fn() },
     $transaction: jest.fn(),
   } as any;
@@ -33,7 +33,7 @@ describe('EscalaService', () => {
 
   it('rejeita vigência que se sobrepõe à escala existente', async () => {
     prisma.usuario.findFirst.mockResolvedValue({ id: 7 });
-    prisma.escalaTrabalho.findFirst.mockResolvedValue({ id: 9 });
+    prisma.escalaTrabalho.findFirst.mockResolvedValue({ id: 9, vigenciaInicio: new Date('2026-11-01T00:00:00.000Z') });
 
     await expect(service.criar(3, 10, {
       usuarioId: 7, nome: 'Comercial', vigenciaInicio: '2026-11-01',
@@ -67,5 +67,18 @@ describe('EscalaService', () => {
       dias: [{ diaSemana: 1, trabalha: true, entradaPrevista: '18:00', saidaPrevista: '18:00' }],
     })).rejects.toBeInstanceOf(BadRequestException);
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('substitui somente a vigência futura e fecha a escala anterior no dia precedente', async () => {
+    prisma.usuario.findFirst.mockResolvedValue({ id: 7 });
+    prisma.escalaTrabalho.findFirst.mockResolvedValue({ id: 9, vigenciaInicio: new Date('2026-11-01T00:00:00.000Z'), vigenciaFim: null });
+    prisma.escalaTrabalho.update.mockResolvedValue({ id: 9 });
+    prisma.escalaTrabalho.create.mockResolvedValue({ id: 10, usuarioId: 7 });
+
+    await expect(service.criar(3, 10, {
+      usuarioId: 7, nome: 'Novo horário', vigenciaInicio: '2026-12-01',
+      dias: [{ diaSemana: 1, trabalha: true, entradaPrevista: '09:00', saidaPrevista: '18:00' }],
+    })).resolves.toMatchObject({ id: 10 });
+    expect(prisma.escalaTrabalho.update).toHaveBeenCalledWith({ where: { id: 9 }, data: { vigenciaFim: new Date('2026-11-30T00:00:00.000Z') } });
   });
 });

@@ -1,13 +1,14 @@
 import { EspelhoService } from './espelho.service';
 
 describe('EspelhoService', () => {
-  const prisma = { usuario: { findMany: jest.fn() }, registroPonto: { findMany: jest.fn() }, escalaTrabalho: { findMany: jest.fn() }, atribuicaoJornada: { findMany: jest.fn() }, atestado: { findMany: jest.fn() }, classificacaoAusencia: { findMany: jest.fn() }, lancamentoBancoHoras: { findMany: jest.fn() } } as any;
+  const prisma = { usuario: { findMany: jest.fn() }, registroPonto: { findMany: jest.fn() }, escalaTrabalho: { findMany: jest.fn() }, atribuicaoJornada: { findMany: jest.fn() }, jornadaExcecao: { findMany: jest.fn() }, atestado: { findMany: jest.fn() }, classificacaoAusencia: { findMany: jest.fn() }, lancamentoBancoHoras: { findMany: jest.fn() } } as any;
   const service = new EspelhoService(prisma);
 
   beforeEach(() => {
     jest.resetAllMocks();
     jest.spyOn(Date, 'now').mockReturnValue(new Date('2026-12-01T12:00:00Z').valueOf());
     prisma.atribuicaoJornada.findMany.mockResolvedValue([]);
+    prisma.jornadaExcecao.findMany.mockResolvedValue([]);
     prisma.atestado.findMany.mockResolvedValue([]);
     prisma.classificacaoAusencia.findMany.mockResolvedValue([]);
     prisma.lancamentoBancoHoras.findMany.mockResolvedValue([]);

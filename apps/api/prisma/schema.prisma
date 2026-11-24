@@ -161,6 +161,7 @@ model Restaurante {
   modelosJornada                      ModeloJornada[]
   atribuicoesJornada                  AtribuicaoJornada[]
   lotesAtribuicaoJornada              LoteAtribuicaoJornada[]
+  jornadaExcecoes                     JornadaExcecao[]
   lancamentosBancoHoras               LancamentoBancoHoras[]
   classificacoesAusencia              ClassificacaoAusencia[]
   atestados                           Atestado[]
@@ -237,6 +238,9 @@ model Usuario {
   modelosJornadaCriados               ModeloJornada[]                      @relation("ModeloJornadaCriadoPor")
   atribuicoesJornada                  AtribuicaoJornada[]
   atribuicoesJornadaCriadas           AtribuicaoJornada[]                  @relation("AtribuicaoJornadaCriadaPor")
+  jornadaExcecoes                     JornadaExcecao[]
+  jornadaExcecoesCriadas              JornadaExcecao[]                     @relation("JornadaExcecaoCriadaPor")
+  jornadaExcecoesCanceladas           JornadaExcecao[]                     @relation("JornadaExcecaoCanceladaPor")
   lancamentosBancoHoras               LancamentoBancoHoras[]               @relation("LancamentoBancoHorasUsuario")
   lancamentosBancoHorasFeitos         LancamentoBancoHoras[]               @relation("LancamentoBancoHorasCriadoPor")
   classificacoesAusencia              ClassificacaoAusencia[]              @relation("AusenciaUsuario")
@@ -377,6 +381,28 @@ model AtribuicaoJornada {
   @@unique([restauranteId, usuarioId, chaveIdempotencia])
   @@index([restauranteId, usuarioId, vigenciaInicio])
   @@map("atribuicoes_jornada")
+}
+model JornadaExcecao {
+  id Int @id @default(autoincrement())
+  restauranteId Int @map("restaurante_id")
+  usuarioId Int @map("usuario_id")
+  data DateTime @db.Date
+  trabalha Boolean
+  entradaPrevista String? @map("entrada_prevista") @db.VarChar(5)
+  saidaPrevista String? @map("saida_prevista") @db.VarChar(5)
+  chaveIdempotencia String @map("chave_idempotencia") @db.VarChar(120)
+  criadoPorId Int @map("criado_por_id")
+  canceladaEm DateTime? @map("cancelada_em")
+  canceladaPorId Int? @map("cancelada_por_id")
+  criadoEm DateTime @default(now()) @map("criado_em")
+  restaurante Restaurante @relation(fields: [restauranteId], references: [id])
+  usuario Usuario @relation(fields: [usuarioId], references: [id])
+  criadoPor Usuario @relation("JornadaExcecaoCriadaPor", fields: [criadoPorId], references: [id])
+  canceladaPor Usuario? @relation("JornadaExcecaoCanceladaPor", fields: [canceladaPorId], references: [id], onDelete: SetNull)
+  @@unique([restauranteId, usuarioId, chaveIdempotencia], map: "jornada_excecoes_restaurante_id_usuario_id_chave_idempotencia_k")
+  @@unique([restauranteId, usuarioId, data])
+  @@index([restauranteId, usuarioId, data])
+  @@map("jornada_excecoes")
 }
 model LoteAtribuicaoJornada {
   id Int @id @default(autoincrement())

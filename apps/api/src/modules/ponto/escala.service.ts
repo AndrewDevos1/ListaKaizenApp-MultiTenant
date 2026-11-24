@@ -25,9 +25,11 @@ export class EscalaService {
       if (!usuario) throw new NotFoundException('Usuário não encontrado para este restaurante');
       const conflito = await tx.escalaTrabalho.findFirst({
         where: { usuarioId: usuario.id, restauranteId, vigenciaInicio: { lte: fim ?? new Date('9999-12-31T00:00:00.000Z') }, OR: [{ vigenciaFim: null }, { vigenciaFim: { gte: inicio } }] },
-        select: { id: true },
+        select: { id: true, vigenciaInicio: true, vigenciaFim: true }, orderBy: { vigenciaInicio: 'desc' },
       });
-      if (conflito) throw new BadRequestException('A vigência se sobrepõe a uma escala existente');
+      // Uma nova versão só pode começar depois da versão encontrada; histórico nunca é reescrito.
+      if (conflito && conflito.vigenciaInicio >= inicio) throw new BadRequestException('A vigência se sobrepõe a uma escala existente');
+      if (conflito) await tx.escalaTrabalho.update({ where: { id: conflito.id }, data: { vigenciaFim: diaAnterior(inicio) } });
       const escala = await tx.escalaTrabalho.create({
         data: { usuarioId: usuario.id, restauranteId, nome: dto.nome.trim(), vigenciaInicio: inicio, vigenciaFim: fim, criadoPorId: adminId, dias: { create: dto.dias.map((dia) => ({ ...dia, entradaPrevista: dia.trabalha ? dia.entradaPrevista : null, saidaPrevista: dia.trabalha ? dia.saidaPrevista : null })) } },
         include: { dias: { orderBy: { diaSemana: 'asc' } } },
@@ -38,6 +40,7 @@ export class EscalaService {
   }
 }
 
+function diaAnterior(data: Date) { return new Date(data.valueOf() - 86_400_000); }
 function parseData(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new BadRequestException('Data inválida');
   const data = new Date(`${value}T00:00:00.000Z`);
