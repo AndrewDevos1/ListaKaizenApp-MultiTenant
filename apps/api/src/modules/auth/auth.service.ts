@@ -154,7 +154,19 @@ export class AuthService {
         }
 
         let convite: { restauranteId: number | null; role: UserRole } | null = null;
-        if (dto.conviteToken) {
+        let conviteFornecedor: { fornecedorId: number; restauranteId: number } | null = null;
+        if (dto.conviteFornecedorToken) {
+          const token = await tx.fornecedorConvite.findUnique({ where: { token: dto.conviteFornecedorToken } });
+          if (!token || token.usadoEm || token.revogadoEm || token.expiraEm <= new Date() || token.email !== dto.email) {
+            throw new BadRequestException('Convite inválido, expirado ou revogado');
+          }
+          const consumed = await tx.fornecedorConvite.updateMany({
+            where: { id: token.id, usadoEm: null, revogadoEm: null, expiraEm: { gt: new Date() } },
+            data: { usadoEm: new Date() },
+          });
+          if (consumed.count !== 1) throw new ConflictException('Convite já utilizado');
+          conviteFornecedor = token;
+        } else if (dto.conviteToken) {
           const token = await tx.conviteToken.findUnique({ where: { token: dto.conviteToken } });
           if (!token || token.usado || token.expiresAt <= new Date()) {
             throw new BadRequestException('Convite inválido, expirado ou já utilizado');
@@ -173,16 +185,23 @@ export class AuthService {
           convite = token;
         }
 
+        if (!conviteFornecedor && !convite) {
+          throw new BadRequestException('Cadastro público desativado; use um convite');
+        }
+
         const user = await tx.usuario.create({
           data: {
             nome: dto.nome,
             email: dto.email,
             username: dto.username,
             senha,
-            restauranteId: convite?.restauranteId ?? null,
-            ...(convite ? { role: convite.role, aprovado: true } : {}),
+            restauranteId: conviteFornecedor?.restauranteId ?? convite?.restauranteId ?? null,
+            ...(conviteFornecedor ? { role: UserRole.SUPPLIER, aprovado: false } : convite ? { role: convite.role, aprovado: true } : {}),
           },
         });
+        if (conviteFornecedor) {
+          await tx.fornecedorAcesso.create({ data: { usuarioId: user.id, fornecedorId: conviteFornecedor.fornecedorId, restauranteId: conviteFornecedor.restauranteId } });
+        }
 
         return {
           message: convite

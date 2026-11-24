@@ -29,4 +29,9 @@ export class RegisterDto {
   @IsString()
   @IsOptional()
   conviteToken?: string;
+
+  @ApiProperty({ example: 'abc-123-token', required: false })
+  @IsString()
+  @IsOptional()
+  conviteFornecedorToken?: string;
 }

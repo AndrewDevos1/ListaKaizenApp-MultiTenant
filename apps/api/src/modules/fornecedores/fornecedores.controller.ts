@@ -16,6 +16,8 @@ import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiOperation, ApiQuery, ApiTags } from '@nestjs/swagger';
 import { Response } from 'express';
 import { FornecedoresService } from './fornecedores.service';
+import { FornecedorAcessoService } from './fornecedor-acesso.service';
+import { CriarConviteFornecedorDto } from './dto/fornecedor-acesso.dto';
 import { CreateFornecedorDto } from './dto/create-fornecedor.dto';
 import { UpdateFornecedorDto } from './dto/update-fornecedor.dto';
 import { CurrentUser, Roles, TenantId } from '../../common/decorators';
@@ -32,6 +34,7 @@ export class FornecedoresController {
   constructor(
     private fornecedoresService: FornecedoresService,
     private importService: FornecedoresImportService,
+    private acessoService: FornecedorAcessoService,
   ) {}
 
   @Get()
@@ -89,6 +92,28 @@ export class FornecedoresController {
     @CurrentUser('id') usuarioId: number,
   ) {
     return this.importService.confirmar(dto.token, restauranteId, usuarioId);
+  }
+
+  @Post(':id/acessos/convites')
+  @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
+  convidarAcesso(
+    @Param('id', ParseIntPipe) fornecedorId: number,
+    @Body() dto: CriarConviteFornecedorDto,
+    @TenantId() restauranteId: number,
+    @CurrentUser('id') adminId: number,
+  ) {
+    return this.acessoService.convidar(fornecedorId, restauranteId, adminId, dto.email, dto.expiresInDays);
+  }
+
+  @Put(':id/acessos/:usuarioId/aprovar')
+  @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
+  aprovarAcesso(
+    @Param('id', ParseIntPipe) fornecedorId: number,
+    @Param('usuarioId', ParseIntPipe) usuarioId: number,
+    @TenantId() restauranteId: number,
+    @CurrentUser('id') adminId: number,
+  ) {
+    return this.acessoService.aprovar(fornecedorId, usuarioId, restauranteId, adminId);
   }
 
   @Get(':id')

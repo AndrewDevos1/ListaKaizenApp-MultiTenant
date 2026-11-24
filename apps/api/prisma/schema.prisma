@@ -179,6 +179,8 @@ model Restaurante {
   posicoesMaterialAlmoxarifado        PosicaoMaterialAlmoxarifado[]
   movimentosMaterialAlmoxarifado      MovimentoMaterialAlmoxarifado[]
   impersonationSessions               ImpersonationSession[]
+  fornecedorAcessos                   FornecedorAcesso[]
+  fornecedorConvites                  FornecedorConvite[]
 
   @@map("restaurantes")
 }
@@ -252,6 +254,7 @@ model Usuario {
   funcionariosVinculados              ContadorFuncionario[]                @relation("FuncionarioVinculo")
   impersonacoesOperadas               ImpersonationSession[]               @relation("ImpersonationOperator")
   impersonacoesAlvo                   ImpersonationSession[]               @relation("ImpersonationTarget")
+  fornecedorAcessos                   FornecedorAcesso[]
 
   @@map("usuarios")
 }
@@ -704,6 +707,8 @@ model Fornecedor {
   importacoesCatalogo CatalogoImportacao[]
   historicoPrecos     HistoricoPrecoItem[]
   listas              FornecedorLista[]
+  acessos             FornecedorAcesso[]
+  convites            FornecedorConvite[]
 
   @@unique([restauranteId, nomeNormalizado])
   @@map("fornecedores")
@@ -728,7 +733,53 @@ enum StatusFornecedorImportacao {
   CONFIRMADA
 }
 
-// Pré-visualização persistida da importação de fornecedores (issue #88), escopo tenant + ator.
+enum StatusFornecedorAcesso {
+  PENDENTE
+  APROVADO
+  REVOGADO
+}
+
+model FornecedorAcesso {
+  id            Int                    @id @default(autoincrement())
+  usuarioId     Int                    @map("usuario_id")
+  fornecedorId  Int                    @map("fornecedor_id")
+  restauranteId Int                    @map("restaurante_id")
+  status        StatusFornecedorAcesso @default(PENDENTE)
+  aprovadoPorId Int?                   @map("aprovado_por_id")
+  aprovadoEm    DateTime?              @map("aprovado_em")
+  revogadoPorId Int?                   @map("revogado_por_id")
+  revogadoEm    DateTime?              @map("revogado_em")
+  criadoEm      DateTime               @default(now()) @map("criado_em")
+
+  usuario     Usuario     @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+  fornecedor  Fornecedor  @relation(fields: [fornecedorId], references: [id], onDelete: Restrict)
+  restaurante Restaurante @relation(fields: [restauranteId], references: [id], onDelete: Restrict)
+
+  @@unique([usuarioId, restauranteId])
+  @@index([fornecedorId, status])
+  @@map("fornecedor_acessos")
+}
+
+model FornecedorConvite {
+  id            Int       @id @default(autoincrement())
+  token         String    @unique @db.Uuid
+  email         String
+  fornecedorId  Int       @map("fornecedor_id")
+  restauranteId Int       @map("restaurante_id")
+  criadoPorId   Int       @map("criado_por_id")
+  expiraEm      DateTime  @map("expira_em")
+  usadoEm       DateTime? @map("usado_em")
+  revogadoEm    DateTime? @map("revogado_em")
+  criadoEm      DateTime  @default(now()) @map("criado_em")
+
+  fornecedor  Fornecedor  @relation(fields: [fornecedorId], references: [id], onDelete: Restrict)
+  restaurante Restaurante @relation(fields: [restauranteId], references: [id], onDelete: Restrict)
+
+  @@index([fornecedorId, email])
+  @@map("fornecedor_convites")
+}
+
+// Pré-visualização persistida da importação de fornecedores (issue #88).
 model FornecedorImportacao {
   id            Int                        @id @default(autoincrement())
   token         String                     @unique @db.Uuid
