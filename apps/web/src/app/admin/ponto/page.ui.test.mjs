@@ -320,6 +320,13 @@ beforeEach(async () => {
   assert.equal(await avaliar("document.querySelector('#excecao-colaborador')?.options.length"), 2);
 });
 
+test('agenda e atribuição iniciam amanhã em São Paulo', async () => {
+  const partes = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  const parte = (tipo) => partes.find((item) => item.type === tipo).value;
+  const amanha = new Date(Date.UTC(Number(parte('year')), Number(parte('month')) - 1, Number(parte('day')) + 1)).toISOString().slice(0, 10);
+  assert.deepEqual(await avaliar(`({ escala: document.querySelector('#escala-vigencia').value, atribuicao: [...document.querySelectorAll('input[type="date"]')].find((input) => input.closest('form')?.textContent.includes('Atribuir aos selecionados'))?.value })`), { escala: amanha, atribuicao: amanha });
+});
+
 test('CFT UI-only identifica username e o submete à API canônica simulada', async () => {
   await cdp.comando('Page.navigate', { url: `http://127.0.0.1:${webPort}/login` });
   await esperarDom('E-mail ou username');

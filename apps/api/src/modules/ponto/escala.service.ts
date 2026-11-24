@@ -26,7 +26,7 @@ export class EscalaService {
       const posterior = escala.vigenciaFim ? await tx.escalaTrabalho.findFirst({ where: { restauranteId, usuarioId: escala.usuarioId, vigenciaInicio: { gt: escala.vigenciaFim } }, orderBy: { vigenciaInicio: 'asc' } }) : null;
       await tx.escalaTrabalho.delete({ where: { id: escala.id } });
       const restaurada = anterior ? await tx.escalaTrabalho.update({ where: { id: anterior.id }, data: { vigenciaFim: posterior ? diaAnterior(posterior.vigenciaInicio) : null } }) : null;
-      await tx.appLog.create({ data: { acao: 'CANCELAR_ESCALA_TRABALHO', entidade: 'EscalaTrabalho', entidadeId: escala.id, restauranteId, usuarioId: adminId, detalhes: { usuarioId: escala.usuarioId, vigenciaInicio: escala.vigenciaInicio.toISOString().slice(0, 10), escalaRestauradaId: restaurada?.id ?? null } } });
+      await tx.appLog.create({ data: { acao: 'CANCELAR_ESCALA_TRABALHO', entidade: 'EscalaTrabalho', entidadeId: escala.id, restauranteId, usuarioId: adminId, detalhes: { usuarioId: escala.usuarioId, vigenciaInicio: dataCivil(escala.vigenciaInicio), escalaRestauradaId: restaurada?.id ?? null } } });
       return { ...escala, restaurada: true, escalaRestaurada: restaurada, explicacao: 'A escala anterior voltará a valer.' };
     }, { isolationLevel: 'Serializable' });
   }
@@ -63,6 +63,7 @@ export class EscalaService {
 
 function diaAnterior(data: Date) { return new Date(data.valueOf() - 86_400_000); }
 function diaSeguinte(data: Date) { return new Date(data.valueOf() + 86_400_000); }
+function dataCivil(data: Date) { return `${data.getUTCFullYear()}-${String(data.getUTCMonth() + 1).padStart(2, '0')}-${String(data.getUTCDate()).padStart(2, '0')}`; }
 function hojeSaoPaulo() { const partes = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date()); const valor = (tipo: Intl.DateTimeFormatPartTypes) => partes.find((parte) => parte.type === tipo)?.value; return new Date(`${valor('year')}-${valor('month')}-${valor('day')}T00:00:00.000Z`); }
 function parseData(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new BadRequestException('Data inválida');

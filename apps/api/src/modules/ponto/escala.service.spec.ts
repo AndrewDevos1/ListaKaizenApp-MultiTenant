@@ -141,6 +141,18 @@ describe('EscalaService', () => {
     expect(prisma.appLog.create).toHaveBeenCalledWith({ data: { acao: 'CANCELAR_ESCALA_TRABALHO', entidade: 'EscalaTrabalho', entidadeId: 10, restauranteId: 3, usuarioId: 10, detalhes: { usuarioId: 7, vigenciaInicio: '2026-12-01', escalaRestauradaId: 9 } } });
   });
 
+  it('audita data civil canônica no limite UTC sem serialização ISO', async () => {
+    const b = { id: 10, restauranteId: 3, usuarioId: 7, vigenciaInicio: new Date('2026-12-01T02:30:00.000Z'), vigenciaFim: null };
+    prisma.escalaTrabalho.findUnique.mockResolvedValue(b);
+    prisma.escalaTrabalho.findFirst.mockResolvedValueOnce(null);
+    prisma.escalaTrabalho.delete.mockResolvedValue(b);
+    const iso = jest.spyOn(Date.prototype, 'toISOString').mockImplementation(() => { throw new Error('UTC ISO não é data civil'); });
+
+    await service.cancelar(3, 10, 10);
+    expect(prisma.appLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ detalhes: expect.objectContaining({ vigenciaInicio: '2026-12-01' }) }) }));
+    iso.mockRestore();
+  });
+
   it('não cancela escala atual ou passada', async () => {
     prisma.escalaTrabalho.findUnique.mockResolvedValue({ id: 10, restauranteId: 3, usuarioId: 7, vigenciaInicio: new Date('2026-01-01T00:00:00.000Z') });
     await expect(service.cancelar(3, 10, 10)).rejects.toBeInstanceOf(BadRequestException);

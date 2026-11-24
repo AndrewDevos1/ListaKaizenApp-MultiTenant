@@ -7,6 +7,7 @@ import api from '@/lib/api';
 import { consultarEspelhoRh as consultarEspelho } from '@/lib/espelho-rh';
 import { dataHoraSaoPaulo } from '@/lib/ponto-hora';
 import { criarConsultaAtual } from '@/lib/consulta-atual';
+import { amanhaSaoPaulo } from '@/lib/amanha-sao-paulo';
 
 type Usuario = { id: number; nome: string; role: string; ativo?: boolean };
 type Escala = {
@@ -86,7 +87,7 @@ export default function AdminPontoPage() {
   const [salvando, setSalvando] = useState(false);
   const [usuarioId, setUsuarioId] = useState('');
   const [nome, setNome] = useState('Jornada noturna');
-  const [inicio, setInicio] = useState(dataHojeLocal);
+  const [inicio, setInicio] = useState(amanhaSaoPaulo);
   const [entrada, setEntrada] = useState('18:00');
   const [saida, setSaida] = useState('02:00');
   const [dias, setDias] = useState<number[]>([1, 2, 3, 4, 5]);

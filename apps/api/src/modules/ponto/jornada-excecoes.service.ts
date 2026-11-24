@@ -39,11 +39,12 @@ export class JornadaExcecoesService {
       const atualizado = await tx.jornadaExcecao.updateMany({ where: { id, restauranteId, canceladaEm: null }, data: { canceladaEm: new Date(), canceladaPorId: adminId } });
       if (!atualizado.count) throw new NotFoundException('Exceção não encontrada');
       const excecao = await tx.jornadaExcecao.findUnique({ where: { id } });
-      await tx.appLog.create({ data: { restauranteId, usuarioId: adminId, acao: 'CANCELAR_EXCECAO_JORNADA', entidade: 'JornadaExcecao', entidadeId: id, detalhes: { usuarioId: excecao!.usuarioId, data: excecao!.data.toISOString().slice(0, 10) } } });
+      await tx.appLog.create({ data: { restauranteId, usuarioId: adminId, acao: 'CANCELAR_EXCECAO_JORNADA', entidade: 'JornadaExcecao', entidadeId: id, detalhes: { usuarioId: excecao!.usuarioId, data: dataCivil(excecao!.data) } } });
       return { ...excecao!, restaurada: true, explicacao: 'A jornada aplicável à data voltará a valer.' };
     });
   }
 }
 function hash(payload: object) { return createHash('sha256').update(JSON.stringify(payload)).digest('hex'); }
 function hora(value?: string | null) { return !!value && /^([01]\d|2[0-3]):[0-5]\d$/.test(value); }
+function dataCivil(data: Date) { return `${data.getUTCFullYear()}-${String(data.getUTCMonth() + 1).padStart(2, '0')}-${String(data.getUTCDate()).padStart(2, '0')}`; }
 function dataValida(value: string) { if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) throw new BadRequestException('Data inválida'); const data = new Date(`${value}T00:00:00.000Z`); if (data.toISOString().slice(0, 10) !== value) throw new BadRequestException('Data inválida'); return data; }

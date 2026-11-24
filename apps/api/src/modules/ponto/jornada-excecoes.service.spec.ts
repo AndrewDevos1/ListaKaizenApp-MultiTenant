@@ -35,6 +35,16 @@ describe('JornadaExcecoesService', () => {
     expect(prisma.appLog.create).toHaveBeenCalledTimes(1);
   });
 
+  it('audita data civil canônica no limite UTC sem serialização ISO', async () => {
+    prisma.jornadaExcecao.updateMany.mockResolvedValue({ count: 1 });
+    prisma.jornadaExcecao.findUnique.mockResolvedValue({ id: 4, restauranteId: 3, usuarioId: 7, data: new Date('2026-12-03T02:30:00.000Z'), canceladaEm: new Date() });
+    const iso = jest.spyOn(Date.prototype, 'toISOString').mockImplementation(() => { throw new Error('UTC ISO não é data civil'); });
+
+    await service.cancelar(3, 10, 4);
+    expect(prisma.appLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ detalhes: { usuarioId: 7, data: '2026-12-03' } }) }));
+    iso.mockRestore();
+  });
+
   it('não audita cancelamento já concorrente', async () => {
     prisma.jornadaExcecao.updateMany.mockResolvedValue({ count: 0 });
     await expect(service.cancelar(3, 10, 4)).rejects.toBeInstanceOf(NotFoundException);
