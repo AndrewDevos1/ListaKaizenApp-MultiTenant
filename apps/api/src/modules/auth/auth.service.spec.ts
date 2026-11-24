@@ -1,6 +1,18 @@
+import { BadRequestException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { AuthService } from './auth.service';
 
 describe('AuthService', () => {
+  it('normaliza P2002 de cadastro concorrente para mensagem de convite não enumerativa', async () => {
+    const prisma = {
+      $transaction: jest.fn().mockRejectedValue(new Prisma.PrismaClientKnownRequestError('duplicate', { code: 'P2002', clientVersion: 'test' })),
+    } as any;
+    const service = new AuthService(prisma, {} as any);
+
+    await expect(service.register({ nome: 'Supplier', email: 'supplier@x.test', senha: 'password123', conviteFornecedorToken: 'convite-valido' }))
+      .rejects.toEqual(new BadRequestException('Cadastro requer convite válido'));
+  });
+
   it('uses the exact persisted identifier contract without username case-folding', async () => {
     const prisma = {
       usuario: { findMany: jest.fn().mockResolvedValue([]) },

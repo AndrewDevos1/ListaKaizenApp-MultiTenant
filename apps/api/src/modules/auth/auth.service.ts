@@ -206,7 +206,7 @@ export class AuthService {
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
-        throw new ConflictException('Email ou username já cadastrado');
+        throw new BadRequestException('Cadastro requer convite válido');
       }
       throw error;
     }

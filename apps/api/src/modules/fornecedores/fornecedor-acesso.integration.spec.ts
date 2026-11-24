@@ -59,6 +59,22 @@ d('fornecedor #89 (HTTP + PostgreSQL real)', () => {
     await expect(prisma.usuario.count({ where: { email: { in: ['sem-convite@x.test', 'colaborador@x.test'] } } })).resolves.toBe(0);
   });
 
+  it('normaliza cadastro concorrente de fornecedor para mensagem de convite sem usuário extra', async () => {
+    const email = 'corrida-cadastro@x.test';
+    const [firstInvitation, secondInvitation] = await Promise.all([
+      http().post(`/api/v1/admin/fornecedores/${fornecedorA}/acessos/convites`).set(auth(adminA)).send({ email }),
+      http().post(`/api/v1/admin/fornecedores/${fornecedorA2}/acessos/convites`).set(auth(adminA)).send({ email }),
+    ]);
+    expect([firstInvitation.status, secondInvitation.status]).toEqual([201, 201]);
+    const registrations = await Promise.all([
+      http().post('/api/v1/auth/register').send({ nome: 'Corrida', email, senha: 'password123', conviteFornecedorToken: firstInvitation.body.token }),
+      http().post('/api/v1/auth/register').send({ nome: 'Corrida', email, senha: 'password123', conviteFornecedorToken: secondInvitation.body.token }),
+    ]);
+    expect(registrations.map((response) => response.status).sort()).toEqual([201, 400]);
+    expect(registrations.find((response) => response.status === 400)?.body.message).toBe('Cadastro requer convite válido');
+    await expect(prisma.usuario.count({ where: { email } })).resolves.toBe(1);
+  });
+
   it('revoga convite pendente uma vez, é idempotente, isola tenant e impede cadastro', async () => {
     const invitation = await http().post(`/api/v1/admin/fornecedores/${fornecedorA}/acessos/convites`).set(auth(adminA)).send({ email: 'revogado@x.test' }).expect(201);
     await http().put(`/api/v1/admin/fornecedores/${fornecedorB}/acessos/convites/${invitation.body.id}/revogar`).set(auth(adminB)).expect(404);
