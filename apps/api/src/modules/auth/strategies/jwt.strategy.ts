@@ -9,6 +9,8 @@ export interface JwtPayload {
   email: string;
   role: string;
   restauranteId: number | null;
+  impersonationSessionId?: number;
+  operatorId?: number;
 }
 
 @Injectable()
@@ -37,12 +39,30 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
       throw new UnauthorizedException('Usuário aguardando aprovação');
     }
 
+    if (payload.impersonationSessionId) {
+      const session = await this.prisma.impersonationSession.findFirst({
+        where: {
+          id: payload.impersonationSessionId,
+          operatorId: payload.operatorId,
+          targetUserId: user.id,
+          restauranteId: user.restauranteId ?? undefined,
+          endedAt: null,
+          revokedAt: null,
+          expiresAt: { gt: new Date() },
+        },
+      });
+      if (!session) throw new UnauthorizedException('Sessão de personificação revogada');
+    }
+
     return {
       id: user.id,
       email: user.email,
       nome: user.nome,
       role: user.role,
       restauranteId: user.restauranteId,
+      impersonationSessionId: payload.impersonationSessionId,
+      operatorId: payload.operatorId,
+      impersonating: Boolean(payload.impersonationSessionId),
     };
   }
 }

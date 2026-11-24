@@ -19,6 +19,8 @@ interface AuthContextType {
   isSuperAdmin: boolean;
   updateAvatarUrl: (url: string | null) => void;
   refreshUser: () => Promise<void>;
+  impersonate: (targetUserId: number, restauranteId: number) => Promise<void>;
+  endImpersonation: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -83,6 +85,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(data.user);
   }, []);
 
+  const replaceAuth = useCallback((data: LoginResponse) => {
+    const storage = localStorage.getItem('accessToken') ? localStorage : sessionStorage;
+    storage.setItem('accessToken', data.accessToken);
+    storage.setItem('user', JSON.stringify(data.user));
+    invalidateTokenCache();
+    setUser(data.user);
+  }, []);
+
+  const impersonate = useCallback(async (targetUserId: number, restauranteId: number) => {
+    const { data } = await api.post<LoginResponse>('/v1/auth/impersonation/start', { targetUserId, restauranteId });
+    replaceAuth(data);
+    window.location.href = '/';
+  }, [replaceAuth]);
+
+  const endImpersonation = useCallback(async () => {
+    const { data } = await api.post<LoginResponse>('/v1/auth/impersonation/end');
+    replaceAuth(data);
+    window.location.href = '/admin/usuarios';
+  }, [replaceAuth]);
+
   const logout = useCallback(() => {
     invalidateTokenCache();
     localStorage.removeItem('accessToken');
@@ -137,7 +159,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, logout, isAdmin, isSuperAdmin, updateAvatarUrl, refreshUser }}>
+    <AuthContext.Provider value={{ user, loading, login, logout, isAdmin, isSuperAdmin, updateAvatarUrl, refreshUser, impersonate, endImpersonation }}>
       {children}
     </AuthContext.Provider>
   );

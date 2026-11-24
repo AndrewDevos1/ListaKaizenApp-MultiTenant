@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Put, Delete, Body, UseGuards } from '@nestjs/common';
+import { Controller, Post, Get, Put, Delete, Body, UseGuards, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { UserRole } from '@prisma/client';
@@ -28,12 +28,31 @@ export class AuthController {
     return this.authService.login(dto);
   }
 
+  @Post('impersonation/start')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth()
+  startImpersonation(@CurrentUser() user: any, @Body() body: { targetUserId?: unknown; restauranteId?: unknown }) {
+    if (user.role !== UserRole.SUPER_ADMIN) throw new ForbiddenException('Apenas SUPER_ADMIN pode personificar');
+    const targetUserId = Number(body.targetUserId);
+    const restauranteId = Number(body.restauranteId);
+    if (!Number.isInteger(targetUserId) || targetUserId <= 0 || !Number.isInteger(restauranteId) || restauranteId <= 0) throw new BadRequestException('Usuário alvo e restaurante são obrigatórios');
+    return this.authService.startImpersonation(user.id, targetUserId, restauranteId, user.impersonating);
+  }
+
+  @Post('impersonation/end')
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth()
+  endImpersonation(@CurrentUser() user: any) {
+    if (!user.impersonationSessionId || !user.operatorId) throw new ForbiddenException('Nenhuma personificação ativa');
+    return this.authService.endImpersonation(user.impersonationSessionId, user.operatorId);
+  }
+
   @Get('profile')
   @UseGuards(AuthGuard('jwt'))
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Perfil do usuário logado' })
-  getProfile(@CurrentUser('id') userId: number) {
-    return this.authService.getProfile(userId);
+  getProfile(@CurrentUser() user: any) {
+    return this.authService.getProfile(user.id, user.impersonating);
   }
 
   @Put('profile')

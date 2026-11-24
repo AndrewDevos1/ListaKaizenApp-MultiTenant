@@ -7,6 +7,7 @@ export interface AuthUser {
   role: UserRole;
   restauranteId: number | null;
   avatarUrl?: string | null;
+  impersonating?: boolean;
   modulos?: RestauranteModulos | null;
 }
 

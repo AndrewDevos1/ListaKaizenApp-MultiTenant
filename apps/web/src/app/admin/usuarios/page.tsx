@@ -27,6 +27,7 @@ import {
   FaEyeSlash,
 } from 'react-icons/fa';
 import api, { getApiErrorMessage } from '@/lib/api';
+import { useAuth } from '@/contexts/AuthContext';
 import styles from './Usuarios.module.css';
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
@@ -76,6 +77,7 @@ function credenciaisTexto(u: Usuario): string {
 
 function UsuariosInner() {
   const searchParams = useSearchParams();
+  const { isSuperAdmin, impersonate } = useAuth();
 
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [loading, setLoading] = useState(true);
@@ -159,6 +161,14 @@ function UsuariosInner() {
     } finally {
       setActionLoading(null);
     }
+  };
+
+  const handleImpersonate = async (u: Usuario) => {
+    const restauranteId = Number(searchParams.get('restauranteId'));
+    if (!Number.isInteger(restauranteId) || restauranteId <= 0) { setError('Selecione um restaurante antes de personificar.'); return; }
+    if (!confirm(`Personificar ${u.nome}?`)) return;
+    setActionLoading(`impersonate-${u.id}`);
+    try { await impersonate(u.id, restauranteId); } catch (err) { setError(getApiErrorMessage(err, 'Não foi possível iniciar a personificação.')); setActionLoading(null); }
   };
 
   const handleAprovar = (id: number) =>
@@ -461,6 +471,7 @@ function UsuariosInner() {
                           )}
                           {u.role !== 'SUPER_ADMIN' && (
                             <>
+                              {isSuperAdmin && u.ativo && u.aprovado && <Button size="sm" variant="outline-warning" onClick={() => void handleImpersonate(u)} disabled={!!actionLoading}>Personificar</Button>}
                               <Button size="sm" variant="outline-secondary" onClick={() => abrirEditar(u)} disabled={!!actionLoading} title="Editar">
                                 <FaEdit />
                               </Button>

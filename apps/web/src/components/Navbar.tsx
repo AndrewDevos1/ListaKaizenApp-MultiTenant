@@ -1,12 +1,14 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Navbar as BSNavbar, Nav, Container, Button } from 'react-bootstrap';
 import { useAuth } from '@/contexts/AuthContext';
 
 export default function AppNavbar() {
-  const { user, logout, isAdmin } = useAuth();
+  const { user, logout, isAdmin, endImpersonation } = useAuth();
+  const [endingImpersonation, setEndingImpersonation] = useState(false);
   const pathname = usePathname();
 
   if (!user) return null;
@@ -39,6 +41,7 @@ export default function AppNavbar() {
             )}
           </Nav>
           <Nav>
+            {user.impersonating && <Nav.Item className="d-flex align-items-center text-warning me-3" role="status">Personificação ativa <Button size="sm" variant="warning" className="ms-2" disabled={endingImpersonation} onClick={() => { setEndingImpersonation(true); void endImpersonation().catch(() => setEndingImpersonation(false)); }}>Retornar</Button></Nav.Item>}
             <Nav.Item className="d-flex align-items-center text-light me-3">
               {user.nome}
             </Nav.Item>

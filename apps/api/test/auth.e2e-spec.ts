@@ -173,6 +173,64 @@ describe('Auth and password reset (e2e)', () => {
       .resolves.toMatchObject({ usado: false });
   });
 
+  it('allows only SUPER_ADMIN to impersonate an active target in the explicit tenant, revokes the short session, and audits start/end', async () => {
+    const denied = await request(app.getHttpServer())
+      .post('/api/v1/auth/impersonation/start')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .send({ targetUserId: alvoA.id, restauranteId: restauranteA });
+    expect(denied.status).toBe(403);
+
+    const missingTenant = await request(app.getHttpServer())
+      .post('/api/v1/auth/impersonation/start')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ targetUserId: alvoA.id });
+    expect(missingTenant.status).toBe(400);
+
+    const started = await request(app.getHttpServer())
+      .post('/api/v1/auth/impersonation/start')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ targetUserId: alvoA.id, restauranteId: restauranteA });
+    expect(started.status).toBe(201);
+    expect(started.body.user).toMatchObject({ id: alvoA.id, restauranteId: restauranteA, impersonating: true });
+    expect(started.body.accessToken).toEqual(expect.any(String));
+    expect(started.text).not.toContain(senha);
+
+    await request(app.getHttpServer()).get('/api/v1/auth/profile')
+      .set('Authorization', `Bearer ${started.body.accessToken}`)
+      .expect(200)
+      .expect(({ body }) => expect(body).toMatchObject({ id: alvoA.id, restauranteId: restauranteA, impersonating: true }));
+
+    const activeSession = await prisma.impersonationSession.findFirstOrThrow({ where: { targetUserId: alvoA.id, endedAt: null } });
+    expect(activeSession).toMatchObject({ operatorId: expect.any(Number), restauranteId: restauranteA });
+    await expect(prisma.appLog.findFirst({ where: { acao: 'IMPERSONATION_STARTED', entidadeId: activeSession.id } })).resolves.not.toBeNull();
+
+    const chained = await request(app.getHttpServer())
+      .post('/api/v1/auth/impersonation/start')
+      .set('Authorization', `Bearer ${started.body.accessToken}`)
+      .send({ targetUserId: alvoB.id, restauranteId: restauranteB });
+    expect(chained.status).toBe(403);
+
+    const ended = await request(app.getHttpServer())
+      .post('/api/v1/auth/impersonation/end')
+      .set('Authorization', `Bearer ${started.body.accessToken}`)
+      .expect(201);
+    expect(ended.body.user).toMatchObject({ role: UserRole.SUPER_ADMIN, impersonating: false });
+    expect(ended.body.accessToken).toEqual(expect.any(String));
+
+    await request(app.getHttpServer()).get('/api/v1/auth/profile')
+      .set('Authorization', `Bearer ${started.body.accessToken}`)
+      .expect(401);
+    await expect(prisma.impersonationSession.findUniqueOrThrow({ where: { id: activeSession.id } })).resolves.toMatchObject({ endedAt: expect.any(Date), revokedAt: expect.any(Date) });
+    await expect(prisma.appLog.findFirst({ where: { acao: 'IMPERSONATION_ENDED', entidadeId: activeSession.id } })).resolves.not.toBeNull();
+
+    await prisma.usuario.update({ where: { id: alvoA.id }, data: { ativo: false } });
+    await request(app.getHttpServer())
+      .post('/api/v1/auth/impersonation/start')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ targetUserId: alvoA.id, restauranteId: restauranteA })
+      .expect(404);
+  });
+
   it('authenticates exact persisted email and case-sensitive username identifiers', async () => {
     await login(alvoA.email).expect(201);
     await login(alvoA.username).expect(201);

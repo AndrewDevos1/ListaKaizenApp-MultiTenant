@@ -3,6 +3,8 @@ import {
   ConflictException,
   UnauthorizedException,
   BadRequestException,
+  ForbiddenException,
+  NotFoundException,
 } from '@nestjs/common';
 import { Prisma, UserRole } from '@prisma/client';
 import { JwtService } from '@nestjs/jwt';
@@ -250,7 +252,43 @@ export class AuthService {
     };
   }
 
-  async getProfile(userId: number) {
+  private authResponse(user: { id: number; nome: string; email: string; role: UserRole; restauranteId: number | null; avatarUrl: string | null }, extras: Record<string, unknown> = {}) {
+    return {
+      accessToken: this.jwtService.sign({ sub: user.id, email: user.email, role: user.role, restauranteId: user.restauranteId, ...extras }, { expiresIn: extras.impersonationSessionId ? '15m' : undefined }),
+      user: { id: user.id, nome: user.nome, email: user.email, role: user.role, restauranteId: user.restauranteId, avatarUrl: user.avatarUrl, impersonating: Boolean(extras.impersonationSessionId) },
+    };
+  }
+
+  async startImpersonation(operatorId: number, targetUserId: number, restauranteId: number, impersonating = false) {
+    if (impersonating) throw new ForbiddenException('Personificação em cadeia não permitida');
+    return this.prisma.$transaction(async (tx) => {
+      const [operator, target] = await Promise.all([
+        tx.usuario.findUnique({ where: { id: operatorId } }),
+        tx.usuario.findFirst({ where: { id: targetUserId, restauranteId, ativo: true, aprovado: true } }),
+      ]);
+      if (!operator || operator.role !== UserRole.SUPER_ADMIN || !operator.ativo || !operator.aprovado) throw new ForbiddenException('Apenas SUPER_ADMIN ativo pode personificar');
+      if (!target || target.role === UserRole.SUPER_ADMIN) throw new NotFoundException('Usuário alvo não encontrado');
+      const expiresAt = new Date(Date.now() + 15 * 60_000);
+      const session = await tx.impersonationSession.create({ data: { operatorId, targetUserId, restauranteId, expiresAt } });
+      await tx.appLog.create({ data: { acao: 'IMPERSONATION_STARTED', entidade: 'ImpersonationSession', entidadeId: session.id, restauranteId, usuarioId: operatorId, detalhes: { targetUserId } } });
+      return this.authResponse(target, { impersonationSessionId: session.id, operatorId });
+    });
+  }
+
+  async endImpersonation(sessionId: number, operatorId: number) {
+    return this.prisma.$transaction(async (tx) => {
+      const session = await tx.impersonationSession.findFirst({ where: { id: sessionId, operatorId, endedAt: null, revokedAt: null } });
+      if (!session) throw new UnauthorizedException('Sessão de personificação inválida');
+      const operator = await tx.usuario.findFirst({ where: { id: operatorId, role: UserRole.SUPER_ADMIN, ativo: true, aprovado: true } });
+      if (!operator) throw new UnauthorizedException('Operador não encontrado');
+      const now = new Date();
+      await tx.impersonationSession.update({ where: { id: session.id }, data: { endedAt: now, revokedAt: now } });
+      await tx.appLog.create({ data: { acao: 'IMPERSONATION_ENDED', entidade: 'ImpersonationSession', entidadeId: session.id, restauranteId: session.restauranteId, usuarioId: operatorId, detalhes: { targetUserId: session.targetUserId } } });
+      return this.authResponse(operator);
+    });
+  }
+
+  async getProfile(userId: number, impersonating = false) {
     const user = await this.prisma.usuario.findUnique({
       where: { id: userId },
       include: { restaurante: true },
@@ -272,6 +310,7 @@ export class AuthService {
       restaurante: user.restaurante
         ? { id: user.restaurante.id, nome: user.restaurante.nome }
         : null,
+      impersonating,
       modulos: user.restaurante
         ? {
             moduloPonto: user.restaurante.moduloPonto,
