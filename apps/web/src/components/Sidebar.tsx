@@ -78,6 +78,7 @@ function createEmptyNavbarCustomizationState(): NavbarCustomizationState {
     [UserRole.SUPER_ADMIN]: { hiddenGroupIds: [], hiddenItemKeys: [] },
     [UserRole.ADMIN]: { hiddenGroupIds: [], hiddenItemKeys: [] },
     [UserRole.COLLABORATOR]: { hiddenGroupIds: [], hiddenItemKeys: [] },
+    [UserRole.SUPPLIER]: { hiddenGroupIds: [], hiddenItemKeys: [] },
     [UserRole.CONTADOR]: { hiddenGroupIds: [], hiddenItemKeys: [] },
   };
 }
@@ -691,13 +692,19 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
     items: [{ label: 'Funcionários', href: '/contador', icon: <FaUsersCog />, status: 'available' }],
   }], []);
 
+  const supplierMenuGroups = useMemo<MenuGroup[]>(() => [{
+    id: 'fornecedor',
+    label: 'FORNECEDOR',
+    items: [{ label: 'Catálogo', href: '/supplier', icon: <FaShoppingCart />, status: 'available' }],
+  }], []);
+
   const profileMenuGroup = useMemo<MenuGroup>(() => ({
     id: 'perfil',
     label: 'PERFIL',
     items: [
       {
         label: 'Editar Perfil',
-        href: roleIsAdmin ? '/admin/editar-perfil' : effectiveRole === UserRole.CONTADOR ? '/contador' : '/collaborator/perfil',
+        href: roleIsAdmin ? '/admin/editar-perfil' : effectiveRole === UserRole.CONTADOR ? '/contador' : effectiveRole === UserRole.SUPPLIER ? '/supplier' : '/collaborator/perfil',
         icon: <FaUserEdit />,
         status: 'available' as const,
       },
@@ -713,10 +720,10 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
    
   const allMenuGroups = useMemo(
     () => [
-      ...(roleIsAdmin ? adminMenuGroups : effectiveRole === UserRole.CONTADOR ? contadorMenuGroups : collaboratorMenuGroups),
+      ...(roleIsAdmin ? adminMenuGroups : effectiveRole === UserRole.CONTADOR ? contadorMenuGroups : effectiveRole === UserRole.SUPPLIER ? supplierMenuGroups : collaboratorMenuGroups),
       profileMenuGroup,
     ],
-    [roleIsAdmin, effectiveRole, adminMenuGroups, collaboratorMenuGroups, contadorMenuGroups, profileMenuGroup],
+    [roleIsAdmin, effectiveRole, adminMenuGroups, collaboratorMenuGroups, contadorMenuGroups, supplierMenuGroups, profileMenuGroup],
   );
 
   const activeCustomization = navbarCustomization[effectiveRole] ?? {
@@ -821,7 +828,9 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
         ? 'Administrador'
         : effectiveRole === UserRole.CONTADOR
           ? 'Contador'
-          : 'Colaborador';
+          : effectiveRole === UserRole.SUPPLIER
+            ? 'Fornecedor'
+            : 'Colaborador';
 
   if (!user) return null;
 
