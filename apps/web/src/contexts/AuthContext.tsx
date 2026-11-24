@@ -14,7 +14,7 @@ interface AuthContextType {
   user: AuthUser | null;
   loading: boolean;
   login: (identificador: string, senha: string, manterConectado?: boolean) => Promise<void>;
-  logout: () => void;
+  logout: () => Promise<void>;
   isAdmin: boolean;
   isSuperAdmin: boolean;
   updateAvatarUrl: (url: string | null) => void;
@@ -105,7 +105,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     window.location.href = '/admin/usuarios';
   }, [replaceAuth]);
 
-  const logout = useCallback(() => {
+  const logout = useCallback(async () => {
+    await api.post('/v1/auth/logout');
     invalidateTokenCache();
     localStorage.removeItem('accessToken');
     localStorage.removeItem('user');

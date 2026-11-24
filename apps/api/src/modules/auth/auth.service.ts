@@ -280,15 +280,26 @@ export class AuthService {
 
   async endImpersonation(sessionId: number, operatorId: number) {
     return this.prisma.$transaction(async (tx) => {
-      const session = await tx.impersonationSession.findFirst({ where: { id: sessionId, operatorId, endedAt: null, revokedAt: null } });
+      const session = await tx.impersonationSession.findFirst({ where: { id: sessionId, operatorId } });
       if (!session) throw new UnauthorizedException('Sessão de personificação inválida');
       const operator = await tx.usuario.findFirst({ where: { id: operatorId, role: UserRole.SUPER_ADMIN, ativo: true, aprovado: true } });
       if (!operator) throw new UnauthorizedException('Operador não encontrado');
       const now = new Date();
-      await tx.impersonationSession.update({ where: { id: session.id }, data: { endedAt: now, revokedAt: now } });
-      await tx.appLog.create({ data: { acao: 'IMPERSONATION_ENDED', entidade: 'ImpersonationSession', entidadeId: session.id, restauranteId: session.restauranteId, usuarioId: operatorId, detalhes: { targetUserId: session.targetUserId } } });
+      const revoked = await tx.impersonationSession.updateMany({
+        where: { id: session.id, endedAt: null, revokedAt: null },
+        data: { endedAt: now, revokedAt: now },
+      });
+      if (revoked.count) {
+        await tx.appLog.create({ data: { acao: 'IMPERSONATION_ENDED', entidade: 'ImpersonationSession', entidadeId: session.id, restauranteId: session.restauranteId, usuarioId: operatorId, detalhes: { targetUserId: session.targetUserId } } });
+      }
       return this.authResponse(operator);
     });
+  }
+
+  async logout(impersonationSessionId?: number, operatorId?: number) {
+    if (impersonationSessionId && operatorId) {
+      await this.endImpersonation(impersonationSessionId, operatorId);
+    }
   }
 
   async getProfile(userId: number, impersonating = false) {

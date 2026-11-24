@@ -4,12 +4,14 @@ import { PrismaClient, UserRole } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import * as request from 'supertest';
 import { AppModule } from '../src/app.module';
+import { AuthService } from '../src/modules/auth/auth.service';
 import { createSchemaName, prepareIsolatedDatabase, truncateAllTables } from './helpers/e2e-db';
 
 jest.setTimeout(120000);
 
 describe('Auth and password reset (e2e)', () => {
   let app: INestApplication;
+  let authService: AuthService;
   let prisma: PrismaClient;
   const schema = process.env.E2E_DB_SCHEMA || createSchemaName('e2e_auth');
   const senha = 'SenhaInicial#84';
@@ -30,6 +32,7 @@ describe('Auth and password reset (e2e)', () => {
     await prisma.$connect();
     await truncateAllTables(prisma);
     const moduleFixture: TestingModule = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    authService = moduleFixture.get(AuthService);
     app = moduleFixture.createNestApplication();
     app.setGlobalPrefix('api');
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
@@ -230,6 +233,52 @@ describe('Auth and password reset (e2e)', () => {
       .send({ targetUserId: alvoA.id, restauranteId: restauranteA })
       .expect(404);
     await prisma.usuario.update({ where: { id: alvoA.id }, data: { ativo: true } });
+  });
+
+  it('revokes an impersonation session on logout, rejects replay, and preserves normal logout', async () => {
+    const started = await request(app.getHttpServer())
+      .post('/api/v1/auth/impersonation/start')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ targetUserId: alvoA.id, restauranteId: restauranteA })
+      .expect(201);
+    const impersonationToken = started.body.accessToken;
+    const session = await prisma.impersonationSession.findFirstOrThrow({
+      where: { targetUserId: alvoA.id, endedAt: null },
+    });
+
+    await request(app.getHttpServer()).post('/api/v1/auth/logout')
+      .set('Authorization', `Bearer ${impersonationToken}`)
+      .expect(204);
+    await request(app.getHttpServer()).get('/api/v1/auth/profile')
+      .set('Authorization', `Bearer ${impersonationToken}`)
+      .expect(401);
+    await expect(prisma.impersonationSession.findUniqueOrThrow({ where: { id: session.id } }))
+      .resolves.toMatchObject({ endedAt: expect.any(Date), revokedAt: expect.any(Date) });
+    await expect(prisma.appLog.count({ where: { acao: 'IMPERSONATION_ENDED', entidadeId: session.id } })).resolves.toBe(1);
+
+    await request(app.getHttpServer()).post('/api/v1/auth/logout')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .expect(204);
+    await authService.logout(session.id, session.operatorId);
+    await expect(prisma.appLog.count({ where: { acao: 'IMPERSONATION_ENDED', entidadeId: session.id } })).resolves.toBe(1);
+    await request(app.getHttpServer()).get('/api/v1/auth/profile')
+      .set('Authorization', `Bearer ${adminAToken}`)
+      .expect(200);
+  });
+
+  it('rejects an impersonation token after its persisted session expires', async () => {
+    const started = await request(app.getHttpServer())
+      .post('/api/v1/auth/impersonation/start')
+      .set('Authorization', `Bearer ${superAdminToken}`)
+      .send({ targetUserId: alvoA.id, restauranteId: restauranteA })
+      .expect(201);
+    const session = await prisma.impersonationSession.findFirstOrThrow({
+      where: { targetUserId: alvoA.id, endedAt: null }, orderBy: { id: 'desc' },
+    });
+    await prisma.impersonationSession.update({ where: { id: session.id }, data: { expiresAt: new Date(Date.now() - 1) } });
+    await request(app.getHttpServer()).get('/api/v1/auth/profile')
+      .set('Authorization', `Bearer ${started.body.accessToken}`)
+      .expect(401);
   });
 
   it('authenticates exact persisted email and case-sensitive username identifiers', async () => {

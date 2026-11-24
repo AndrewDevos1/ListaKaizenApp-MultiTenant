@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Put, Delete, Body, UseGuards, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Controller, Post, Get, Put, Delete, Body, UseGuards, BadRequestException, ForbiddenException, HttpCode } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { UserRole } from '@prisma/client';
@@ -45,6 +45,14 @@ export class AuthController {
   endImpersonation(@CurrentUser() user: any) {
     if (!user.impersonationSessionId || !user.operatorId) throw new ForbiddenException('Nenhuma personificação ativa');
     return this.authService.endImpersonation(user.impersonationSessionId, user.operatorId);
+  }
+
+  @Post('logout')
+  @HttpCode(204)
+  @UseGuards(AuthGuard('jwt'))
+  @ApiBearerAuth()
+  async logout(@CurrentUser() user: any) {
+    await this.authService.logout(user.impersonationSessionId, user.operatorId);
   }
 
   @Get('profile')
