@@ -33,6 +33,7 @@ let falharAtribuicao = false;
 let falharExcecao = false;
 const excecoes = [];
 const excecaoMutacoes = [];
+let escalas = [];
 const atribuicoesModelo = [];
 const mutacoes = [];
 const logins = [];
@@ -72,7 +73,9 @@ function iniciarApi() {
       if (url.pathname === '/api/v1/admin/jornada-excecoes' && req.method === 'GET') return resposta(res, 200, excecoes);
       if (url.pathname === '/api/v1/admin/jornada-excecoes' && req.method === 'POST') { let body = ''; req.on('data', (chunk) => { body += chunk; }); return req.on('end', () => { const payload = JSON.parse(body); excecaoMutacoes.push(payload); if (falharExcecao) return resposta(res, 500, { message: 'offline' }); const row = { id: excecoes.length + 1, ...payload, entradaPrevista: payload.entradaPrevista ?? null, saidaPrevista: payload.saidaPrevista ?? null, canceladaEm: null, usuario: { nome: 'Ana' } }; excecoes.push(row); return resposta(res, 201, row); }); }
       if (url.pathname.startsWith('/api/v1/admin/jornada-excecoes/') && req.method === 'DELETE') { const row = excecoes.find((item) => item.id === Number(url.pathname.split('/').pop())); if (!row) return resposta(res, 404, { message: 'not found' }); row.canceladaEm = new Date().toISOString(); return resposta(res, 200, row); }
-      if (url.pathname === '/api/v1/admin/escalas-trabalho' || url.pathname === '/api/v1/admin/banco-horas/lancamentos') return resposta(res, 200, []);
+      if (url.pathname === '/api/v1/admin/escalas-trabalho' && req.method === 'GET') return resposta(res, 200, escalas);
+      if (url.pathname.startsWith('/api/v1/admin/escalas-trabalho/') && req.method === 'DELETE') { const index = escalas.findIndex((item) => item.id === Number(url.pathname.split('/').pop())); if (index < 0) return resposta(res, 404, { message: 'not found' }); const [cancelada] = escalas.splice(index, 1); const anterior = escalas.find((item) => item.usuario.id === cancelada.usuario.id); if (anterior) anterior.vigenciaFim = null; return resposta(res, 200, { restaurada: true }); }
+      if (url.pathname === '/api/v1/admin/banco-horas/lancamentos') return resposta(res, 200, []);
       if (url.pathname === '/api/v1/admin/espelho-ponto') return resposta(res, 200, { totais: { minutosRealizados: 480, minutosPrevistos: 480, saldoOperacionalMinutos: 0, diasPendentes: 0 } });
       if (url.pathname === '/api/v1/admin/espelho-ponto/resumo') return resposta(res, 200, { colaboradores: [{ usuarioId: 7, nome: 'Ana', pendente: false, minutosRealizados: 480, minutosPrevistos: 480, saldoOperacionalMinutos: 0, diasPendentes: 0 }] });
       if (url.pathname === '/api/v1/admin/ponto/batidas' && req.method === 'GET') return resposta(res, 200, batidas.filter((b) => b.usuarioId === Number(url.searchParams.get('usuarioId'))));
@@ -310,7 +313,7 @@ after(async () => {
 });
 
 beforeEach(async () => {
-  falharEspelho = false; falharBatidas = false; batidas = []; mutacoes.length = 0; logins.length = 0; conflitarPatch = false; falharAtribuicao = false; falharExcecao = false; excecoes.length = 0; excecaoMutacoes.length = 0; atribuicoesModelo.length = 0;
+  falharEspelho = false; falharBatidas = false; batidas = []; mutacoes.length = 0; logins.length = 0; conflitarPatch = false; falharAtribuicao = false; falharExcecao = false; excecoes.length = 0; excecaoMutacoes.length = 0; escalas = []; atribuicoesModelo.length = 0;
   await cdp.comando('Page.navigate', { url: `http://127.0.0.1:${webPort}/admin/ponto` });
   await esperarDom('Ponto e banco de horas');
   for (let i = 0; i < 100 && await avaliar("document.querySelector('#excecao-colaborador')?.options.length") < 2; i++) await new Promise((r) => setTimeout(r, 50));
@@ -393,6 +396,29 @@ test('registra trabalho, reutiliza chave após falha, lista e cancela exceção'
   assert.equal(excecaoMutacoes[0].chaveIdempotencia, excecaoMutacoes[1].chaveIdempotencia);
   await esperarDom('Trabalho 18:00–02:00');
   await clicar('button', 'Cancelar'); await esperarDom('Cancelada');
+});
+
+test('exceção mantém payload e estado da nova escala isolados', async () => {
+  await avaliar(`(() => { const set = (selector, value) => { const input = document.querySelector(selector); Object.getOwnPropertyDescriptor(input instanceof HTMLSelectElement ? HTMLSelectElement.prototype : HTMLInputElement.prototype, 'value').set.call(input, value); input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })); }; set('#escala-colaborador', '7'); set('#escala-vigencia', '2027-06-10'); set('#escala-entrada', '08:00'); set('#escala-saida', '17:00'); set('#excecao-colaborador', '7'); set('#excecao-data', '2027-06-11'); set('#excecao-entrada', '10:00'); set('#excecao-saida', '16:00'); })()`);
+  await new Promise((r) => setTimeout(r, 100));
+  await clicarReal('#excecao-registrar');
+  for (let i = 0; i < 50 && !excecaoMutacoes.length; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(excecaoMutacoes[0] && { usuarioId: excecaoMutacoes[0].usuarioId, data: excecaoMutacoes[0].data, entradaPrevista: excecaoMutacoes[0].entradaPrevista, saidaPrevista: excecaoMutacoes[0].saidaPrevista }, { usuarioId: 7, data: '2027-06-11', entradaPrevista: '10:00', saidaPrevista: '16:00' });
+  assert.deepEqual(await avaliar(`({ usuario: document.querySelector('#escala-colaborador').value, data: document.querySelector('#escala-vigencia').value, entrada: document.querySelector('#escala-entrada').value, saida: document.querySelector('#escala-saida').value })`), { usuario: '7', data: '2027-06-10', entrada: '08:00', saida: '17:00' });
+});
+
+test('cancelamento de escala futura restaura a escala anterior na UI', async () => {
+  escalas = [
+    { id: 1, nome: 'Anterior', usuario: { id: 7, nome: 'Ana' }, vigenciaInicio: '2027-06-01', vigenciaFim: '2027-06-09' },
+    { id: 2, nome: 'Futura', usuario: { id: 7, nome: 'Ana' }, vigenciaInicio: '2027-06-10', vigenciaFim: null },
+  ];
+  await cdp.comando('Page.navigate', { url: `http://127.0.0.1:${webPort}/admin/ponto` });
+  await esperarDom('Futura');
+  await avaliar(`(() => [...document.querySelectorAll('tbody tr')].find((row) => row.textContent.includes('Futura'))?.querySelector('button')?.click())()`);
+  for (let i = 0; i < 100 && escalas.some((escala) => escala.id === 2); i++) await new Promise((r) => setTimeout(r, 50));
+  await esperarDom('Escala futura cancelada; a escala anterior voltará a valer.');
+  assert.deepEqual(escalas, [{ id: 1, nome: 'Anterior', usuario: { id: 7, nome: 'Ana' }, vigenciaInicio: '2027-06-01', vigenciaFim: null }]);
+  assert.match(await avaliar(`(() => [...document.querySelectorAll('tbody tr')].find((row) => row.textContent.includes('Anterior'))?.textContent)()`), /Aberta/);
 });
 
 test('mostra erro quando a consulta real falha', async () => {
