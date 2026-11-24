@@ -66,7 +66,7 @@ export class EspelhoService {
 
   private apurarEspelho(competencia: string, registros: RegistroEspelho[], escalas: EscalaComDias[], atribuicoes: AtribuicaoComDias[], excecoes: ExcecaoEspelho[], atestados: AtestadoEspelho[], ausencias: AusenciaEspelho[], bancoHoras: BancoHorasEspelho[]) {
     const { inicio, fim } = competenciaMes(competencia);
-    const hoje = new Date(Date.now()).toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
+    const hoje = dataCivilSaoPaulo(new Date(Date.now()));
     const porDia = agruparRegistros(registros);
     const apurarDia = (data: string) => apurarDiaEspelho(data, porDia, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, hoje);
     const dias = diasDoMes(inicio, fim).map(apurarDia);
@@ -79,6 +79,7 @@ export class EspelhoService {
 }
 function competenciaMes(value: string) { if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) throw new BadRequestException('Competência inválida'); const inicio = new Date(`${value}-01T00:00:00.000Z`); return { inicio, fim: new Date(Date.UTC(inicio.getUTCFullYear(), inicio.getUTCMonth() + 1, 0)) }; }
 function dataCivil(data: Date) { return data.toISOString().slice(0, 10); }
+function dataCivilSaoPaulo(data: Date) { const partes = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(data); const valor = (tipo: Intl.DateTimeFormatPartTypes) => partes.find((parte) => parte.type === tipo)?.value; return `${valor('year')}-${valor('month')}-${valor('day')}`; }
 function dataUtc(data: string) { return new Date(`${data}T00:00:00.000Z`); }
 function diasDoMes(inicio: Date, fim: Date) { return diasDoIntervalo(dataCivil(inicio), dataCivil(fim)); }
 function diasDoIntervalo(inicio: string, fim: string) { const dias: string[] = []; for (let d = dataUtc(inicio); d <= dataUtc(fim); d = new Date(d.valueOf() + 86_400_000)) dias.push(dataCivil(d)); return dias; }
