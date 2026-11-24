@@ -18,6 +18,8 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Props
     if (!loading) {
       if (!user) {
         router.replace('/login');
+      } else if (user.role === 'SUPPLIER') {
+        router.replace('/supplier');
       } else if (requireAdmin && !isAdmin) {
         router.replace('/collaborator/listas');
       }
@@ -32,7 +34,7 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Props
     );
   }
 
-  if (requireAdmin && !isAdmin) {
+  if (user.role === 'SUPPLIER' || (requireAdmin && !isAdmin)) {
     return null;
   }
 
