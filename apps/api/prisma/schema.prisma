@@ -160,6 +160,7 @@ model Restaurante {
   escalasTrabalho                     EscalaTrabalho[]
   modelosJornada                      ModeloJornada[]
   atribuicoesJornada                  AtribuicaoJornada[]
+  lotesAtribuicaoJornada              LoteAtribuicaoJornada[]
   lancamentosBancoHoras               LancamentoBancoHoras[]
   classificacoesAusencia              ClassificacaoAusencia[]
   atestados                           Atestado[]
@@ -340,6 +341,7 @@ model ModeloJornada {
   criadoPor Usuario @relation("ModeloJornadaCriadoPor", fields: [criadoPorId], references: [id])
   dias DiaModeloJornada[]
   atribuicoes AtribuicaoJornada[]
+  @@index([restauranteId, nome, versao])
   @@index([restauranteId, ativo])
   @@map("modelos_jornada")
 }
@@ -375,6 +377,16 @@ model AtribuicaoJornada {
   @@unique([restauranteId, usuarioId, chaveIdempotencia])
   @@index([restauranteId, usuarioId, vigenciaInicio])
   @@map("atribuicoes_jornada")
+}
+model LoteAtribuicaoJornada {
+  id Int @id @default(autoincrement())
+  restauranteId Int @map("restaurante_id")
+  chaveIdempotencia String @map("chave_idempotencia") @db.VarChar(120)
+  payloadHash String @map("payload_hash") @db.Char(64)
+  criadoEm DateTime @default(now()) @map("criado_em")
+  restaurante Restaurante @relation(fields: [restauranteId], references: [id])
+  @@unique([restauranteId, chaveIdempotencia])
+  @@map("lotes_atribuicao_jornada")
 }
 model DiaAtribuicaoJornada {
   id Int @id @default(autoincrement())

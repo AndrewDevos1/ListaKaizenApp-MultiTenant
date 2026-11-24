@@ -3,7 +3,8 @@ import { JornadaModelosService } from './jornada-modelos.service';
 describe('JornadaModelosService', () => {
   const prisma = {
     modeloJornada: { create: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
-    atribuicaoJornada: { findFirst: jest.fn(), create: jest.fn() },
+    loteAtribuicaoJornada: { findUnique: jest.fn(), create: jest.fn() },
+    atribuicaoJornada: { findFirst: jest.fn(), findMany: jest.fn(), create: jest.fn() },
     usuario: { findMany: jest.fn() },
     appLog: { create: jest.fn() },
     $transaction: jest.fn(),
@@ -13,7 +14,7 @@ describe('JornadaModelosService', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     prisma.$transaction.mockImplementation((callback: (tx: any) => unknown) => callback({
-      modeloJornada: prisma.modeloJornada, atribuicaoJornada: prisma.atribuicaoJornada,
+      modeloJornada: prisma.modeloJornada, loteAtribuicaoJornada: prisma.loteAtribuicaoJornada, atribuicaoJornada: prisma.atribuicaoJornada,
       usuario: prisma.usuario, appLog: prisma.appLog,
     }));
   });
@@ -35,6 +36,11 @@ describe('JornadaModelosService', () => {
     await expect(service.atribuir(3, 10, { modeloId: 9, usuarioIds: [7, 8, 9], vigenciaInicio: '2026-11-01', chaveIdempotencia: 'lote-1' })).resolves.toHaveLength(3);
     expect(prisma.atribuicaoJornada.create).toHaveBeenCalledTimes(3);
     expect(prisma.atribuicaoJornada.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ modeloVersao: 2, dias: { create: [expect.objectContaining({ entradaPrevista: '08:00', intervaloInicio: '12:00' })] } }) }));
+  });
+
+  it('rejeita replay de chave idempotente com payload diferente', async () => {
+    prisma.loteAtribuicaoJornada.findUnique.mockResolvedValue({ payloadHash: 'outro-payload' });
+    await expect(service.atribuir(3, 10, { modeloId: 10, usuarioIds: [7], vigenciaInicio: '2026-11-01', chaveIdempotencia: 'lote-1' })).rejects.toThrow('Chave de idempotência');
   });
 
   it('rejeita lote inteiro quando um colaborador não é elegível', async () => {

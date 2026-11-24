@@ -67,3 +67,15 @@ ALTER TABLE "atribuicoes_jornada" ADD CONSTRAINT "atribuicoes_jornada_sem_sobrep
   "usuario_id" WITH =,
   daterange("vigencia_inicio", COALESCE("vigencia_fim" + 1, 'infinity'::date), '[)') WITH &&
 );
+
+CREATE TABLE "lotes_atribuicao_jornada" (
+  "id" SERIAL NOT NULL,
+  "restaurante_id" INTEGER NOT NULL,
+  "chave_idempotencia" VARCHAR(120) NOT NULL,
+  "payload_hash" CHAR(64) NOT NULL,
+  "criado_em" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT "lotes_atribuicao_jornada_pkey" PRIMARY KEY ("id"),
+  CONSTRAINT "lotes_atribuicao_jornada_restaurante_id_chave_idempotencia_key" UNIQUE ("restaurante_id", "chave_idempotencia"),
+  CONSTRAINT "lotes_atribuicao_jornada_restaurante_id_fkey" FOREIGN KEY ("restaurante_id") REFERENCES "restaurantes"("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+CREATE INDEX "modelos_jornada_restaurante_id_nome_versao_idx" ON "modelos_jornada"("restaurante_id", "nome", "versao");
