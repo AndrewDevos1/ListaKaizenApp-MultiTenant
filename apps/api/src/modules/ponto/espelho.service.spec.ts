@@ -24,6 +24,24 @@ describe('EspelhoService', () => {
     expect(espelho.semanas).toContainEqual(expect.objectContaining({ inicio: '2026-10-26', fim: '2026-11-01', pendente: true, saldoOperacionalMinutos: null }));
   });
 
+  it('agrupa datas civis em São Paulo na fronteira e à meia-noite persistida', async () => {
+    prisma.registroPonto.findMany.mockResolvedValue([
+      { tipo: 'ENTRADA', registradoEm: new Date('2026-11-03T10:00:00Z'), dataOperacional: new Date('2026-11-03T02:30:00Z') },
+      { tipo: 'SAIDA', registradoEm: new Date('2026-11-03T11:00:00Z'), dataOperacional: new Date('2026-11-03T02:30:00Z') },
+      { tipo: 'ENTRADA', registradoEm: new Date('2026-11-03T12:00:00Z'), dataOperacional: new Date('2026-11-03T03:00:00Z') },
+      { tipo: 'SAIDA', registradoEm: new Date('2026-11-03T13:00:00Z'), dataOperacional: new Date('2026-11-03T03:00:00Z') },
+    ]);
+    prisma.escalaTrabalho.findMany.mockResolvedValue([{ vigenciaInicio: new Date('2026-11-01T03:00:00Z'), vigenciaFim: null, dias: [
+      { diaSemana: 1, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00', toleranciaMinutos: 0 },
+      { diaSemana: 2, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00', toleranciaMinutos: 0 },
+    ] }]);
+
+    const espelho = await service.consultar(3, 7, '2026-11');
+
+    expect(espelho.dias).toContainEqual(expect.objectContaining({ data: '2026-11-02', minutosRealizados: 60 }));
+    expect(espelho.dias).toContainEqual(expect.objectContaining({ data: '2026-11-03', minutosRealizados: 60 }));
+  });
+
   it('calcula horas realizadas, previstas e pendência sem mutar dados', async () => {
     prisma.registroPonto.findMany.mockResolvedValue([
       { tipo: 'ENTRADA', registradoEm: new Date('2026-11-03T11:00:00Z'), dataOperacional: new Date('2026-11-03T00:00:00Z') },

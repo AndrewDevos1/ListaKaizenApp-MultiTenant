@@ -48,7 +48,7 @@ export class EspelhoService {
 
   async consultar(restauranteId: number, usuarioId: number, competencia: string) {
     const { inicio, fim } = competenciaMes(competencia);
-    const [registros, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras] = await this.consultarDados(restauranteId, usuarioId, dataUtc(segunda(dataCivil(inicio))), dataUtc(domingo(dataCivil(fim))));
+    const [registros, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras] = await this.consultarDados(restauranteId, usuarioId, dataUtc(segunda(dataIso(inicio))), dataUtc(domingo(dataIso(fim))));
     return this.apurarEspelho(competencia, registros, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras);
   }
 
@@ -66,23 +66,23 @@ export class EspelhoService {
 
   private apurarEspelho(competencia: string, registros: RegistroEspelho[], escalas: EscalaComDias[], atribuicoes: AtribuicaoComDias[], excecoes: ExcecaoEspelho[], atestados: AtestadoEspelho[], ausencias: AusenciaEspelho[], bancoHoras: BancoHorasEspelho[]) {
     const { inicio, fim } = competenciaMes(competencia);
-    const hoje = dataCivilSaoPaulo(new Date(Date.now()));
+    const hoje = dataCivil(new Date(Date.now()));
     const porDia = agruparRegistros(registros);
     const apurarDia = (data: string) => apurarDiaEspelho(data, porDia, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, hoje);
     const dias = diasDoMes(inicio, fim).map(apurarDia);
     const concluidos = dias.filter((dia) => !dia.pendente && (dia.batidas.length > 0 || dia.minutosAbonados > 0 || dia.minutosBancoHoras !== 0 || dia.classificacao));
-    const semanas = apurarSemanas(diasDoIntervalo(segunda(dataCivil(inicio)), domingo(dataCivil(fim))).map(apurarDia), hoje);
+    const semanas = apurarSemanas(diasDoIntervalo(segunda(dataIso(inicio)), domingo(dataIso(fim))).map(apurarDia), hoje);
     return { competencia, dias, semanas, totais: {
       minutosRealizados: concluidos.reduce((t, d) => t + d.minutosRealizados, 0), minutosAbonados: concluidos.reduce((t, d) => t + d.minutosAbonados, 0), minutosBancoHoras: concluidos.reduce((t, d) => t + d.minutosBancoHoras, 0), minutosPrevistos: concluidos.reduce((t, d) => t + d.minutosPrevistos, 0), saldoOperacionalMinutos: concluidos.reduce((t, d) => t + (d.saldoOperacionalMinutos ?? 0), 0), diasPendentes: dias.filter((d) => d.pendente).length,
     } };
   }
 }
 function competenciaMes(value: string) { if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(value)) throw new BadRequestException('Competência inválida'); const inicio = new Date(`${value}-01T00:00:00.000Z`); return { inicio, fim: new Date(Date.UTC(inicio.getUTCFullYear(), inicio.getUTCMonth() + 1, 0)) }; }
-function dataCivil(data: Date) { return data.toISOString().slice(0, 10); }
-function dataCivilSaoPaulo(data: Date) { const partes = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(data); const valor = (tipo: Intl.DateTimeFormatPartTypes) => partes.find((parte) => parte.type === tipo)?.value; return `${valor('year')}-${valor('month')}-${valor('day')}`; }
+function dataCivil(data: Date) { if (data.getUTCHours() === 0 && data.getUTCMinutes() === 0 && data.getUTCSeconds() === 0 && data.getUTCMilliseconds() === 0) return dataIso(data); const partes = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(data); const valor = (tipo: Intl.DateTimeFormatPartTypes) => partes.find((parte) => parte.type === tipo)?.value; return `${valor('year')}-${valor('month')}-${valor('day')}`; }
 function dataUtc(data: string) { return new Date(`${data}T00:00:00.000Z`); }
-function diasDoMes(inicio: Date, fim: Date) { return diasDoIntervalo(dataCivil(inicio), dataCivil(fim)); }
-function diasDoIntervalo(inicio: string, fim: string) { const dias: string[] = []; for (let d = dataUtc(inicio); d <= dataUtc(fim); d = new Date(d.valueOf() + 86_400_000)) dias.push(dataCivil(d)); return dias; }
+function diasDoMes(inicio: Date, fim: Date) { return diasDoIntervalo(dataIso(inicio), dataIso(fim)); }
+function dataIso(data: Date) { return `${data.getUTCFullYear()}-${String(data.getUTCMonth() + 1).padStart(2, '0')}-${String(data.getUTCDate()).padStart(2, '0')}`; }
+function diasDoIntervalo(inicio: string, fim: string) { const dias: string[] = []; for (let d = dataUtc(inicio); d <= dataUtc(fim); d = new Date(d.valueOf() + 86_400_000)) dias.push(dataIso(d)); return dias; }
 function weekday(data: string) { return new Date(`${data}T00:00:00.000Z`).getUTCDay(); }
 type JornadaDia = { diaSemana: number; trabalha: boolean; entradaPrevista: string | null; saidaPrevista: string | null; toleranciaMinutos: number; intervaloInicio?: string | null; intervaloFim?: string | null };
 type EscalaComDias = { usuarioId: number; vigenciaInicio: Date; vigenciaFim: Date | null; dias: JornadaDia[] };
