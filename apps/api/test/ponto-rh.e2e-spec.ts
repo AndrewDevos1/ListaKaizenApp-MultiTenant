@@ -636,7 +636,7 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
     await prisma.escalaTrabalho.create({ data: { usuarioId: cb.u.id, restauranteId: B.id, nome: 'Calendário B', vigenciaInicio: new Date('2026-11-01T00:00:00Z'), criadoPorId: adminAId, dias: { create: dias } } });
     expect((await post(adminA, '/admin/jornada-excecoes', { usuarioId: ca.u.id, data: '2026-11-04', trabalha: true, entradaPrevista: '09:00', saidaPrevista: '18:00', chaveIdempotencia: 'j12-excecao' })).status).toBe(201);
     expect((await post(adminA, '/admin/jornada-excecoes', { usuarioId: ca.u.id, data: '2026-11-05', trabalha: false, chaveIdempotencia: 'j12-folga' })).status).toBe(201);
-    await prisma.classificacaoAusencia.create({ data: { restauranteId: A.id, usuarioId: ca.u.id, data: new Date('2026-11-05T00:00:00Z'), tipo: 'FOLGA', classificadoPorId: adminAId } });
+    await prisma.classificacaoAusencia.createMany({ data: [{ restauranteId: A.id, usuarioId: ca.u.id, data: new Date('2026-11-04T00:00:00Z'), tipo: 'FALTA', classificadoPorId: adminAId }, { restauranteId: A.id, usuarioId: ca.u.id, data: new Date('2026-11-05T00:00:00Z'), tipo: 'FOLGA', classificadoPorId: adminAId }] });
     expect((await batida(ca.token, '2026-11-03T11:00:00Z', { tipo: 'ENTRADA' })).status).toBe(201);
     expect((await batida(ca.token, '2026-11-03T20:00:00Z', { tipo: 'SAIDA' })).status).toBe(201);
     const antes = await prisma.registroPonto.count();
@@ -646,7 +646,7 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
     expect(proprio.body.colaboradores.map((item: any) => item.usuarioId)).not.toContain(cb.u.id);
     const calendario = proprio.body.colaboradores.find((item: any) => item.usuarioId === ca.u.id);
     expect(calendario.dias.find((item: any) => item.data === '2026-11-03')).toMatchObject({ minutosPrevistos: 540, minutosRealizados: 540, pendente: false, fonteJornada: { tipo: 'MODELO', modeloId: modelo.body.id, versao: 1 }, vigencia: { inicio: '2026-11-01', fim: null } });
-    expect(calendario.dias.find((item: any) => item.data === '2026-11-04')).toMatchObject({ minutosPrevistos: 540, excecao: true, pendente: false });
+    expect(calendario.dias.find((item: any) => item.data === '2026-11-04')).toMatchObject({ minutosPrevistos: 540, excecao: true, pendente: false, conflitos: { ativo: true, motivos: ['EXCECAO_INCOMPATIVEL_COM_AUSENCIA'] } });
     expect(calendario.dias.find((item: any) => item.data === '2026-11-05')).toMatchObject({ minutosPrevistos: 0, excecao: true, classificacao: { tipo: 'FOLGA' } });
     expect(calendario.dias.find((item: any) => item.data === '2026-11-07')).toMatchObject({ minutosPrevistos: 480, overnight: true });
     expect(await prisma.registroPonto.count()).toBe(antes);
@@ -661,6 +661,7 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
     const superC = await get(superT, `/admin/espelho-ponto/calendario?competencia=2026-11&restauranteId=${C.id}`);
     expect([superSemTenant.status, superA.status, superC.status]).toEqual([403, 200, 403]);
     expect(superA.body.colaboradores.map((item: any) => item.usuarioId)).toContain(ca.u.id);
+    expect(superA.body.colaboradores.find((item: any) => item.usuarioId === ca.u.id).dias.find((item: any) => item.data === '2026-11-04').conflitos).toEqual({ ativo: true, motivos: ['EXCECAO_INCOMPATIVEL_COM_AUSENCIA'] });
   });
 
   it('J6 governança: módulo desativado bloqueia API, preserva dados, AppLog auditável, SUPER_ADMIN respeita tenant', async () => {
