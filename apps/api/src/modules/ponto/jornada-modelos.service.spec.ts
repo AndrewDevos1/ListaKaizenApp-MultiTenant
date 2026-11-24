@@ -1,0 +1,47 @@
+import { JornadaModelosService } from './jornada-modelos.service';
+
+describe('JornadaModelosService', () => {
+  const prisma = {
+    modeloJornada: { create: jest.fn(), findFirst: jest.fn(), update: jest.fn() },
+    atribuicaoJornada: { findFirst: jest.fn(), create: jest.fn() },
+    usuario: { findMany: jest.fn() },
+    appLog: { create: jest.fn() },
+    $transaction: jest.fn(),
+  } as any;
+  const service = new JornadaModelosService(prisma);
+
+  beforeEach(() => {
+    jest.resetAllMocks();
+    prisma.$transaction.mockImplementation((callback: (tx: any) => unknown) => callback({
+      modeloJornada: prisma.modeloJornada, atribuicaoJornada: prisma.atribuicaoJornada,
+      usuario: prisma.usuario, appLog: prisma.appLog,
+    }));
+  });
+
+  it('cria modelo noturno com intervalo planejado sem descontar horas previstas', async () => {
+    prisma.modeloJornada.create.mockResolvedValue({ id: 9, versao: 1 });
+    await expect(service.criarModelo(3, 10, {
+      nome: 'Noturno', dias: [{ diaSemana: 1, trabalha: true, entradaPrevista: '18:00', saidaPrevista: '02:00', intervaloInicio: '22:00', intervaloFim: '23:00' }],
+    })).resolves.toMatchObject({ id: 9 });
+    expect(prisma.modeloJornada.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ restauranteId: 3, versao: 1 }) }));
+  });
+
+  it('atribui lote idempotente e preserva snapshot do modelo', async () => {
+    const modelo = { id: 9, restauranteId: 3, ativo: true, versao: 2, dias: [{ diaSemana: 1, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00', intervaloInicio: '12:00', intervaloFim: '13:00' }] };
+    prisma.modeloJornada.findFirst.mockResolvedValue(modelo);
+    prisma.usuario.findMany.mockResolvedValue([{ id: 7 }, { id: 8 }, { id: 9 }]);
+    prisma.atribuicaoJornada.findFirst.mockResolvedValue(null);
+    prisma.atribuicaoJornada.create.mockResolvedValue({ id: 1 });
+    await expect(service.atribuir(3, 10, { modeloId: 9, usuarioIds: [7, 8, 9], vigenciaInicio: '2026-11-01', chaveIdempotencia: 'lote-1' })).resolves.toHaveLength(3);
+    expect(prisma.atribuicaoJornada.create).toHaveBeenCalledTimes(3);
+    expect(prisma.atribuicaoJornada.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ modeloVersao: 2, dias: { create: [expect.objectContaining({ entradaPrevista: '08:00', intervaloInicio: '12:00' })] } }) }));
+  });
+
+  it('rejeita lote inteiro quando um colaborador não é elegível', async () => {
+    prisma.modeloJornada.findFirst.mockResolvedValue({ id: 9, restauranteId: 3, ativo: true, versao: 1, dias: [] });
+    prisma.atribuicaoJornada.findFirst.mockResolvedValue(null);
+    prisma.usuario.findMany.mockResolvedValue([{ id: 7 }]);
+    await expect(service.atribuir(3, 10, { modeloId: 9, usuarioIds: [7, 8], vigenciaInicio: '2026-11-01', chaveIdempotencia: 'lote-2' })).rejects.toThrow('Colaboradores inválidos');
+    expect(prisma.atribuicaoJornada.create).not.toHaveBeenCalled();
+  });
+});

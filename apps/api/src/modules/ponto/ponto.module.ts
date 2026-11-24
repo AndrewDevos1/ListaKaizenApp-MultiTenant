@@ -12,11 +12,13 @@ import { BancoHorasService } from './banco-horas.service';
 import { PontoCorrecoesController } from './ponto-correcoes.controller';
 import { PontoCorrecoesService } from './ponto-correcoes.service';
 import { PontoCorrecoesTenantGuard } from './ponto-correcoes-tenant.guard';
+import { JornadaModelosController } from './jornada-modelos.controller';
+import { JornadaModelosService } from './jornada-modelos.service';
 
 @Module({
   imports: [RestaurantesModule],
-  controllers: [PontoController, EscalaController, EspelhoController, EspelhoRhController, BancoHorasController, BancoHorasColaboradorController, PontoCorrecoesController],
-  providers: [PontoService, EscalaService, EspelhoService, BancoHorasService, PontoCorrecoesService, PontoCorrecoesTenantGuard],
+  controllers: [PontoController, EscalaController, EspelhoController, EspelhoRhController, BancoHorasController, BancoHorasColaboradorController, PontoCorrecoesController, JornadaModelosController],
+  providers: [PontoService, EscalaService, EspelhoService, BancoHorasService, PontoCorrecoesService, PontoCorrecoesTenantGuard, JornadaModelosService],
   exports: [EspelhoService],
 })
 export class PontoModule {}

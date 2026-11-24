@@ -158,6 +158,8 @@ model Restaurante {
   registrosPonto                      RegistroPonto[]
   correcoesPonto                      CorrecaoPonto[]
   escalasTrabalho                     EscalaTrabalho[]
+  modelosJornada                      ModeloJornada[]
+  atribuicoesJornada                  AtribuicaoJornada[]
   lancamentosBancoHoras               LancamentoBancoHoras[]
   classificacoesAusencia              ClassificacaoAusencia[]
   atestados                           Atestado[]
@@ -231,6 +233,9 @@ model Usuario {
   correcoesPontoFeitas                CorrecaoPonto[]                      @relation("CorrecaoPontoAtor")
   escalasTrabalho                     EscalaTrabalho[]
   escalasTrabalhoCriadas              EscalaTrabalho[]                     @relation("EscalaTrabalhoCriadaPor")
+  modelosJornadaCriados               ModeloJornada[]                      @relation("ModeloJornadaCriadoPor")
+  atribuicoesJornada                  AtribuicaoJornada[]
+  atribuicoesJornadaCriadas           AtribuicaoJornada[]                  @relation("AtribuicaoJornadaCriadaPor")
   lancamentosBancoHoras               LancamentoBancoHoras[]               @relation("LancamentoBancoHorasUsuario")
   lancamentosBancoHorasFeitos         LancamentoBancoHoras[]               @relation("LancamentoBancoHorasCriadoPor")
   classificacoesAusencia              ClassificacaoAusencia[]              @relation("AusenciaUsuario")
@@ -320,6 +325,69 @@ model DiaEscalaTrabalho {
 
   @@unique([escalaId, diaSemana])
   @@map("dias_escala_trabalho")
+}
+
+model ModeloJornada {
+  id Int @id @default(autoincrement())
+  restauranteId Int @map("restaurante_id")
+  criadoPorId Int @map("criado_por_id")
+  nome String @db.VarChar(120)
+  versao Int @default(1)
+  ativo Boolean @default(true)
+  criadoEm DateTime @default(now()) @map("criado_em")
+  atualizadoEm DateTime @updatedAt @map("atualizado_em")
+  restaurante Restaurante @relation(fields: [restauranteId], references: [id])
+  criadoPor Usuario @relation("ModeloJornadaCriadoPor", fields: [criadoPorId], references: [id])
+  dias DiaModeloJornada[]
+  atribuicoes AtribuicaoJornada[]
+  @@index([restauranteId, ativo])
+  @@map("modelos_jornada")
+}
+model DiaModeloJornada {
+  id Int @id @default(autoincrement())
+  modeloId Int @map("modelo_id")
+  diaSemana Int @map("dia_semana")
+  trabalha Boolean @default(false)
+  entradaPrevista String? @map("entrada_prevista") @db.VarChar(5)
+  saidaPrevista String? @map("saida_prevista") @db.VarChar(5)
+  intervaloInicio String? @map("intervalo_inicio") @db.VarChar(5)
+  intervaloFim String? @map("intervalo_fim") @db.VarChar(5)
+  modelo ModeloJornada @relation(fields: [modeloId], references: [id], onDelete: Cascade)
+  @@unique([modeloId, diaSemana])
+  @@map("dias_modelo_jornada")
+}
+model AtribuicaoJornada {
+  id Int @id @default(autoincrement())
+  restauranteId Int @map("restaurante_id")
+  usuarioId Int @map("usuario_id")
+  modeloId Int @map("modelo_id")
+  modeloVersao Int @map("modelo_versao")
+  vigenciaInicio DateTime @map("vigencia_inicio") @db.Date
+  vigenciaFim DateTime? @map("vigencia_fim") @db.Date
+  chaveIdempotencia String @map("chave_idempotencia") @db.VarChar(120)
+  criadoPorId Int @map("criado_por_id")
+  criadoEm DateTime @default(now()) @map("criado_em")
+  restaurante Restaurante @relation(fields: [restauranteId], references: [id])
+  usuario Usuario @relation(fields: [usuarioId], references: [id])
+  modelo ModeloJornada @relation(fields: [modeloId], references: [id])
+  criadoPor Usuario @relation("AtribuicaoJornadaCriadaPor", fields: [criadoPorId], references: [id])
+  dias DiaAtribuicaoJornada[]
+  @@unique([restauranteId, usuarioId, chaveIdempotencia])
+  @@index([restauranteId, usuarioId, vigenciaInicio])
+  @@map("atribuicoes_jornada")
+}
+model DiaAtribuicaoJornada {
+  id Int @id @default(autoincrement())
+  atribuicaoId Int @map("atribuicao_id")
+  diaSemana Int @map("dia_semana")
+  trabalha Boolean @default(false)
+  entradaPrevista String? @map("entrada_prevista") @db.VarChar(5)
+  saidaPrevista String? @map("saida_prevista") @db.VarChar(5)
+  intervaloInicio String? @map("intervalo_inicio") @db.VarChar(5)
+  intervaloFim String? @map("intervalo_fim") @db.VarChar(5)
+  atribuicao AtribuicaoJornada @relation(fields: [atribuicaoId], references: [id], onDelete: Cascade)
+  @@unique([atribuicaoId, diaSemana])
+  @@map("dias_atribuicao_jornada")
 }
 
 model LancamentoBancoHoras {
