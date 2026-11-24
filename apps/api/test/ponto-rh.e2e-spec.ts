@@ -622,23 +622,33 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
     expect(espelho.body.dias.find((x: any) => x.data === '2026-12-11')).toMatchObject({ minutosPrevistos: 540 });
   });
 
-  it('J12 calendário: tenants, RBAC, módulo, SUPER_ADMIN e pendência sem mutação', async () => {
-    mover('2026-11-04T12:00:00Z');
+  it('J12 calendário: planejado x realizado, modelo/vigência, exceção, folga, overnight, conflitos, filtros, tenants, RBAC, módulo e SUPER_ADMIN', async () => {
+    mover('2026-10-01T12:00:00Z');
     const areaA = await prisma.area.create({ data: { nome: 'Área Calendário A', restauranteId: A.id } });
     const areaB = await prisma.area.create({ data: { nome: 'Área Calendário B', restauranteId: B.id } });
     const ca = await colaborador('Colab Calendário A', A.id);
     const cb = await colaborador('Colab Calendário B', B.id);
     await prisma.areaColaborador.createMany({ data: [{ areaId: areaA.id, usuarioId: ca.u.id }, { areaId: areaB.id, usuarioId: cb.u.id }] });
-    await prisma.escalaTrabalho.createMany({ data: [{ usuarioId: ca.u.id, restauranteId: A.id, nome: 'Calendário A', vigenciaInicio: new Date('2026-11-01T00:00:00Z'), criadoPorId: adminAId }, { usuarioId: cb.u.id, restauranteId: B.id, nome: 'Calendário B', vigenciaInicio: new Date('2026-11-01T00:00:00Z'), criadoPorId: adminAId }] });
-    const escalas = await prisma.escalaTrabalho.findMany({ where: { usuarioId: { in: [ca.u.id, cb.u.id] } } });
-    await prisma.diaEscalaTrabalho.createMany({ data: escalas.flatMap((escala) => [1, 2, 3, 4, 5].map((diaSemana) => ({ escalaId: escala.id, diaSemana, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00', toleranciaMinutos: 0 }))) });
+    const dias = [1, 2, 3, 4, 5].map((diaSemana) => ({ diaSemana, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00' }));
+    const modelo = await post(adminA, '/admin/modelos-jornada', { nome: 'Calendário Modelo', dias: [...dias, { diaSemana: 6, trabalha: true, entradaPrevista: '18:00', saidaPrevista: '02:00' }] });
+    expect(modelo.status).toBe(201);
+    expect((await post(adminA, '/admin/modelos-jornada/atribuicoes', { modeloId: modelo.body.id, usuarioIds: [ca.u.id], vigenciaInicio: '2026-11-01', chaveIdempotencia: 'j12-modelo' })).status).toBe(201);
+    await prisma.escalaTrabalho.create({ data: { usuarioId: cb.u.id, restauranteId: B.id, nome: 'Calendário B', vigenciaInicio: new Date('2026-11-01T00:00:00Z'), criadoPorId: adminAId, dias: { create: dias } } });
+    expect((await post(adminA, '/admin/jornada-excecoes', { usuarioId: ca.u.id, data: '2026-11-04', trabalha: true, entradaPrevista: '09:00', saidaPrevista: '18:00', chaveIdempotencia: 'j12-excecao' })).status).toBe(201);
+    expect((await post(adminA, '/admin/jornada-excecoes', { usuarioId: ca.u.id, data: '2026-11-05', trabalha: false, chaveIdempotencia: 'j12-folga' })).status).toBe(201);
+    await prisma.classificacaoAusencia.create({ data: { restauranteId: A.id, usuarioId: ca.u.id, data: new Date('2026-11-05T00:00:00Z'), tipo: 'FOLGA', classificadoPorId: adminAId } });
     expect((await batida(ca.token, '2026-11-03T11:00:00Z', { tipo: 'ENTRADA' })).status).toBe(201);
+    expect((await batida(ca.token, '2026-11-03T20:00:00Z', { tipo: 'SAIDA' })).status).toBe(201);
     const antes = await prisma.registroPonto.count();
     const proprio = await get(adminA, '/admin/espelho-ponto/calendario?competencia=2026-11');
     expect(proprio.status).toBe(200);
-    expect(proprio.body.colaboradores.map((item: any) => item.usuarioId)).toContain(ca.u.id);
+    expect(proprio.body.colaboradores.map((item: any) => item.usuarioId)).toEqual(expect.arrayContaining([ca.u.id]));
     expect(proprio.body.colaboradores.map((item: any) => item.usuarioId)).not.toContain(cb.u.id);
-    expect(proprio.body.colaboradores.find((item: any) => item.usuarioId === ca.u.id).dias.find((item: any) => item.data === '2026-11-03')).toMatchObject({ pendente: true, minutosPrevistos: 540 });
+    const calendario = proprio.body.colaboradores.find((item: any) => item.usuarioId === ca.u.id);
+    expect(calendario.dias.find((item: any) => item.data === '2026-11-03')).toMatchObject({ minutosPrevistos: 540, minutosRealizados: 540, pendente: false, fonteJornada: { tipo: 'MODELO', modeloId: modelo.body.id, versao: 1 }, vigencia: { inicio: '2026-11-01', fim: null } });
+    expect(calendario.dias.find((item: any) => item.data === '2026-11-04')).toMatchObject({ minutosPrevistos: 540, excecao: true, pendente: false });
+    expect(calendario.dias.find((item: any) => item.data === '2026-11-05')).toMatchObject({ minutosPrevistos: 0, excecao: true, classificacao: { tipo: 'FOLGA' } });
+    expect(calendario.dias.find((item: any) => item.data === '2026-11-07')).toMatchObject({ minutosPrevistos: 480, overnight: true });
     expect(await prisma.registroPonto.count()).toBe(antes);
     const area = await get(adminA, `/admin/espelho-ponto/calendario?competencia=2026-11&areaId=${areaA.id}`);
     const externo = await get(adminA, `/admin/espelho-ponto/calendario?competencia=2026-11&usuarioId=${cb.u.id}`);
