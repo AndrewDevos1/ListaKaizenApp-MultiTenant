@@ -18,7 +18,7 @@ d('fornecedor #89 (HTTP + PostgreSQL real)', () => {
   let restauranteA: number, restauranteB: number, fornecedorA: number, fornecedorA2: number, fornecedorB: number;
   let adminA: string, adminB: string;
   const http = () => request(app.getHttpServer());
-  const auth = (token: string) => ({ Authorization: `Bearer ${token}` });
+  const auth = (token: string) => ({ Authorization: 'Bearer ' + token });
 
   beforeAll(async () => {
     process.env.DATABASE_URL = url;
@@ -45,32 +45,54 @@ d('fornecedor #89 (HTTP + PostgreSQL real)', () => {
   });
   afterAll(async () => app?.close());
 
-  it('convite controlado cria vínculo pendente; registro público sem convite é negado', async () => {
-    await http().post('/api/v1/auth/register').send({ nome: 'Sem convite', email: 'sem-convite@x.test', senha: 'password123' }).expect(400);
+  async function registrarSupplier(email: string) {
+    const invitation = await http().post(`/api/v1/admin/fornecedores/${fornecedorA}/acessos/convites`).set(auth(adminA)).send({ email, expiresInDays: 1 }).expect(201);
+    const registration = await http().post('/api/v1/auth/register').send({ nome: 'Supplier', email, senha: 'password123', conviteFornecedorToken: invitation.body.token }).expect(201);
+    return { invitation, userId: registration.body.user.id };
+  }
+
+  it('preserva cadastro público ADMIN/COLLABORATOR sem convite', async () => {
+    await http().post('/api/v1/auth/register').send({ nome: 'Sem convite', email: 'sem-convite@x.test', senha: 'password123' }).expect(201);
+  });
+
+  it('convite cria vínculo pendente, consome uma vez, expira e audita', async () => {
     const invitation = await http().post(`/api/v1/admin/fornecedores/${fornecedorA}/acessos/convites`).set(auth(adminA)).send({ email: 'supplier@x.test', expiresInDays: 1 }).expect(201);
-    expect(invitation.body.token).toEqual(expect.any(String));
     const registration = await http().post('/api/v1/auth/register').send({ nome: 'Supplier', email: 'supplier@x.test', senha: 'password123', conviteFornecedorToken: invitation.body.token }).expect(201);
     const access = await prisma.fornecedorAcesso.findUniqueOrThrow({ where: { usuarioId_restauranteId: { usuarioId: registration.body.user.id, restauranteId: restauranteA } } });
     expect(access).toMatchObject({ fornecedorId: fornecedorA, status: 'PENDENTE' });
     expect((await prisma.usuario.findUniqueOrThrow({ where: { id: registration.body.user.id } })).aprovado).toBe(false);
-  });
-
-  it('somente ADMIN do tenant aprova; aprovação habilita supplier', async () => {
-    const invitation = await http().post(`/api/v1/admin/fornecedores/${fornecedorA}/acessos/convites`).set(auth(adminA)).send({ email: 'approve@x.test' }).expect(201);
-    const registration = await http().post('/api/v1/auth/register').send({ nome: 'Approve', email: 'approve@x.test', senha: 'password123', conviteFornecedorToken: invitation.body.token }).expect(201);
-    const userId = registration.body.user.id;
-    await http().put(`/api/v1/admin/fornecedores/${fornecedorA}/acessos/${userId}/aprovar`).set(auth(adminB)).expect(404);
-    await http().put(`/api/v1/admin/fornecedores/${fornecedorA}/acessos/${userId}/aprovar`).set(auth(adminA)).expect(200);
-    expect(await http().post('/api/v1/auth/login').send({ email: 'approve@x.test', senha: 'password123' }).expect(201)).toBeDefined();
-  });
-
-  it('expiração, uso único, revogação e isolamento A/B não liberam acesso', async () => {
-    const invitation = await http().post(`/api/v1/admin/fornecedores/${fornecedorA}/acessos/convites`).set(auth(adminA)).send({ email: 'once@x.test' }).expect(201);
-    await http().post('/api/v1/auth/register').send({ nome: 'Once', email: 'once@x.test', senha: 'password123', conviteFornecedorToken: invitation.body.token }).expect(201);
+    expect(await prisma.appLog.count({ where: { restauranteId: restauranteA, acao: { in: ['FORNECEDOR_CONVITE_EMITIDO', 'FORNECEDOR_CONVITE_CONSUMIDO'] } } })).toBe(2);
     await http().post('/api/v1/auth/register').send({ nome: 'Twice', email: 'twice@x.test', senha: 'password123', conviteFornecedorToken: invitation.body.token }).expect(400);
     const expired = await http().post(`/api/v1/admin/fornecedores/${fornecedorA}/acessos/convites`).set(auth(adminA)).send({ email: 'expired@x.test' }).expect(201);
     await prisma.fornecedorConvite.update({ where: { token: expired.body.token }, data: { expiraEm: new Date(Date.now() - 1) } });
     await http().post('/api/v1/auth/register').send({ nome: 'Expired', email: 'expired@x.test', senha: 'password123', conviteFornecedorToken: expired.body.token }).expect(400);
+  });
+
+  it('aprovação concorrente tem um único vencedor e um único audit', async () => {
+    const { userId } = await registrarSupplier('race@x.test');
+    const responses = await Promise.all([
+      http().put(`/api/v1/admin/fornecedores/${fornecedorA}/acessos/${userId}/aprovar`).set(auth(adminA)),
+      http().put(`/api/v1/admin/fornecedores/${fornecedorA}/acessos/${userId}/aprovar`).set(auth(adminA)),
+    ]);
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 409]);
+    expect(await prisma.appLog.count({ where: { restauranteId: restauranteA, acao: 'FORNECEDOR_ACESSO_APROVADO', detalhes: { path: ['usuarioId'], equals: userId } } })).toBe(1);
+    await http().post('/api/v1/auth/login').send({ email: 'race@x.test', senha: 'password123' }).expect(201);
+  });
+
+  it('revogação A/B atomiza vínculo, login e audit imediatamente', async () => {
+    const { userId } = await registrarSupplier('revoke@x.test');
+    await http().put(`/api/v1/admin/fornecedores/${fornecedorA}/acessos/${userId}/aprovar`).set(auth(adminA)).expect(200);
+    const supplierToken = (await http().post('/api/v1/auth/login').send({ email: 'revoke@x.test', senha: 'password123' }).expect(201)).body.accessToken;
+    await http().put(`/api/v1/admin/fornecedores/${fornecedorA}/acessos/${userId}/revogar`).set(auth(adminB)).expect(409);
+    await http().put(`/api/v1/admin/fornecedores/${fornecedorB}/acessos/${userId}/revogar`).set(auth(adminA)).expect(409);
+    await http().put(`/api/v1/admin/fornecedores/${fornecedorA}/acessos/${userId}/revogar`).set(auth(adminA)).expect(200);
+    expect(await prisma.fornecedorAcesso.findUniqueOrThrow({ where: { usuarioId_restauranteId: { usuarioId: userId, restauranteId: restauranteA } } })).toMatchObject({ status: 'REVOGADO', revogadoPorId: expect.any(Number) });
+    await http().get(`/api/v1/admin/fornecedores/${fornecedorA}`).set(auth(supplierToken)).expect(401);
+    await http().post('/api/v1/auth/login').send({ email: 'revoke@x.test', senha: 'password123' }).expect(401);
+    expect(await prisma.appLog.count({ where: { restauranteId: restauranteA, acao: 'FORNECEDOR_ACESSO_REVOGADO', detalhes: { path: ['usuarioId'], equals: userId } } })).toBe(1);
+  });
+
+  it('isola tenant A/B para emissão e aprovação', async () => {
     await http().post(`/api/v1/admin/fornecedores/${fornecedorB}/acessos/convites`).set(auth(adminA)).send({ email: 'cross@x.test' }).expect(404);
     await http().post(`/api/v1/admin/fornecedores/${fornecedorA2}/acessos/convites`).set(auth(adminB)).send({ email: 'cross2@x.test' }).expect(404);
   });

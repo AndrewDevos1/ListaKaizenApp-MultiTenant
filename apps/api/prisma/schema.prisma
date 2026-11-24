@@ -743,6 +743,7 @@ model FornecedorAcesso {
   id            Int                    @id @default(autoincrement())
   usuarioId     Int                    @map("usuario_id")
   fornecedorId  Int                    @map("fornecedor_id")
+  conviteId     Int                    @unique @map("convite_id")
   restauranteId Int                    @map("restaurante_id")
   status        StatusFornecedorAcesso @default(PENDENTE)
   aprovadoPorId Int?                   @map("aprovado_por_id")
@@ -753,6 +754,7 @@ model FornecedorAcesso {
 
   usuario     Usuario     @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
   fornecedor  Fornecedor  @relation(fields: [fornecedorId], references: [id], onDelete: Restrict)
+  convite     FornecedorConvite @relation(fields: [conviteId], references: [id], onDelete: Restrict)
   restaurante Restaurante @relation(fields: [restauranteId], references: [id], onDelete: Restrict)
 
   @@unique([usuarioId, restauranteId])
@@ -772,8 +774,9 @@ model FornecedorConvite {
   revogadoEm    DateTime? @map("revogado_em")
   criadoEm      DateTime  @default(now()) @map("criado_em")
 
-  fornecedor  Fornecedor  @relation(fields: [fornecedorId], references: [id], onDelete: Restrict)
-  restaurante Restaurante @relation(fields: [restauranteId], references: [id], onDelete: Restrict)
+  fornecedor  Fornecedor        @relation(fields: [fornecedorId], references: [id], onDelete: Restrict)
+  restaurante Restaurante       @relation(fields: [restauranteId], references: [id], onDelete: Restrict)
+  acesso      FornecedorAcesso?
 
   @@index([fornecedorId, email])
   @@map("fornecedor_convites")

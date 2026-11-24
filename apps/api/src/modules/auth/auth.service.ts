@@ -154,7 +154,7 @@ export class AuthService {
         }
 
         let convite: { restauranteId: number | null; role: UserRole } | null = null;
-        let conviteFornecedor: { fornecedorId: number; restauranteId: number } | null = null;
+        let conviteFornecedor: { id: number; fornecedorId: number; restauranteId: number } | null = null;
         if (dto.conviteFornecedorToken) {
           const token = await tx.fornecedorConvite.findUnique({ where: { token: dto.conviteFornecedorToken } });
           if (!token || token.usadoEm || token.revogadoEm || token.expiraEm <= new Date() || token.email !== dto.email) {
@@ -185,10 +185,6 @@ export class AuthService {
           convite = token;
         }
 
-        if (!conviteFornecedor && !convite) {
-          throw new BadRequestException('Cadastro público desativado; use um convite');
-        }
-
         const user = await tx.usuario.create({
           data: {
             nome: dto.nome,
@@ -200,7 +196,8 @@ export class AuthService {
           },
         });
         if (conviteFornecedor) {
-          await tx.fornecedorAcesso.create({ data: { usuarioId: user.id, fornecedorId: conviteFornecedor.fornecedorId, restauranteId: conviteFornecedor.restauranteId } });
+          const acesso = await tx.fornecedorAcesso.create({ data: { usuarioId: user.id, fornecedorId: conviteFornecedor.fornecedorId, conviteId: conviteFornecedor.id, restauranteId: conviteFornecedor.restauranteId } });
+          await tx.appLog.create({ data: { acao: 'FORNECEDOR_CONVITE_CONSUMIDO', entidade: 'FornecedorAcesso', entidadeId: acesso.id, restauranteId: conviteFornecedor.restauranteId, usuarioId: user.id, detalhes: { fornecedorId: conviteFornecedor.fornecedorId, conviteId: conviteFornecedor.id } } });
         }
 
         return {

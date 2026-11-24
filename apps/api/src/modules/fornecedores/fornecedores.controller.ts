@@ -116,6 +116,17 @@ export class FornecedoresController {
     return this.acessoService.aprovar(fornecedorId, usuarioId, restauranteId, adminId);
   }
 
+  @Put(':id/acessos/:usuarioId/revogar')
+  @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
+  revogarAcesso(
+    @Param('id', ParseIntPipe) fornecedorId: number,
+    @Param('usuarioId', ParseIntPipe) usuarioId: number,
+    @TenantId() restauranteId: number,
+    @CurrentUser('id') adminId: number,
+  ) {
+    return this.acessoService.revogar(fornecedorId, usuarioId, restauranteId, adminId);
+  }
+
   @Get(':id')
   @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
   @ApiOperation({ summary: 'Detalhes do fornecedor' })
