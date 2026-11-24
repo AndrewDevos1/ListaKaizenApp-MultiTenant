@@ -1,12 +1,13 @@
 import { EspelhoService } from './espelho.service';
 
 describe('EspelhoService', () => {
-  const prisma = { usuario: { findMany: jest.fn() }, registroPonto: { findMany: jest.fn() }, escalaTrabalho: { findMany: jest.fn() }, atestado: { findMany: jest.fn() }, classificacaoAusencia: { findMany: jest.fn() }, lancamentoBancoHoras: { findMany: jest.fn() } } as any;
+  const prisma = { usuario: { findMany: jest.fn() }, registroPonto: { findMany: jest.fn() }, escalaTrabalho: { findMany: jest.fn() }, atribuicaoJornada: { findMany: jest.fn() }, atestado: { findMany: jest.fn() }, classificacaoAusencia: { findMany: jest.fn() }, lancamentoBancoHoras: { findMany: jest.fn() } } as any;
   const service = new EspelhoService(prisma);
 
   beforeEach(() => {
     jest.resetAllMocks();
     jest.spyOn(Date, 'now').mockReturnValue(new Date('2026-12-01T12:00:00Z').valueOf());
+    prisma.atribuicaoJornada.findMany.mockResolvedValue([]);
     prisma.atestado.findMany.mockResolvedValue([]);
     prisma.classificacaoAusencia.findMany.mockResolvedValue([]);
     prisma.lancamentoBancoHoras.findMany.mockResolvedValue([]);
@@ -282,6 +283,20 @@ describe('EspelhoService', () => {
     const espelho = await service.consultar(3, 7, '2026-11');
 
     expect(espelho.semanas).toContainEqual(expect.objectContaining({ inicio: '2026-11-02', fim: '2026-11-08', pendente: true, saldoOperacionalMinutos: null }));
+  });
+
+  it('prioriza snapshot de atribuição vigente sobre escala legado, inclusive 18h–02h na virada do mês', async () => {
+    const dataOperacional = new Date('2026-10-31T00:00:00.000Z');
+    prisma.registroPonto.findMany.mockResolvedValue([
+      { tipo: 'ENTRADA', registradoEm: new Date('2026-10-31T21:00:00Z'), dataOperacional },
+      { tipo: 'SAIDA', registradoEm: new Date('2026-11-01T05:00:00Z'), dataOperacional },
+    ]);
+    prisma.escalaTrabalho.findMany.mockResolvedValue([{ vigenciaInicio: new Date('2026-10-01T00:00:00Z'), vigenciaFim: null, dias: [{ diaSemana: 6, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00', toleranciaMinutos: 30 }] }]);
+    prisma.atribuicaoJornada.findMany.mockResolvedValue([{ usuarioId: 7, modeloId: 12, modeloVersao: 1, vigenciaInicio: new Date('2026-10-01T00:00:00Z'), vigenciaFim: null, dias: [{ diaSemana: 6, trabalha: true, entradaPrevista: '18:00', saidaPrevista: '02:00' }] }]);
+
+    const espelho = await service.consultar(3, 7, '2026-10');
+
+    expect(espelho.dias).toContainEqual(expect.objectContaining({ data: '2026-10-31', minutosPrevistos: 480, minutosRealizados: 480, saldoOperacionalMinutos: 0, fonteJornada: { tipo: 'MODELO', modeloId: 12, versao: 1 } }));
   });
 
   it('resume o RH em consultas fixas por equipe, incluindo jornada noturna e pendência', async () => {

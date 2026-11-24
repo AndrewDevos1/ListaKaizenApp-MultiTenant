@@ -64,6 +64,7 @@ function iniciarApi() {
       if (url.pathname === '/api/v1/auth/profile') return resposta(res, 200, { id: 1, nome: 'Admin', email: 'admin@teste.local', role: 'ADMIN', restauranteId: 3 });
       if (url.pathname === '/api/v1/admin/usuarios') return resposta(res, 200, [{ id: 7, nome: 'Ana', role: 'COLLABORATOR' }]);
       if (url.pathname === '/api/v1/admin/modelos-jornada' && req.method === 'GET') return resposta(res, 200, [{ id: 9, nome: 'Noturno', versao: 1, dias: [] }]);
+      if (url.pathname === '/api/v1/admin/modelos-jornada/atribuicoes' && req.method === 'GET') return resposta(res, 200, []);
       if (url.pathname === '/api/v1/admin/modelos-jornada/atribuicoes' && req.method === 'POST') { let body = ''; req.on('data', (chunk) => { body += chunk; }); return req.on('end', () => { const payload = JSON.parse(body); atribuicoesModelo.push(payload); if (falharAtribuicao) return resposta(res, 500, { message: 'offline' }); return resposta(res, 201, []); }); }
       if (url.pathname === '/api/v1/admin/escalas-trabalho' || url.pathname === '/api/v1/admin/banco-horas/lancamentos') return resposta(res, 200, []);
       if (url.pathname === '/api/v1/admin/espelho-ponto') return resposta(res, 200, { totais: { minutosRealizados: 480, minutosPrevistos: 480, saldoOperacionalMinutos: 0, diasPendentes: 0 } });

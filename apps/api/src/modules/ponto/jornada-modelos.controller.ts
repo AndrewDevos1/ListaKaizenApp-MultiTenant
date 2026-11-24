@@ -15,6 +15,7 @@ import { JornadaModelosService } from './jornada-modelos.service';
 export class JornadaModelosController {
   constructor(private readonly service: JornadaModelosService) {}
   @Get() listar(@TenantId() restauranteId: number | null) { return this.service.listarModelos(this.tenant(restauranteId)); }
+  @Get('atribuicoes') listarAtribuicoes(@TenantId() restauranteId: number | null) { return this.service.listarAtribuicoes(this.tenant(restauranteId)); }
   @Post() criar(@TenantId() restauranteId: number | null, @CurrentUser('id') usuarioId: number, @Body() dto: CriarModeloJornadaDto) { return this.service.criarModelo(this.tenant(restauranteId), usuarioId, dto); }
   @Post(':id/versoes') evoluir(@TenantId() restauranteId: number | null, @CurrentUser('id') usuarioId: number, @Param('id') id: string, @Body() dto: CriarModeloJornadaDto) { return this.service.evoluirModelo(this.tenant(restauranteId), usuarioId, Number(id), dto); }
   @Post('atribuicoes') atribuir(@TenantId() restauranteId: number | null, @CurrentUser('id') usuarioId: number, @Body() dto: AtribuirModeloJornadaDto) { return this.service.atribuir(this.tenant(restauranteId), usuarioId, dto); }
