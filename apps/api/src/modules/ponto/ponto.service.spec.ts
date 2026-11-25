@@ -100,11 +100,11 @@ describe('PontoService', () => {
       registro: { tipo: 'SAIDA', dataOperacional },
     });
     expect(prisma.registroPonto.findFirst).toHaveBeenCalledWith({
-      where: { usuarioId: 7, restauranteId: 3 },
+      where: { usuarioId: 7, restauranteId: 3, removidoEm: null },
       orderBy: [{ registradoEm: 'desc' }, { id: 'desc' }],
     });
     expect(prisma.registroPonto.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { usuarioId: 7, restauranteId: 3, dataOperacional },
+      where: { usuarioId: 7, restauranteId: 3, dataOperacional, removidoEm: null },
     }));
     expect(prisma.registroPonto.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ tipo: 'SAIDA', dataOperacional }),
@@ -125,7 +125,7 @@ describe('PontoService', () => {
     expect(status.tiposDisponiveis).toEqual(['SAIDA']);
     expect(status.registrosHoje).toEqual(registros);
     expect(prisma.registroPonto.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { usuarioId: 7, restauranteId: 3, dataOperacional },
+      where: { usuarioId: 7, restauranteId: 3, dataOperacional, removidoEm: null },
     }));
     expect(prisma.registroPonto.create).not.toHaveBeenCalled();
 
