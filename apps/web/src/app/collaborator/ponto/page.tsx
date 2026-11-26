@@ -1,45 +1,44 @@
 'use client';
 
 import { rotuloPonto } from '@/lib/rotulos';
-import { useCallback, useEffect, useState } from 'react';
-import { Alert, Badge, Button, Card, Container, Spinner, Table } from 'react-bootstrap';
-import { FaClock, FaPause, FaPlay, FaSignOutAlt } from 'react-icons/fa';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Alert, Badge, Button, Card, Container, Modal, Spinner } from 'react-bootstrap';
+import Link from 'next/link';
 import api, { getApiErrorMessage } from '@/lib/api';
+import styles from './page.module.css';
 
 type TipoPonto = 'ENTRADA' | 'PAUSA' | 'RETORNO' | 'SAIDA';
-
 interface RegistroPonto {
   id: number;
   tipo: TipoPonto;
   registradoEm: string;
-  observacoes?: string | null;
+  dataOperacional: string;
 }
-
 interface StatusPonto {
   ultimoRegistro: RegistroPonto | null;
   tiposDisponiveis: TipoPonto[];
   jornadaEncerrada: boolean;
   registrosHoje: RegistroPonto[];
 }
-
 const labels: Record<TipoPonto, string> = {
-  ENTRADA: 'Registrar entrada',
-  PAUSA: 'Iniciar pausa',
-  RETORNO: 'Retornar da pausa',
-  SAIDA: 'Registrar saída',
+  ENTRADA: 'Registrar entrada', PAUSA: 'Iniciar intervalo',
+  RETORNO: 'Retornar do intervalo', SAIDA: 'Encerrar jornada',
 };
-
-const icons: Record<TipoPonto, React.ReactNode> = {
-  ENTRADA: <FaPlay />,
-  PAUSA: <FaPause />,
-  RETORNO: <FaPlay />,
-  SAIDA: <FaSignOutAlt />,
-};
-
-function formatarHora(valor: string) {
-  return new Intl.DateTimeFormat('pt-BR', {
-    timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit',
-  }).format(new Date(valor));
+type DiaEscala = { data: string; minutosPrevistos: number; fonteJornada: string | null; excecao: boolean; overnight: boolean };
+const fuso = 'America/Sao_Paulo';
+function dataIso(valor: number) {
+  const partes = new Intl.DateTimeFormat('en-US', { timeZone: fuso, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(valor));
+  return ['year', 'month', 'day'].map(tipo => partes.find(p => p.type === tipo)?.value).join('-');
+}
+function hora(valor: string | number) {
+  return new Intl.DateTimeFormat('pt-BR', { timeZone: fuso, hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(valor));
+}
+function dataCivil(valor: string | number) {
+  return new Intl.DateTimeFormat('pt-BR', { timeZone: fuso, day: '2-digit', month: '2-digit', year: 'numeric' }).format(new Date(valor));
+}
+function duracao(ms: number) {
+  const minutos = Math.floor(Math.max(0, ms) / 60000);
+  return `${String(Math.floor(minutos / 60)).padStart(2, '0')}h ${String(minutos % 60).padStart(2, '0')}m`;
 }
 
 export default function PontoPage() {
@@ -47,62 +46,129 @@ export default function PontoPage() {
   const [loading, setLoading] = useState(true);
   const [registrando, setRegistrando] = useState(false);
   const [erro, setErro] = useState<string | null>(null);
-
+  const [agora, setAgora] = useState<number | null>(null);
+  const [online, setOnline] = useState(true);
+  const [sucesso, setSucesso] = useState('');
+  const [confirmarSaida, setConfirmarSaida] = useState(false);
+  const [escala, setEscala] = useState<DiaEscala | null>(null);
+  const [escalaErro, setEscalaErro] = useState(false);
+  const [escalaLoading, setEscalaLoading] = useState(false);
+  const consulta = useRef(0);
+  const ocupado = useRef(false);
+  const ativo = useRef(true);
   const carregar = useCallback(async () => {
+    const versao = ++consulta.current;
+    setLoading(true);
     try {
       setErro(null);
       const { data } = await api.get<StatusPonto>('/v1/collaborator/ponto/status');
-      setStatus(data);
+      if (ativo.current && versao === consulta.current) setStatus(data);
     } catch (error) {
-      setErro(getApiErrorMessage(error, 'Não foi possível carregar o ponto.'));
-    } finally {
-      setLoading(false);
-    }
+      if (ativo.current && versao === consulta.current) {
+        setStatus(null);
+        setErro(getApiErrorMessage(error, 'Não foi possível carregar o ponto. Atualize antes de registrar.'));
+      }
+    } finally { if (ativo.current && versao === consulta.current) setLoading(false); }
   }, []);
-
-  useEffect(() => { void carregar(); }, [carregar]);
-
+  useEffect(() => {
+    ativo.current = true;
+    void carregar();
+    const offline = () => { consulta.current++; setOnline(false); setStatus(null); setLoading(false); };
+    const online = () => { setOnline(true); void carregar(); };
+    setOnline(navigator.onLine);
+    window.addEventListener('offline', offline);
+    window.addEventListener('online', online);
+    return () => {
+      ativo.current = false;
+      consulta.current++;
+      window.removeEventListener('offline', offline);
+      window.removeEventListener('online', online);
+    };
+  }, [carregar]);
+  useEffect(() => {
+    setAgora(Date.now());
+    const timer = setInterval(() => setAgora(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const espera = status?.ultimoRegistro && agora !== null
+    ? Math.max(0, Math.ceil((Date.parse(status.ultimoRegistro.registradoEm) + 60000 - agora) / 1000)) : 0;
   const registrar = async (tipo: TipoPonto) => {
+    if (ocupado.current || loading || !online || !status?.tiposDisponiveis.includes(tipo)) return;
+    ocupado.current = true;
+    consulta.current++;
+    setConfirmarSaida(false);
     try {
-      setRegistrando(true);
-      setErro(null);
-      await api.post('/v1/collaborator/ponto/registrar', { tipo });
+      setRegistrando(true); setErro(null); setSucesso('');
+      const { data } = await api.post<{ registro: RegistroPonto }>('/v1/collaborator/ponto/registrar', { tipo });
+      if (!ativo.current) return;
+      setSucesso(`Batida confirmada pelo servidor: ${rotuloPonto(data.registro.tipo)} · ${dataCivil(data.registro.registradoEm)} · ${hora(data.registro.registradoEm)}.`);
       await carregar();
     } catch (error) {
-      setErro(getApiErrorMessage(error, 'Não foi possível registrar a batida.'));
+      if (!ativo.current) return;
+      setStatus(null);
+      setErro(getApiErrorMessage(error, 'Não foi possível confirmar a batida.'));
     } finally {
-      setRegistrando(false);
+      ocupado.current = false;
+      if (ativo.current) setRegistrando(false);
     }
   };
-
+  const registros = status?.registrosHoje ?? [];
+  let trabalho = 0, pausa = 0;
+  registros.forEach((registro, i) => {
+    const fim = registros[i + 1]?.registradoEm;
+    const delta = Math.max(0, (fim ? Date.parse(fim) : agora ?? Date.parse(registro.registradoEm)) - Date.parse(registro.registradoEm));
+    if (registro.tipo === 'ENTRADA' || registro.tipo === 'RETORNO') trabalho += delta;
+    if (registro.tipo === 'PAUSA') pausa += delta;
+  });
+  const estado = !status ? 'Estado indisponível' : !status.ultimoRegistro ? 'Fora do expediente' : status.jornadaEncerrada ? 'Jornada encerrada' : status.ultimoRegistro.tipo === 'PAUSA' ? 'Em intervalo' : 'Trabalhando';
+  const operacional = registros[0]?.dataOperacional.slice(0, 10);
+  const diaEscala = operacional ?? (agora === null ? null : dataIso(agora));
+  useEffect(() => {
+    let vigente = true;
+    setEscala(null); setEscalaErro(false);
+    if (!diaEscala || !status || !online) { setEscalaLoading(false); return; }
+    setEscalaLoading(true);
+    api.get<{ dias: DiaEscala[] }>('/v1/collaborator/espelho-ponto', { params: { competencia: diaEscala.slice(0, 7) } })
+      .then(({ data }) => { if (vigente) setEscala(data.dias.find(dia => dia.data === diaEscala) ?? null); })
+      .catch(() => { if (vigente) setEscalaErro(true); })
+      .finally(() => { if (vigente) setEscalaLoading(false); });
+    return () => { vigente = false; };
+  }, [diaEscala, status, online]);
   return (
-    <Container className="py-4" style={{ maxWidth: 760 }}>
-      <div className="d-flex align-items-center gap-2 mb-4">
-        <FaClock size={28} />
-        <div><h1 className="h3 mb-0">Meu ponto</h1><small className="text-muted">Registros de hoje</small></div>
-      </div>
-      {erro && <Alert variant="danger" dismissible onClose={() => setErro(null)}>{erro}</Alert>}
-      {loading ? <div className="text-center py-5"><Spinner animation="border" /></div> : <>
-        <Card className="mb-4"><Card.Body>
-          <div className="d-flex justify-content-between align-items-center mb-3">
-            <span>Último registro</span>
-            {status?.ultimoRegistro ? <Badge bg={status.jornadaEncerrada ? 'secondary' : 'success'}>{rotuloPonto(status.ultimoRegistro.tipo)}</Badge> : <Badge bg="secondary">Sem registros</Badge>}
-          </div>
-          {status?.ultimoRegistro && <p className="mb-3 text-muted">{formatarHora(status.ultimoRegistro.registradoEm)}</p>}
-          <div className="d-flex flex-wrap gap-2">
-            {status?.tiposDisponiveis.map((tipo) => <Button key={tipo} onClick={() => void registrar(tipo)} disabled={registrando} variant={tipo === 'SAIDA' ? 'outline-danger' : 'primary'}>
-              {icons[tipo]} <span className="ms-2">{labels[tipo]}</span>
-            </Button>)}
-            {status?.jornadaEncerrada && <span className="text-muted">Jornada encerrada.</span>}
-          </div>
+    <Container className={`py-4 ${styles.page}`}>
+      <header className="mb-4"><small className="text-muted">Sua jornada, com clareza</small><h1 className="h2">Meu ponto</h1><p>Acompanhe seu turno e registre o próximo passo.</p></header>
+      {!online && <Alert variant="warning" role="alert">Conexão indisponível. Nenhuma batida será enviada ou reenviada automaticamente.</Alert>}
+      {sucesso && <Alert variant="success" role="status">{sucesso}</Alert>}
+      {erro && <Alert variant="danger" role="alert">{erro} Atualize o estado antes de tentar novamente. <Button disabled={loading || registrando || !online} onClick={() => void carregar()}>Atualizar jornada</Button></Alert>}
+      {registrando && <p role="status">Aguardando confirmação do servidor…</p>}
+      {loading ? <div role="status"><Spinner animation="border" /> Carregando jornada…</div> : <div className={styles.grid}>
+        <Card><Card.Body>
+          <div className="d-flex justify-content-between gap-2 flex-wrap"><span>Relógio informativo</span><Badge bg="secondary">{estado}</Badge></div>
+          <div className={styles.clock} aria-live="off">{agora === null ? '--:--:--' : hora(agora)}</div>
+          <p>{agora === null ? '—' : dataCivil(agora)}<br /><small className="text-muted">America/Sao_Paulo · horário do dispositivo</small></p>
+          <div className={styles.metrics} aria-live="off"><div>Tempo trabalhado<strong>{status ? duracao(trabalho) : '—'}</strong></div><div>Intervalo acumulado<strong>{status ? duracao(pausa) : '—'}</strong></div></div>
+          <p className="small text-muted">Tempos informativos calculados das batidas; apuração oficial no espelho mensal.</p>
+          {!status?.jornadaEncerrada && registros[0] && agora !== null && agora - Date.parse(registros[0].registradoEm) > 86400000 && <Alert variant="warning">Jornada incompleta: aberta há mais de 24h. Confira o histórico; nenhuma saída automática.</Alert>}
+          <div className={styles.actions}>{status?.tiposDisponiveis.map(tipo => <Button key={tipo} disabled={registrando || loading || !online} onClick={() => tipo === 'SAIDA' ? setConfirmarSaida(true) : void registrar(tipo)} variant={tipo === 'SAIDA' ? 'outline-danger' : 'primary'}>{labels[tipo]}</Button>)}</div>
+          {espera > 0 && <p className="mt-3" aria-live="off">Estimativa informativa: {espera}s para a próxima batida, conforme o relógio do dispositivo. Antirrajada de 60 segundos validada pelo servidor.</p>}
+          <p className="small text-muted mt-3 mb-0">Somente o horário confirmado pelo servidor vale como registro.</p>
         </Card.Body></Card>
-        <Card><Card.Header>Batidas de hoje</Card.Header><Card.Body className="p-0">
-          <Table responsive className="mb-0"><thead><tr><th>Tipo</th><th>Horário</th></tr></thead><tbody>
-            {status?.registrosHoje.map((registro) => <tr key={registro.id}><td>{rotuloPonto(registro.tipo)}</td><td>{formatarHora(registro.registradoEm)}</td></tr>)}
-            {!status?.registrosHoje.length && <tr><td colSpan={2} className="text-center text-muted py-4">Nenhuma batida registrada.</td></tr>}
-          </tbody></Table>
+        <div><Card className="mb-3"><Card.Body><h2 className="h5">Escala prevista</h2>
+            {escalaLoading ? <p role="status">Consultando previsão…</p> : escalaErro ? <p>Previsão indisponível. Consulte o espelho mensal.</p> : escala && (escala.fonteJornada || escala.excecao) ? <><p>{`${duracao(escala.minutosPrevistos * 60000)} previstas`}</p>{escala.overnight && <p>Turno noturno · atravessa meia-noite</p>}</> : <p>Sem previsão disponível para esta data.</p>}
+            <small className="text-muted">Horários de entrada e saída não disponíveis nesta consulta. Nenhum horário foi estimado.</small></Card.Body></Card>
+          <Card><Card.Body><h2 className="h5">Sua jornada</h2><nav className={styles.links} aria-label="Consultas de ponto"><Link href="/collaborator/espelho-ponto">Espelho mensal e histórico</Link><Link href="/collaborator/banco-horas">Banco de horas</Link></nav></Card.Body></Card>
+        </div>
+        <Card className={styles.timeline}><Card.Body><h2 className="h5">Linha do tempo</h2><p>Data operacional: {operacional ? operacional.split('-').reverse().join('/') : 'Nenhuma jornada registrada'}</p>
+          <ol className="list-unstyled mb-0">{registros.map(registro => <li key={registro.id} className={styles.entry}><strong>{rotuloPonto(registro.tipo)}</strong><time dateTime={registro.registradoEm}>{dataCivil(registro.registradoEm)} · {hora(registro.registradoEm)}</time></li>)}</ol>
+          {!registros.length && <p className="text-muted">Nenhuma batida nesta jornada.</p>}
+          <small className="text-muted">Batidas após a meia-noite permanecem na data operacional da entrada.</small>
         </Card.Body></Card>
-      </>}
+      </div>}
+      <Modal show={confirmarSaida} onHide={() => setConfirmarSaida(false)} centered aria-labelledby="confirmar-saida">
+        <Modal.Header closeButton><Modal.Title id="confirmar-saida">Encerrar jornada?</Modal.Title></Modal.Header>
+        <Modal.Body>Confirme a saída. O horário será registrado pelo servidor.</Modal.Body>
+        <Modal.Footer><Button variant="secondary" autoFocus onClick={() => setConfirmarSaida(false)}>Cancelar</Button><Button variant="danger" disabled={registrando || loading || !online || !status?.tiposDisponiveis.includes('SAIDA')} onClick={() => void registrar('SAIDA')}>Confirmar saída</Button></Modal.Footer>
+      </Modal>
     </Container>
   );
 }
