@@ -32,6 +32,8 @@ import { useRouter } from 'next/navigation';
 import api, { getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import styles from './Restaurantes.module.css';
+import ImpersonationAction from '@/components/ImpersonationAction';
+import { auditActors } from '@/lib/impersonation-audit';
 
 interface Restaurante {
   id: number;
@@ -76,6 +78,11 @@ interface LogsResponseItem {
   criadoEm: string;
   restauranteNome?: string | null;
   usuarioNome?: string | null;
+  operatorId?: number | null;
+  operatorNome?: string | null;
+  impersonationSessionId?: number | null;
+  entidadeId?: number | null;
+  detalhes?: unknown;
 }
 
 interface LogsResponse {
@@ -879,7 +886,9 @@ export default function AdminRestaurantesPage() {
                 <tr>
                   <th>Data</th>
                   <th>Restaurante</th>
-                  <th>Usuário</th>
+                  <th>Usuário efetivo / Representado</th>
+                  <th>Operador real</th>
+                  <th>Sessão</th>
                   <th>Ação</th>
                   <th>Entidade</th>
                 </tr>
@@ -887,13 +896,15 @@ export default function AdminRestaurantesPage() {
               <tbody>
                 {logs.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="text-center text-muted py-3">Sem logs para os filtros atuais.</td>
+                    <td colSpan={7} className="text-center text-muted py-3">Sem logs para os filtros atuais.</td>
                   </tr>
                 ) : logs.map((log) => (
                   <tr key={log.id}>
                     <td>{formatDate(log.criadoEm)}</td>
                     <td>{log.restauranteNome ?? log.restauranteId ?? '-'}</td>
-                    <td>{log.usuarioNome ?? log.usuarioId ?? '-'}</td>
+                    <td>{auditActors(log).effective}</td>
+                    <td>{auditActors(log).operator}</td>
+                    <td>{auditActors(log).session}</td>
                     <td><Badge bg="secondary">{log.acao}</Badge></td>
                     <td>{log.entidade ?? '-'}</td>
                   </tr>
@@ -1074,6 +1085,7 @@ export default function AdminRestaurantesPage() {
                     <td>{formatDate(usuario.criadoEm)}</td>
                     <td className="text-end">
                       <div className={styles.tableActions}>
+                        <ImpersonationAction user={usuario} restauranteId={usersRestaurante?.id ?? null} />
                         <Button size="sm" variant="outline-primary" onClick={() => openAlterarSenhaModal(usuario)}>
                           <FaEdit />
                         </Button>

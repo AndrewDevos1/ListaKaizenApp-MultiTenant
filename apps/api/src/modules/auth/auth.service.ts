@@ -287,7 +287,7 @@ export class AuthService {
         tx.usuario.findFirst({ where: { id: targetUserId, restauranteId, ativo: true, aprovado: true } }),
       ]);
       if (!operator || operator.role !== UserRole.SUPER_ADMIN || !operator.ativo || !operator.aprovado) throw new ForbiddenException('Apenas SUPER_ADMIN ativo pode personificar');
-      if (!target || target.role === UserRole.SUPER_ADMIN) throw new NotFoundException('Usuário alvo não encontrado');
+      if (!target || (target.role !== UserRole.ADMIN && target.role !== UserRole.COLLABORATOR)) throw new NotFoundException('Usuário alvo não encontrado');
       const expiresAt = new Date(Date.now() + 15 * 60_000);
       const session = await tx.impersonationSession.create({ data: { operatorId, targetUserId, restauranteId, expiresAt } });
       await tx.appLog.create({ data: { acao: 'IMPERSONATION_STARTED', entidade: 'ImpersonationSession', entidadeId: session.id, restauranteId, usuarioId: operatorId, detalhes: { targetUserId } } });

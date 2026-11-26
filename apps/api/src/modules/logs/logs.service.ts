@@ -80,7 +80,7 @@ export class LogsService {
     ]);
 
     const restauranteIds = [...new Set(logs.map((log) => log.restauranteId).filter((id): id is number => !!id))];
-    const usuarioIds = [...new Set(logs.map((log) => log.usuarioId).filter((id): id is number => !!id))];
+    const usuarioIds = [...new Set(logs.flatMap((log) => [log.usuarioId, log.operatorId]).filter((id): id is number => !!id))];
 
     const [restaurantes, usuarios] = await Promise.all([
       restauranteIds.length > 0
@@ -105,6 +105,7 @@ export class LogsService {
         ...log,
         restauranteNome: log.restauranteId ? restaurantesById.get(log.restauranteId) ?? null : null,
         usuarioNome: log.usuarioId ? usuariosById.get(log.usuarioId) ?? null : null,
+        operatorNome: log.operatorId ? usuariosById.get(log.operatorId) ?? null : null,
       })),
       total,
       page,

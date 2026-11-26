@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { resolveRestauranteId } from './impersonation-context';
 
 export function getApiErrorMessage(error: unknown, fallback: string): string {
   return axios.isAxiosError<{ message?: string }>(error) ? error.response?.data?.message ?? fallback : fallback;
@@ -13,8 +14,11 @@ api.interceptors.request.use((config) => {
   if (typeof window !== 'undefined') {
     const token = readToken(); if (token) config.headers.Authorization = `Bearer ${token}`;
     const q = new URLSearchParams(window.location.search).get('restauranteId');
-    if (q && /^\d+$/.test(q)) sessionStorage.setItem('restauranteId', q);
-    const rid = sessionStorage.getItem('restauranteId');
+    const rid = resolveRestauranteId(q, sessionStorage.getItem('restauranteId'));
+    if (q !== null) {
+      if (rid) sessionStorage.setItem('restauranteId', String(rid));
+      else sessionStorage.removeItem('restauranteId');
+    }
     if (rid && (config.url?.startsWith('/v1/admin/') || config.url?.startsWith('/v1/collaborator/') || config.url?.startsWith('/v1/contador/')) && !config.params?.restauranteId) config.params = { ...config.params, restauranteId: rid };
   }
   return config;
@@ -22,7 +26,7 @@ api.interceptors.request.use((config) => {
 
 api.interceptors.response.use((response) => response, (error) => {
   if (error.response?.status === 401 && typeof window !== 'undefined') {
-    invalidateTokenCache(); localStorage.removeItem('accessToken'); localStorage.removeItem('user'); sessionStorage.removeItem('accessToken'); sessionStorage.removeItem('user'); sessionStorage.removeItem('restauranteId'); window.location.href = '/login';
+    invalidateTokenCache(); localStorage.removeItem('accessToken'); localStorage.removeItem('user'); sessionStorage.removeItem('accessToken'); sessionStorage.removeItem('user'); sessionStorage.removeItem('restauranteId'); localStorage.removeItem('restauranteId'); sessionStorage.removeItem('impersonationOriginalTenant'); localStorage.removeItem('impersonationOriginalTenant'); window.location.href = '/login';
   }
   return Promise.reject(error);
 });

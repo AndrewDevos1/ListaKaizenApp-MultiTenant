@@ -44,18 +44,25 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     }
 
     if (payload.impersonationSessionId) {
+      if ((user.role !== 'ADMIN' && user.role !== 'COLLABORATOR') || user.restauranteId == null) {
+        throw new UnauthorizedException('Alvo sem autorização para personificação');
+      }
       const session = await this.prisma.impersonationSession.findFirst({
         where: {
           id: payload.impersonationSessionId,
           operatorId: payload.operatorId,
           targetUserId: user.id,
-          restauranteId: user.restauranteId ?? undefined,
+          restauranteId: user.restauranteId,
           endedAt: null,
           revokedAt: null,
           expiresAt: { gt: new Date() },
         },
       });
       if (!session) throw new UnauthorizedException('Sessão de personificação revogada');
+      const operator = await this.prisma.usuario.findUnique({ where: { id: session.operatorId } });
+      if (!operator?.ativo || !operator.aprovado || operator.role !== 'SUPER_ADMIN') {
+        throw new UnauthorizedException('Operador sem autorização');
+      }
     }
 
     return {

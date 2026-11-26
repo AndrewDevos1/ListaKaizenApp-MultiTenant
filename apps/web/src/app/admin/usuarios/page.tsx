@@ -29,6 +29,7 @@ import {
 import api, { getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import styles from './Usuarios.module.css';
+import { resolveRestauranteId } from '@/lib/impersonation-context';
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
@@ -164,8 +165,8 @@ function UsuariosInner() {
   };
 
   const handleImpersonate = async (u: Usuario) => {
-    const restauranteId = Number(searchParams.get('restauranteId'));
-    if (!Number.isInteger(restauranteId) || restauranteId <= 0) { setError('Selecione um restaurante antes de personificar.'); return; }
+    const restauranteId = resolveRestauranteId(searchParams.get('restauranteId'), sessionStorage.getItem('restauranteId'));
+    if (!restauranteId) { setError('Selecione um restaurante antes de personificar.'); return; }
     if (!confirm(`Personificar ${u.nome}?`)) return;
     setActionLoading(`impersonate-${u.id}`);
     try { await impersonate(u.id, restauranteId); } catch (err) { setError(getApiErrorMessage(err, 'Não foi possível iniciar a personificação.')); setActionLoading(null); }

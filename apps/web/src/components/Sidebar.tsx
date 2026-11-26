@@ -1,5 +1,7 @@
 'use client';
 
+import ImpersonationBanner from './ImpersonationBanner';
+
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -1174,6 +1176,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
 
       {/* Page Content Wrapper */}
       <div className={styles.pageContentWrapper}>
+        <ImpersonationBanner />
         <Breadcrumbs />
         {children}
       </div>

@@ -9,6 +9,7 @@ import React, {
 } from 'react';
 import api, { invalidateTokenCache } from '@/lib/api';
 import { logoutWithLocalCleanup } from '@/lib/logout-local';
+import { resolveRestauranteId, storeEffectiveTenant } from '@/lib/impersonation-context';
 import { AuthUser, LoginResponse } from 'shared';
 
 interface AuthContextType {
@@ -96,15 +97,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const impersonate = useCallback(async (targetUserId: number, restauranteId: number) => {
+    const originalTenant = resolveRestauranteId(new URLSearchParams(window.location.search).get('restauranteId'), sessionStorage.getItem('restauranteId'));
     const { data } = await api.post<LoginResponse>('/v1/auth/impersonation/start', { targetUserId, restauranteId });
+    sessionStorage.setItem('impersonationOriginalTenant', originalTenant === null ? '' : String(originalTenant));
+    storeEffectiveTenant(sessionStorage, data.user.restauranteId);
     replaceAuth(data);
     window.location.href = '/';
   }, [replaceAuth]);
 
   const endImpersonation = useCallback(async () => {
     const { data } = await api.post<LoginResponse>('/v1/auth/impersonation/end');
+    const originalTenant = resolveRestauranteId(null, sessionStorage.getItem('impersonationOriginalTenant'));
+    storeEffectiveTenant(sessionStorage, data.user.role === 'SUPER_ADMIN' ? originalTenant : data.user.restauranteId);
+    sessionStorage.removeItem('impersonationOriginalTenant');
     replaceAuth(data);
-    window.location.href = '/admin/usuarios';
+    window.location.href = '/admin/restaurantes';
   }, [replaceAuth]);
 
   const logout = useCallback(async () => {
@@ -116,6 +123,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         localStorage.removeItem('user');
         sessionStorage.removeItem('accessToken');
         sessionStorage.removeItem('user');
+        for (const storage of [localStorage, sessionStorage]) {
+          storage.removeItem('restauranteId');
+          storage.removeItem('impersonationOriginalTenant');
+        }
         setUser(null);
       },
     );
