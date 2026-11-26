@@ -19,6 +19,7 @@ export interface ResumoRestore {
 
 interface DashboardGlobalOptions {
   restauranteId?: number;
+  catalogoRestauranteId?: number;
   period?: number;
 }
 
@@ -214,6 +215,7 @@ export class RestaurantesService {
 
     const [restaurantesDisponiveis, restaurantesResumo, totalUsuarios, usuariosPendentesAprovacao, totalListas, totalItens, submissoesHoje, pendingCotacoes, completedCotacoes, totalSubmissoes, totalSubmissoesPendentes, checklistsAbertos, checklistsFinalizados, fornecedoresAtivos, fornecedoresInativos, usuariosAtivos, usuariosInativos, topListasRaw, logsRecentes, submissoesPendentesPorRestaurante, usuariosPendentesPorRestaurante, sugestoesPorStatus, usuariosPorRole] = await Promise.all([
       this.prisma.restaurante.findMany({
+        where: options.catalogoRestauranteId ? { id: options.catalogoRestauranteId } : {},
         orderBy: { nome: 'asc' },
         select: { id: true, nome: true, ativo: true },
       }),
@@ -224,7 +226,7 @@ export class RestaurantesService {
           _count: {
             select: {
               usuarios: true,
-              listas: true,
+              listas: { where: { deletado: false } },
               items: true,
               submissoes: true,
             },

@@ -12,14 +12,16 @@ export default function Home() {
     if (!loading) {
       if (!user) {
         router.replace('/login');
-      } else if (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN') {
-        router.replace('/admin/listas');
+      } else if (user.role === 'SUPER_ADMIN') {
+        router.replace('/admin/global');
+      } else if (user.role === 'ADMIN') {
+        router.replace('/admin/dashboard');
       } else if (user.role === 'SUPPLIER') {
         router.replace('/supplier');
       } else if (user.role === 'CONTADOR') {
         router.replace('/contador');
       } else {
-        router.replace('/collaborator/listas');
+        router.replace('/collaborator/dashboard');
       }
     }
   }, [user, loading, router]);

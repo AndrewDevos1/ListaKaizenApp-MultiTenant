@@ -1,5 +1,7 @@
 'use client';
 
+import { useTenantHref } from '@/lib/useTenantHref';
+
 import { useState, useEffect } from 'react';
 import { Spinner, Alert } from 'react-bootstrap';
 import Link from 'next/link';
@@ -14,6 +16,7 @@ interface MinhaLista {
 }
 
 export default function MinhasListasPage() {
+  const tenantHref = useTenantHref();
   const [listas, setListas] = useState<MinhaLista[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -85,7 +88,7 @@ export default function MinhasListasPage() {
 
                 <div className={styles.listActions}>
                   <Link
-                    href={`/collaborator/listas/${lista.id}`}
+                    href={tenantHref(`/collaborator/listas/${lista.id}`)}
                     className={styles.actionButton}
                   >
                     Abrir

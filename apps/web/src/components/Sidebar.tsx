@@ -526,6 +526,10 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
   // Menu groups memoizados — evitam recriação de arrays a cada render
    
   const adminMenuGroups = useMemo<MenuGroup[]>(() => [
+    { id: 'dashboard', label: 'DASHBOARD', items: [
+      { label: 'Dashboard Admin', href: '/admin/dashboard', icon: <FaClipboardCheck /> },
+      ...(roleIsSuperAdmin ? [{ label: 'Dashboard Global', href: '/admin/global', icon: <FaStore /> }] : []),
+    ] },
     // Os links continuam sujeitos aos guards da API; esconder itens não concede acesso.
     ...(funcionariosEnabled || pontoEnabled
       ? [{
@@ -652,6 +656,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
 
    
   const collaboratorMenuGroups = useMemo<MenuGroup[]>(() => [
+    { id: 'dashboard', label: 'DASHBOARD', items: [{ label: 'Meu Dashboard', href: '/collaborator/dashboard', icon: <FaClipboardCheck /> }] },
     ...(user?.modulos?.moduloAlmoxarifadoEpi ? [{ id: 'entregas-epi', label: 'ENTREGAS EPI', items: [{ label: 'Minhas entregas', href: '/collaborator/entregas-epi', icon: <FaArchive />, status: 'available' as const }] }] : []),
     ...(user?.modulos?.moduloPonto ? [{
       id: 'ponto',

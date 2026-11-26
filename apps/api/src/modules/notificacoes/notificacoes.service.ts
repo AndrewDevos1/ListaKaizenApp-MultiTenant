@@ -55,7 +55,7 @@ export class NotificacoesService {
   async limparTodas(usuarioId: number, restauranteId: number) { const result = await this.prisma.notificacao.deleteMany({ where: await this.buildWhereUsuario(usuarioId, restauranteId) }); return { message: 'Notificações limpas com sucesso', removidas: result.count }; }
 
   private async buildWhereUsuario(usuarioId: number, restauranteId: number) {
-    const admin = await this.prisma.usuario.findFirst({ where: { id: usuarioId, restauranteId, role: { in: [UserRole.ADMIN, UserRole.SUPER_ADMIN] }, ativo: true, aprovado: true }, select: { id: true } });
+    const admin = await this.prisma.usuario.findFirst({ where: { id: usuarioId, OR: [{ role: UserRole.SUPER_ADMIN }, { role: UserRole.ADMIN, restauranteId }], ativo: true, aprovado: true }, select: { id: true } });
     return admin ? { usuarioId, restauranteId } : { usuarioId, restauranteId, NOT: { tipo: TipoNotificacao.SUBMISSAO_PENDENTE } };
   }
   private encodeCursor(row: { criadoEm: Date; id: number }) { return Buffer.from(JSON.stringify({ criadoEm: row.criadoEm.toISOString(), id: row.id })).toString('base64url'); }

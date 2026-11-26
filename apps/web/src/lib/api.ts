@@ -19,6 +19,10 @@ api.interceptors.request.use((config) => {
       if (rid) sessionStorage.setItem('restauranteId', String(rid));
       else sessionStorage.removeItem('restauranteId');
     }
+    // These tenant resources use only explicit URL context, never a stale session selection.
+    if (q && /^[1-9]\d*$/.test(q) && /^\/v1\/(items|areas|listas|notificacoes)(\/|$)/.test(config.url ?? '') && config.params?.restauranteId === undefined) {
+      config.params = { ...config.params, restauranteId: q };
+    }
     if (rid && (config.url?.startsWith('/v1/admin/') || config.url?.startsWith('/v1/collaborator/') || config.url?.startsWith('/v1/contador/')) && !config.params?.restauranteId) config.params = { ...config.params, restauranteId: rid };
   }
   return config;

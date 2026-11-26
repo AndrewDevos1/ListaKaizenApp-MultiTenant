@@ -1,5 +1,7 @@
 'use client';
 
+import { useTenantHref } from '@/lib/useTenantHref';
+
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
@@ -67,6 +69,7 @@ function normalizeStr(s: string): string {
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function CollaboratorListaDetailPage() {
+  const tenantHref = useTenantHref();
   const params = useParams();
   const router = useRouter();
   const listaId = params.id as string;
@@ -339,7 +342,7 @@ export default function CollaboratorListaDetailPage() {
         setCountdown((c) => {
           if (c <= 1) {
             clearInterval(countdownRef.current!);
-            router.push('/collaborator/submissoes');
+            router.push(tenantHref('/collaborator/submissoes'));
             return 0;
           }
           return c - 1;
@@ -385,7 +388,7 @@ export default function CollaboratorListaDetailPage() {
 
         {/* ── Header ── */}
         <div className={styles.header}>
-          <Link href="/collaborator/listas" className={styles.backLink}>
+          <Link href={tenantHref("/collaborator/listas")} className={styles.backLink}>
             ← Voltar para Minhas Listas
           </Link>
           <div className={styles.headerTop}>

@@ -1,10 +1,11 @@
 'use client';
 
-import { useState, useEffect, useRef, useCallback } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { Spinner } from 'react-bootstrap';
 import { FaBell } from 'react-icons/fa';
 import { createPortal } from 'react-dom';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useAuth } from '@/contexts/AuthContext';
 import api from '@/lib/api';
 import styles from './NotificationBell.module.css';
 
@@ -37,8 +38,23 @@ function formatarData(isoString: string): string {
 }
 
 export default function NotificationBell() {
+  const { user } = useAuth();
+  const query = useSearchParams();
+  const selected = query.get('restauranteId');
+  const restauranteId = user?.role === 'SUPER_ADMIN'
+    ? (selected && /^[1-9]\d*$/.test(selected) && Number.isSafeInteger(Number(selected)) ? Number(selected) : null)
+    : user?.restauranteId;
+  const context = useMemo(() => ({}), [user?.id, user?.role, restauranteId]);
+  const currentContext = useRef<object | null>(context);
+  currentContext.current = context;
+  const available = !!user && !!restauranteId;
+  const countRequest = useRef(0);
+  const listRequest = useRef(0);
+  const mutating = useRef(false);
+  const [countError, setCountError] = useState('');
+  const [listError, setListError] = useState('');
   const router = useRouter();
-  const [count, setCount] = useState(0);
+  const [count, setCount] = useState<number | null>(null);
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   const [notificacoes, setNotificacoes] = useState<Notificacao[]>([]);
@@ -71,34 +87,57 @@ export default function NotificationBell() {
   }, []);
 
   const fetchCount = useCallback(async () => {
+    if (!available || mutating.current) return;
+    const request = ++countRequest.current;
     try {
-      const { data } = await api.get<{ count: number }>('/v1/notificacoes/count');
+      const { data } = await api.get<{ count: number }>('/v1/notificacoes/count', { params: { restauranteId } });
+      if (context !== currentContext.current || request !== countRequest.current) return;
       setCount(data.count);
+      setCountError('');
     } catch {
-      // silencioso para nao poluir o console em cada poll
+      if (context !== currentContext.current || request !== countRequest.current) return;
+      setCount(null);
+      setCountError('Erro ao carregar notificações.');
     }
-  }, []);
+  }, [available, restauranteId, context]);
 
-  const fetchNotificacoes = useCallback(async (cursor?: string, append = false) => {
+  const fetchNotificacoes = useCallback(async (cursor?: string, append = false, preserveError = false) => {
+    if (!available || mutating.current) return;
+    const request = ++listRequest.current;
     setLoadingList(true);
+    if (!preserveError) setListError('');
     try {
-      const { data } = await api.get<{ data: Notificacao[]; nextCursor: string | null }>('/v1/notificacoes', { params: { cursor, limit: 20 } });
+      const { data } = await api.get<{ data: Notificacao[]; nextCursor: string | null }>('/v1/notificacoes', { params: { cursor, limit: 20, restauranteId } });
+      if (context !== currentContext.current || request !== listRequest.current) return;
       setNotificacoes((prev: Notificacao[]) => append ? [...prev, ...data.data.filter((item: Notificacao) => !prev.some((existing) => existing.id === item.id))] : data.data);
       setNextCursor(data.nextCursor);
     } catch {
-      if (!append) setNotificacoes([]);
+      if (context !== currentContext.current || request !== listRequest.current) return;
+      setListError('Erro ao carregar notificações.');
       setNextCursor(null);
     } finally {
-      setLoadingList(false);
+      if (context === currentContext.current && request === listRequest.current) setLoadingList(false);
     }
-  }, []);
+  }, [available, restauranteId, context]);
 
   // Poll count a cada 30 segundos
   useEffect(() => {
+    currentContext.current = context;
+    mutating.current = false;
+    setLoadingList(false);
+    setMarkingAll(false);
+    setClearingAll(false);
+    setCount(null);
+    setNotificacoes([]);
+    setNextCursor(null);
+    setOpen(false);
+    setCountError('');
+    setListError('');
+    if (!available) return;
     fetchCount();
     const interval = setInterval(fetchCount, 30000);
-    return () => clearInterval(interval);
-  }, [fetchCount]);
+    return () => { currentContext.current = null; clearInterval(interval); };
+  }, [fetchCount, available, context]);
 
   useEffect(() => {
     setMounted(true);
@@ -142,50 +181,81 @@ export default function NotificationBell() {
     };
   }, [open, updateDropdownPosition]);
 
+  const beginMutation = () => {
+    if (!available || context !== currentContext.current || mutating.current) return false;
+    mutating.current = true;
+    ++countRequest.current;
+    ++listRequest.current;
+    setLoadingList(false);
+    setNextCursor(null);
+    return true;
+  };
+  const endMutation = () => {
+    if (context !== currentContext.current) return;
+    mutating.current = false;
+    setMarkingAll(false);
+    setClearingAll(false);
+    void fetchCount();
+    void fetchNotificacoes(undefined, false, true);
+  };
+
   const handleMarcarLida = async (id: number) => {
+    if (!beginMutation()) return;
     try {
-      await api.put(`/v1/notificacoes/${id}/lida`);
+      await api.put(`/v1/notificacoes/${id}/lida`, undefined, { params: { restauranteId } });
+      if (context !== currentContext.current) return;
       setNotificacoes((prev) =>
         prev.map((n) => (n.id === id ? { ...n, lida: true } : n)),
       );
-      setCount((prev) => Math.max(0, prev - 1));
+      setCount((prev) => prev === null ? null : Math.max(0, prev - 1));
     } catch {
-      // silencioso
+      if (context === currentContext.current) setListError('Erro ao atualizar notificações.');
+    } finally {
+      endMutation();
     }
   };
 
   const handleMarcarTodas = async () => {
+    if (!beginMutation()) return;
     setMarkingAll(true);
     try {
-      await api.put('/v1/notificacoes/marcar-todas');
+      await api.put('/v1/notificacoes/marcar-todas', undefined, { params: { restauranteId } });
+      if (context !== currentContext.current) return;
       setNotificacoes((prev) => prev.map((n) => ({ ...n, lida: true })));
       setCount(0);
     } catch {
-      // silencioso
+      if (context === currentContext.current) setListError('Erro ao atualizar notificações.');
     } finally {
-      setMarkingAll(false);
+      endMutation();
     }
   };
 
   const handleLimparTodas = async () => {
-    if (notificacoes.length === 0) return;
+    if (notificacoes.length === 0 || !beginMutation()) return;
     setClearingAll(true);
     try {
-      await api.delete('/v1/notificacoes/limpar');
+      await api.delete('/v1/notificacoes/limpar', { params: { restauranteId } });
+      if (context !== currentContext.current) return;
       setNotificacoes([]);
       setCount(0);
     } catch {
-      // silencioso
+      if (context === currentContext.current) setListError('Erro ao atualizar notificações.');
     } finally {
-      setClearingAll(false);
+      endMutation();
     }
   };
 
   const abrirNotificacao = (n: Notificacao) => {
     if (!n.lida) void handleMarcarLida(n.id);
-    if (n.deepLink) { router.push(n.deepLink); setOpen(false); }
+    if (n.deepLink?.startsWith('/') && !n.deepLink.startsWith('//')) {
+      const target = new URL(n.deepLink, window.location.origin);
+      if (target.origin !== window.location.origin) return;
+      if (user?.role === 'SUPER_ADMIN' && restauranteId) target.searchParams.set('restauranteId', String(restauranteId));
+      router.push(`${target.pathname}${target.search}${target.hash}`);
+      setOpen(false);
+    }
   };
-  const temNaoLidas = count > 0;
+  const temNaoLidas = count !== null && count > 0;
 
   return (
     <div className={styles.bellWrapper} ref={wrapperRef}>
@@ -193,16 +263,19 @@ export default function NotificationBell() {
         ref={buttonRef}
         className={styles.bellButton}
         onClick={handleToggle}
+        disabled={!available}
         aria-label={`Notificacoes${temNaoLidas ? ` (${count} nao lidas)` : ''}`}
-        title="Notificacoes"
+        title={available ? 'Notificacoes' : 'Selecione um restaurante para notificações'}
         type="button"
       >
         <FaBell />
         {temNaoLidas && (
-          <span className={styles.badge}>{count > 99 ? '99+' : count}</span>
+          <span className={styles.badge}>{count !== null && count > 99 ? '99+' : count}</span>
         )}
       </button>
 
+      {!available && <span>Selecione um restaurante para notificações.</span>}
+      {countError && <span role="alert">{countError} <button onClick={fetchCount}>Tentar novamente</button></span>}
       {mounted &&
         open &&
         createPortal(
@@ -237,7 +310,7 @@ export default function NotificationBell() {
             </div>
 
             <div className={styles.notificationList}>
-              {loadingList ? (
+              {listError ? <div role="alert">{listError} <button onClick={() => fetchNotificacoes()}>Tentar novamente</button></div> : loadingList ? (
                 <div className={styles.loadingState}>
                   <Spinner animation="border" size="sm" />
                 </div>

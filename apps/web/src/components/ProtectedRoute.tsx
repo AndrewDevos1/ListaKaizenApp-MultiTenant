@@ -21,7 +21,7 @@ export default function ProtectedRoute({ children, requireAdmin = false }: Props
       } else if (user.role === 'SUPPLIER') {
         router.replace('/supplier');
       } else if (requireAdmin && !isAdmin) {
-        router.replace('/collaborator/listas');
+        router.replace(user.role === 'CONTADOR' ? '/contador' : '/collaborator/dashboard');
       }
     }
   }, [user, loading, isAdmin, requireAdmin, router]);

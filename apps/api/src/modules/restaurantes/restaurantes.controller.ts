@@ -10,6 +10,7 @@ import {
   Query,
   UseGuards,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -68,8 +69,10 @@ export class RestaurantesController {
       });
     }
 
+    if (!currentRestauranteId) throw new ForbiddenException('Restaurante obrigatório');
     return this.restaurantesService.getGlobalStats({
-      restauranteId: currentRestauranteId ?? undefined,
+      restauranteId: currentRestauranteId,
+      catalogoRestauranteId: currentRestauranteId,
       period,
     });
   }

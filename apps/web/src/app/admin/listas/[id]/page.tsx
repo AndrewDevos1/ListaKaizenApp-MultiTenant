@@ -1,5 +1,7 @@
 'use client';
 
+import { useTenantHref } from '@/lib/useTenantHref';
+
 import { useState, useEffect, useCallback } from 'react';
 import { useParams } from 'next/navigation';
 import {
@@ -39,6 +41,7 @@ type LoadingField = 'usaThreshold' | 'qtdFardo' | 'quantidadeMinima';
 type ItemLoadingState = Partial<Record<LoadingField, boolean>>;
 
 export default function ListaDetailPage() {
+  const tenantHref = useTenantHref();
   const params = useParams();
   const listaId = params.id as string;
 
@@ -188,7 +191,7 @@ export default function ListaDetailPage() {
   return (
     <div className={styles.pageWrapper}>
       <div className={styles.pageContainer}>
-        <Link href="/admin/listas" className={styles.backButton}>
+        <Link href={tenantHref("/admin/listas")} className={styles.backButton}>
           ← Voltar para Listas
         </Link>
 
@@ -208,7 +211,7 @@ export default function ListaDetailPage() {
           </div>
           <div className={styles.headerActions}>
             <Link
-              href={`/collaborator/listas/${listaId}`}
+              href={tenantHref(`/collaborator/listas/${listaId}`)}
               className={styles.actionButton}
             >
               🛒 Preencher Estoque

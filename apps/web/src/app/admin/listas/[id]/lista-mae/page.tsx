@@ -1,5 +1,7 @@
 'use client';
 
+import { useTenantHref } from '@/lib/useTenantHref';
+
 import {
   useState,
   useEffect,
@@ -77,6 +79,7 @@ const UNIDADES = ['Un', 'Kg', 'g', 'L', 'ml', 'Cx', 'Pc', 'Fd'];
 // ── Component ──────────────────────────────────────────────────────────────
 
 export default function ListaMaePage() {
+  const tenantHref = useTenantHref();
   const params = useParams<{ id: string }>();
   const listaId = Number(params.id);
   const router = useRouter();
@@ -627,7 +630,7 @@ export default function ListaMaePage() {
       <div className={styles.pageContainer}>
 
         {/* Back */}
-        <button className={styles.backBtn} onClick={() => router.push('/admin/listas')}>
+        <button className={styles.backBtn} onClick={() => router.push(tenantHref('/admin/listas'))}>
           <FaArrowLeft /> Voltar às Listas
         </button>
 

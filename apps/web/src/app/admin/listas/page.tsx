@@ -1,5 +1,7 @@
 'use client';
 
+import { useTenantHref } from '@/lib/useTenantHref';
+
 import { useState, useEffect, FormEvent, useRef } from 'react';
 import { Button, Modal, Form, Alert, Spinner, Dropdown } from 'react-bootstrap';
 import { useRouter } from 'next/navigation';
@@ -71,6 +73,7 @@ const normalizeText = (t: string) =>
   t.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 
 export default function ListasPage() {
+  const tenantHref = useTenantHref();
   const { user } = useAuth();
   const funcionariosEnabled =
     user?.role === 'SUPER_ADMIN' || user?.modulos?.moduloFuncionarios !== false;
@@ -823,7 +826,7 @@ export default function ListasPage() {
                   variant="primary"
                   size="sm"
                   className={styles.gerenciarBtn}
-                  onClick={() => router.push(`/admin/listas/${lista.id}/lista-mae`)}
+                  onClick={() => router.push(tenantHref(`/admin/listas/${lista.id}/lista-mae`))}
                 >
                   Gerenciar
                 </Button>
@@ -837,7 +840,7 @@ export default function ListasPage() {
                     Ações
                   </Dropdown.Toggle>
                   <Dropdown.Menu>
-                    <Dropdown.Item onClick={() => router.push(`/collaborator/listas/${lista.id}`)}>
+                    <Dropdown.Item onClick={() => router.push(tenantHref(`/collaborator/listas/${lista.id}`))}>
                       <FaShoppingCart className="me-2" />
                       Preencher Estoque
                     </Dropdown.Item>
