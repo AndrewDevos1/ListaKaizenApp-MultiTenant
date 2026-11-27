@@ -1,6 +1,37 @@
 # Guia de Deploy Railway — ListaKaizenApp MultiTenant
 
-## Arquitetura do Deploy
+## Configuração vigente — serviços separados
+
+A gestão do Railway é exclusiva do proprietário. Este repositório não deve
+impor comandos da API ao serviço Front: o `railway.json` da raiz foi removido
+porque sua detecção automática sobrescrevia os valores do painel.
+O `nixpacks.toml` permanece inalterado (`npm ci --include=dev`).
+
+Antes de publicar esta remoção na `main`, aguardar confirmação expressa do
+proprietário de que:
+- os deploys automáticos estão desativados;
+- as configurações necessárias estão preservadas no painel de cada serviço;
+- o Back preserva builder `NIXPACKS`, build `npm run build --workspace=api`,
+  start `node apps/api/dist/src/main.js`, reinício `ON_FAILURE` e máximo de
+  5 tentativas (valores anteriormente definidos no arquivo removido);
+- o Front mantém os comandos Next.js já configurados, sem comandos da API.
+
+Não alterar configurações do Back, variáveis, credenciais ou PostgreSQL para
+aplicar esta correção. Publicação de código não autoriza deploy, migrations
+ou seed. Deploys são conduzidos exclusivamente pelo proprietário.
+
+A documentação oficial informa que Config as Code deixa de ser lido em
+01/12/2026: https://docs.railway.com/config-as-code . Não substituir o arquivo
+removido por outro `railway.json`/`railway.toml`. A correção não migra builders
+nem introduz Infrastructure as Code.
+
+## Referência histórica — implantação da API
+
+As seções abaixo registram o diagnóstico anterior à separação Front/Back.
+Menções à branch `railway`, portas e procedimentos antigos não representam
+configuração atual confirmada nem autorização para executá-los.
+
+### Arquitetura histórica do deploy
 
 ```
 GitHub (branch: railway)
@@ -19,7 +50,7 @@ GitHub (branch: railway)
         ▼
 ┌─────────────────────────────────┐
 │  DEPLOY                         │
-│  node apps/api/dist/src/main.js │  ← railway.json
+│  node apps/api/dist/src/main.js │  ← painel do Back
 │  Porta: PORT env var (3001)     │
 └─────────────────────────────────┘
         │
@@ -170,7 +201,7 @@ as mudanças no package.json, as novas dependências não são instaladas.
 
 | Arquivo | Função |
 |---|---|
-| `railway.json` | Define build command, start command, restart policy |
+| Painel de cada serviço | Define builder, build, start e restart policy; sem `railway.json` compartilhado |
 | `nixpacks.toml` | Força `npm ci --include=dev` no install |
 | `apps/api/package.json` | Build: `prisma generate && nest build` |
 | `apps/api/prisma/schema.prisma` | Schema do banco — deve refletir TODAS as tabelas |
