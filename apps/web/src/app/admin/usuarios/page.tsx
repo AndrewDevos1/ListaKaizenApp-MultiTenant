@@ -190,11 +190,11 @@ function UsuariosInner() {
   };
 
   const handleDeletar = (u: Usuario) => {
-    if (!confirm(`Deletar ${u.nome} permanentemente? Esta ação não pode ser desfeita.`)) return;
+    if (!confirm(`Excluir ${u.nome}? Usuários com histórico serão desativados para preservar registros.`)) return;
     execAction(
       `deletar-${u.id}`,
       () => api.delete(`/v1/admin/usuarios/${u.id}`),
-      'Usuário deletado com sucesso',
+      'Usuário processado conforme vínculos históricos',
     );
   };
 

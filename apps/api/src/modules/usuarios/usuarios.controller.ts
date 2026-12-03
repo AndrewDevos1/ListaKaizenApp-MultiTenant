@@ -114,7 +114,7 @@ export class UsuariosController {
 
   @Delete(':id')
   @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
-  @ApiOperation({ summary: 'Deletar usuário permanentemente' })
+  @ApiOperation({ summary: 'Excluir usuário ou desativar quando houver histórico' })
   deletar(
     @Param('id', ParseIntPipe) id: number,
     @TenantId() restauranteId: number,

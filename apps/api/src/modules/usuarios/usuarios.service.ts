@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
-import { UserRole } from '@prisma/client';
+import { Prisma, UserRole } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -179,7 +179,17 @@ export class UsuariosService {
 
   async deletar(id: number, restauranteId: number) {
     await this.findUsuarioOrFail(id, restauranteId);
-    await this.prisma.usuario.delete({ where: { id } });
-    return { message: 'Usuário deletado com sucesso' };
+    const where = { id, restauranteId, role: { not: UserRole.SUPER_ADMIN } };
+
+    try {
+      const deleted = await this.prisma.usuario.deleteMany({ where });
+      if (deleted.count !== 1) throw new ConflictException('Usuário protegido não pode ser excluído');
+      return { message: 'Usuário deletado com sucesso', desativado: false };
+    } catch (error) {
+      if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2003') throw error;
+      const deactivated = await this.prisma.usuario.updateMany({ where, data: { ativo: false } });
+      if (deactivated.count !== 1) throw new ConflictException('Usuário protegido não pode ser excluído');
+      return { message: 'Usuário possui histórico e foi desativado.', desativado: true };
+    }
   }
 }
