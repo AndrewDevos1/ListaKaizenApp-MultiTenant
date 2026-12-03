@@ -461,6 +461,8 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
         setIsMobileCollapsed(true);
         const savedCollapsed = localStorage.getItem('sidebarCollapsed') === 'true';
         setIsCollapsed(savedCollapsed);
+      } else if (isLegacyStyle) {
+        setIsMobileCollapsed(true);
       }
     };
 
@@ -858,16 +860,18 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
       <div className={styles.overlay} onClick={closeMobileMenu} />
 
       {/* Sidebar Navigation */}
-      <nav className={styles.sidebarWrapper} onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
+      <nav id="kaizen-sidebar-navigation" className={styles.sidebarWrapper} onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
         {/* Header */}
         <div className={styles.sidebarHeader}>
           <h1>Kaizen</h1>
           <div className={styles.sidebarHeaderActions}>
-            <NotificationBell />
+            <NotificationBell inactive={isSuperAdmin} />
             <button
               className={styles.collapseBtn}
               onClick={handleToggleCollapse}
               aria-label={isMenuCollapsed ? 'Expandir menu' : 'Recolher menu'}
+              aria-expanded={!isMenuCollapsed}
+              aria-controls="kaizen-sidebar-navigation"
               title={isMenuCollapsed ? 'Expandir menu' : 'Recolher menu'}
             >
               <FaChevronRight style={{ transform: isMenuCollapsed ? 'rotate(180deg)' : 'rotate(0deg)' }} />

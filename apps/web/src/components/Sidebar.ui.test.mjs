@@ -11,3 +11,18 @@ test('#120 supplier sidebar uses only supplier navigation', () => {
   assert.ok(sidebar.includes('effectiveRole === UserRole.SUPPLIER ? supplierMenuGroups : collaboratorMenuGroups'));
   assert.ok(!sidebar.includes('effectiveRole === UserRole.CONTADOR ? contadorMenuGroups : collaboratorMenuGroups'));
 });
+
+test('#130 keeps the authenticated SUPER_ADMIN bell compact and inactive', () => {
+  assert.ok(sidebar.includes('<NotificationBell inactive={isSuperAdmin} />'));
+});
+
+test('#130 NotificationBell suppresses unavailable-restaurante text when inactive', async () => {
+  const bell = await readFile(new URL('./NotificationBell.tsx', import.meta.url), 'utf8');
+  assert.ok(bell.includes('{!available && !inactive && <span>Selecione um restaurante para notificações.</span>}'));
+  assert.ok(bell.includes('const available = !!user && !!restauranteId && !inactive;'));
+});
+
+test('#130 collapse control exposes state and mobile resize resets legacy menu', () => {
+  assert.ok(sidebar.includes('aria-expanded={!isMenuCollapsed}'));
+  assert.ok(sidebar.includes('} else if (isLegacyStyle) {\n        setIsMobileCollapsed(true);'));
+});

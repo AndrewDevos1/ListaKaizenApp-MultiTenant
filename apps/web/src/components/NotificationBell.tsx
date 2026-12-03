@@ -37,7 +37,7 @@ function formatarData(isoString: string): string {
   }
 }
 
-export default function NotificationBell() {
+export default function NotificationBell({ inactive = false }: { inactive?: boolean } = {}) {
   const { user } = useAuth();
   const query = useSearchParams();
   const selected = query.get('restauranteId');
@@ -47,7 +47,7 @@ export default function NotificationBell() {
   const context = useMemo(() => ({}), [user?.id, user?.role, restauranteId]);
   const currentContext = useRef<object | null>(context);
   currentContext.current = context;
-  const available = !!user && !!restauranteId;
+  const available = !!user && !!restauranteId && !inactive;
   const countRequest = useRef(0);
   const listRequest = useRef(0);
   const mutating = useRef(false);
@@ -264,8 +264,8 @@ export default function NotificationBell() {
         className={styles.bellButton}
         onClick={handleToggle}
         disabled={!available}
-        aria-label={`Notificacoes${temNaoLidas ? ` (${count} nao lidas)` : ''}`}
-        title={available ? 'Notificacoes' : 'Selecione um restaurante para notificações'}
+        aria-label={inactive ? 'Notificações indisponíveis para Super Admin' : `Notificacoes${temNaoLidas ? ` (${count} nao lidas)` : ''}`}
+        title={inactive ? 'Notificações globais em definição' : available ? 'Notificacoes' : 'Selecione um restaurante para notificações'}
         type="button"
       >
         <FaBell />
@@ -274,7 +274,7 @@ export default function NotificationBell() {
         )}
       </button>
 
-      {!available && <span>Selecione um restaurante para notificações.</span>}
+      {!available && !inactive && <span>Selecione um restaurante para notificações.</span>}
       {countError && <span role="alert">{countError} <button onClick={fetchCount}>Tentar novamente</button></span>}
       {mounted &&
         open &&
