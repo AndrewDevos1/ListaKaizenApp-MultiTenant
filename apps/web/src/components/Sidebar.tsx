@@ -36,6 +36,7 @@ import {
   FaSave,
   FaClock,
   FaArchive,
+  FaChartBar,
 } from 'react-icons/fa';
 import { UserRole } from 'shared';
 import styles from './Sidebar.module.css';
@@ -530,6 +531,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
   const adminMenuGroups = useMemo<MenuGroup[]>(() => [
     { id: 'dashboard', label: 'DASHBOARD', items: [
       { label: 'Dashboard Admin', href: '/admin/dashboard', icon: <FaClipboardCheck /> },
+      ...(user?.role === UserRole.ADMIN ? [{ label: 'Estatísticas', href: '/admin/estatisticas', icon: <FaChartBar /> }] : []),
       ...(roleIsSuperAdmin ? [{ label: 'Dashboard Global', href: '/admin/global', icon: <FaStore /> }] : []),
     ] },
     // Os links continuam sujeitos aos guards da API; esconder itens não concede acesso.
@@ -654,7 +656,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
       ],
     },
    
-  ], [roleIsSuperAdmin, funcionariosEnabled, pontoEnabled, almoxarifadoEnabled]);
+  ], [roleIsSuperAdmin, funcionariosEnabled, pontoEnabled, almoxarifadoEnabled, user?.role]);
 
    
   const collaboratorMenuGroups = useMemo<MenuGroup[]>(() => [

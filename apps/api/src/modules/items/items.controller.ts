@@ -64,7 +64,8 @@ export class ItemsController {
   }
 
   @Get('estatisticas')
-  @ApiOperation({ summary: 'Estatísticas de estoque' })
+  @Roles('ADMIN' as any)
+  @ApiOperation({ summary: 'Estatísticas de estoque do restaurante' })
   getEstatisticas(@TenantId() restauranteId: number) {
     return this.itemsService.getEstatisticas(restauranteId);
   }

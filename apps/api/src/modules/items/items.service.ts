@@ -61,9 +61,15 @@ export class ItemsService {
   }
 
   async getEstatisticas(restauranteId: number) {
+    const desde = new Date();
+    desde.setDate(desde.getDate() - 30);
     const [listaItens, submissoesPorStatus] = await Promise.all([
       this.prisma.listaItemRef.findMany({
-        where: { lista: { restauranteId, deletado: false } },
+        where: {
+          quantidadeMinima: { gt: 0 },
+          usaThreshold: true,
+          lista: { restauranteId, deletado: false },
+        },
         include: {
           item: { select: { id: true, nome: true, unidadeMedida: true } },
           lista: { select: { id: true, nome: true } },
@@ -71,15 +77,13 @@ export class ItemsService {
       }),
       this.prisma.submissao.groupBy({
         by: ['status'],
-        where: { restauranteId },
+        where: { restauranteId, criadoEm: { gte: desde }, status: { not: 'ARQUIVADO' as any } },
         _count: { id: true },
       }),
     ]);
 
     const totalItens = listaItens.length;
-    const itensOk = listaItens.filter(
-      (i) => i.quantidadeAtual !== null && i.quantidadeMinima !== null && i.quantidadeAtual >= i.quantidadeMinima,
-    ).length;
+    const itensOk = listaItens.filter((i) => i.quantidadeAtual >= i.quantidadeMinima).length;
     const itensFaltantes = totalItens - itensOk;
 
     const submissoesPorStatusMap: Record<string, number> = {};

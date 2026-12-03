@@ -1,0 +1,12 @@
+.page {
+  min-height: 100%;
+}
+
+[data-theme='dark'] .page :global(.card),
+[data-theme='dark'] .page :global(.table),
+[data-theme='dark'] .page :global(.form-control),
+[data-theme='dark'] .page :global(.form-select) {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  border-color: var(--border-color);
+}

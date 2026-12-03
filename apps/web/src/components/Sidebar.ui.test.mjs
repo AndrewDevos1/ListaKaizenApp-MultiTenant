@@ -22,6 +22,11 @@ test('#130 NotificationBell suppresses unavailable-restaurante text when inactiv
   assert.ok(bell.includes('const available = !!user && !!restauranteId && !inactive;'));
 });
 
+test('#102 exposes Estatísticas only in the ADMIN dashboard group', () => {
+  assert.ok(sidebar.includes("label: 'Estatísticas', href: '/admin/estatisticas'"));
+  assert.ok(sidebar.includes('user?.role === UserRole.ADMIN'));
+});
+
 test('#130 collapse control exposes state and mobile resize resets legacy menu', () => {
   assert.ok(sidebar.includes('aria-expanded={!isMenuCollapsed}'));
   assert.ok(sidebar.includes('} else if (isLegacyStyle) {\n        setIsMobileCollapsed(true);'));
