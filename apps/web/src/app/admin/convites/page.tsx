@@ -277,7 +277,7 @@ export default function ConvitesPage() {
               </Alert>
             )}
             <Form.Group className="mb-3">
-              <Form.Label>Email (opcional)</Form.Label>
+              <Form.Label>E-mail do destinatário (opcional)</Form.Label>
               <Form.Control
                 type="email"
                 value={form.email}
@@ -285,7 +285,7 @@ export default function ConvitesPage() {
                 placeholder="convite@empresa.com"
               />
               <Form.Text className="text-muted">
-                Se informado, apenas este email podera usar o convite.
+                Informe para um convite vinculado ao e-mail. Deixe em branco para gerar um link de uso único.
               </Form.Text>
             </Form.Group>
             <Form.Group className="mb-3">
