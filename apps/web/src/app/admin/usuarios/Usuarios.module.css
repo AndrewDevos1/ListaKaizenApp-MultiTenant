@@ -191,6 +191,35 @@
   color: #212529;
 }
 
+/* Dark mode: local correction for Gerenciar Usuários (#132). */
+[data-theme='dark'] .pageWrapper {
+  background: linear-gradient(135deg, #1e293b 0%, #263548 100%);
+}
+
+[data-theme='dark'] .filtersBar,
+[data-theme='dark'] .tableWrapper,
+[data-theme='dark'] .tableFooter,
+[data-theme='dark'] .senhaGerada {
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  border-color: var(--border-color);
+}
+
+[data-theme='dark'] .searchInput {
+  border-color: var(--border-color);
+}
+
+[data-theme='dark'] .td,
+[data-theme='dark'] .backLink,
+[data-theme='dark'] .tableFooter {
+  color: var(--text-primary);
+}
+
+[data-theme='dark'] .rowPendente td {
+  background-color: rgba(247, 166, 59, 0.16) !important;
+  color: var(--text-primary);
+}
+
 /* ─── Responsive ─────────────────────────────────────────── */
 
 @media (max-width: 768px) {
