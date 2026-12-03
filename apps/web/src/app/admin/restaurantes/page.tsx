@@ -763,7 +763,7 @@ export default function AdminRestaurantesPage() {
                 </tr>
               </thead>
               <tbody>
-                {restaurantes.length === 0 ? (
+                {!error && restaurantes.length === 0 ? (
                   <tr>
                     <td colSpan={6} className="text-center text-muted py-4">Nenhum restaurante encontrado.</td>
                   </tr>
