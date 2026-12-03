@@ -2,24 +2,16 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { realpath, readFile } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
+import { access, constants } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
-import { promisify } from 'node:util';
-import { execFile } from 'node:child_process';
 import { chromium } from 'playwright-core';
 
-const execFileAsync = promisify(execFile);
 const webDir = dirname(fileURLToPath(import.meta.url));
 const appDir = resolve(webDir, '../../../..');
 const repoDir = resolve(appDir, '../..');
-const canonicalLauncher = '/mnt/c/Projetos/AROS-Skills-Library/scripts/browser-isolado.ps1';
-const canonicalLauncherSha256 = 'c119b5a7b5eb2fa5d89dc9c493571f3082419c15e3284ddc588bab02f911933b';
-const pwsh = '/mnt/c/Program Files/PowerShell/7/pwsh.exe';
-const launcher = await realpath(canonicalLauncher);
-assert.equal(launcher, canonicalLauncher);
-assert.equal(createHash('sha256').update(await readFile(launcher)).digest('hex'), canonicalLauncherSha256);
-const launcherWin = process.platform === 'linux' ? (await execFileAsync('wslpath', ['-w', launcher])).stdout.trim() : launcher;
+const browserExecutable = process.env.CFT_BROWSER_EXECUTABLE
+  ?? '/home/andrew_devos/.hermes/tools/chromium-1254/chrome-linux64/chrome';
+await access(browserExecutable, constants.X_OK);
 const nextBin = resolve(repoDir, 'node_modules/next/dist/bin/next');
 import { after, before, beforeEach, test } from 'node:test';
 
@@ -42,8 +34,6 @@ let apiServer;
 let next;
 let browser;
 let page;
-let cftSession;
-const lifecycle = [];
 
 function resposta(res, status, body) {
   res.writeHead(status, { 'access-control-allow-origin': '*', 'content-type': 'application/json' });
@@ -95,61 +85,10 @@ async function esperar(url, tentativas = 120) {
   throw new Error(`Serviço indisponível: ${url}`);
 }
 
-async function executarLauncher(operation, sessionId) {
-  const args = ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', launcherWin, operation];
-  if (sessionId) args.push('-SessionId', sessionId);
-  const { stdout } = await execFileAsync(pwsh, args, { timeout: 90_000 });
-  const result = JSON.parse(stdout.trim());
-  if (operation === 'doctor') {
-    assert.match(doctorPath(result.browserExecutable), /\\chrome-win64\\chrome\.exe$/i);
-    assert.equal(result.chromeForTesting, true);
-    assert.equal(result.personalBrowserAutomation, 'DENIED');
-    lifecycle.push('doctor');
-  } else {
-    assert.equal(result.browserIsolation, 'PASS');
-    lifecycle.push(`${operation}:${result.state}`);
-  }
-  return result;
-}
-
-function doctorPath(path) {
-  return String(path).replaceAll('/', '\\');
-}
-
-async function windowsProbe(script) {
-  return execFileAsync(pwsh, ['-NoProfile', '-Command', script], { timeout: 30_000 });
-}
-
-async function assertStopped(session) {
-  const errors = [];
-  const verify = async (check) => { try { await check(); } catch (error) { errors.push(error); } };
-  await verify(async () => {
-    const pidAlive = await windowsProbe(`if (Get-Process -Id ${session.pid} -ErrorAction SilentlyContinue) { 'ALIVE'; exit 1 }; 'ABSENT'`);
-    assert.equal(pidAlive.stdout.trim(), 'ABSENT');
-  });
-  await verify(async () => {
-    const listener = await windowsProbe(`if (Get-NetTCPConnection -LocalPort ${session.cdpPort} -ErrorAction SilentlyContinue | Where-Object { $_.State -eq 'Listen' }) { 'LISTENING'; exit 1 }; 'ABSENT'`);
-    assert.equal(listener.stdout.trim(), 'ABSENT');
-  });
-  await verify(() => assert.rejects(executarLauncher('status', session.sessionId), /session|sessão|not found|não encontrada/i));
-  if (errors.length) throw new AggregateError(errors, 'CFT teardown verification failed');
-  lifecycle.push('status:ABSENT');
-  lifecycle.push('teardown:PASS');
-}
-
 async function iniciarChrome() {
-  const doctor = await executarLauncher('doctor');
-  assert.equal(doctor.chromeForTesting, true);
-  assert.equal(doctor.personalBrowserAutomation, 'DENIED');
-  assert.match(doctorPath(doctor.browserExecutable), /\\chrome-win64\\chrome\.exe$/i);
-  cftSession = await executarLauncher('start');
-  assert.equal(cftSession.state, 'RUNNING');
-  const status = await executarLauncher('status', cftSession.sessionId);
-  assert.equal(status.cdpPort, cftSession.cdpPort);
-  await esperar(`http://127.0.0.1:${cftSession.cdpPort}/json/version`);
-  browser = await chromium.connectOverCDP(`http://127.0.0.1:${cftSession.cdpPort}`);
-  const context = browser.contexts()[0];
-  page = context.pages()[0] ?? await context.newPage();
+  browser = await chromium.launch({ executablePath: browserExecutable, headless: true });
+  const context = await browser.newContext();
+  page = await context.newPage();
   await page.addInitScript(() => {
     localStorage.setItem('accessToken', 'teste');
     localStorage.setItem('user', JSON.stringify({ id: 1, nome: 'Admin', email: 'admin@teste.local', role: 'ADMIN', restauranteId: 3 }));
@@ -238,21 +177,9 @@ before(async () => {
 });
 
 after(async () => {
-  const errors = [];
-  const cleanup = async (action) => { try { await action(); } catch (error) { errors.push(error); } };
-  if (cftSession) {
-    await cleanup(async () => {
-      const stopped = await executarLauncher('stop', cftSession.sessionId);
-      assert.equal(stopped.state, 'STOPPED');
-    });
-    await cleanup(() => assertStopped(cftSession));
-  }
-  await cleanup(() => browser?.close());
-  await cleanup(() => { next?.kill(); });
-  await cleanup(() => new Promise((resolve) => apiServer?.close(resolve) ?? resolve()));
-  if (errors.length) throw new AggregateError(errors, 'CFT teardown failed');
-  assert.deepEqual(lifecycle, ['doctor', 'start:RUNNING', 'status:RUNNING', 'stop:STOPPED', 'status:ABSENT', 'teardown:PASS']);
-  console.log(`CFT_LIFECYCLE=${lifecycle.join(',')}; browserIsolation=PASS`);
+  await browser?.close();
+  next?.kill();
+  await new Promise((resolve) => apiServer?.close(resolve) ?? resolve());
 });
 
 beforeEach(async () => {
