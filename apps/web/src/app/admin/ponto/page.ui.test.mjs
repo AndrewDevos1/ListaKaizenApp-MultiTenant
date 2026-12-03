@@ -12,6 +12,7 @@ const repoDir = resolve(appDir, '../..');
 const browserExecutable = process.env.CFT_BROWSER_EXECUTABLE
   ?? '/home/andrew_devos/.hermes/tools/chromium-1254/chrome-linux64/chrome';
 await access(browserExecutable, constants.X_OK);
+assert.match(browserExecutable, /chromium-[\d]+\/chrome-linux64\/chrome$/);
 const nextBin = resolve(repoDir, 'node_modules/next/dist/bin/next');
 import { after, before, beforeEach, test } from 'node:test';
 
