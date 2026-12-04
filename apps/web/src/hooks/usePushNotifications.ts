@@ -1,89 +1,161 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
-import api from '@/lib/api';
+import { useEffect, useState, useCallback, useRef } from 'react';
+import api, { getApiErrorStatus } from '@/lib/api';
+import { useAuth } from '@/contexts/AuthContext';
+import {
+  clearPushSubscription, getPushRegistration, pushSessionKey,
+  rememberPushOwner, subscriptionBody, supportsPush, vapidApplicationServerKey, withPushDeviceLock,
+} from '@/lib/push-subscription';
 
 type PushState = 'idle' | 'loading' | 'subscribed' | 'denied' | 'unsupported';
 
-function urlBase64ToUint8Array(base64String: string): Uint8Array {
-  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
-  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
-  const rawData = window.atob(base64);
-  return new Uint8Array([...rawData].map((char) => char.charCodeAt(0)));
-}
-
 export function usePushNotifications() {
+  const { user } = useAuth();
   const [state, setState] = useState<PushState>('idle');
+  const [error, setError] = useState<string | null>(null);
+  const busy = useRef(false);
+  const revision = useRef(0);
+  const currentUser = useRef(user);
+  currentUser.current = user;
+  const usuarioId = user?.id;
+  const impersonating = Boolean(user?.impersonating);
 
   useEffect(() => {
-    if (
-      !('Notification' in window) ||
-      !('serviceWorker' in navigator) ||
-      !('PushManager' in window)
-    ) {
-      setState('unsupported');
-      return;
-    }
-    if (Notification.permission === 'denied') {
-      setState('denied');
-      return;
-    }
-    // Check if already subscribed
-    navigator.serviceWorker.ready.then((reg) => {
-      reg.pushManager.getSubscription().then((sub) => {
-        if (sub) setState('subscribed');
-      });
-    });
-  }, []);
-
-  const subscribe = useCallback(async () => {
-    if (!('Notification' in window) || !('PushManager' in window)) return;
-
-    setState('loading');
-    try {
-      const permission = await Notification.requestPermission();
-      if (permission !== 'granted') {
-        setState('denied');
+    let disposed = false;
+    const reconcile = async () => {
+      if (busy.current) return;
+      const requestRevision = ++revision.current;
+      if (!usuarioId || impersonating || !supportsPush()) {
+        setState('unsupported');
         return;
       }
-
-      const { data } = await api.get<{ publicKey: string }>('/v1/push/vapid-public-key');
-      const applicationServerKey = urlBase64ToUint8Array(data.publicKey);
-
-      const reg = await navigator.serviceWorker.ready;
-      const subscription = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: applicationServerKey as unknown as ArrayBuffer,
-      });
-
-      const sub = subscription.toJSON() as {
-        endpoint: string;
-        keys: { p256dh: string; auth: string };
-      };
-
-      await api.post('/v1/push/subscribe', sub);
-      setState('subscribed');
-    } catch (err) {
-      console.error('[Push] Erro ao ativar notificações:', err);
+      const session = pushSessionKey(usuarioId);
+      const isCurrent = () => !disposed && requestRevision === revision.current &&
+        session !== null && session === pushSessionKey(usuarioId);
+      if (!isCurrent()) { setState('unsupported'); return; }
+      if (Notification.permission === 'denied') { setState('denied'); return; }
       setState('idle');
+      setError(null);
+      try {
+        await withPushDeviceLock(async (deviceActive) => {
+          const stillCurrent = () => isCurrent() && deviceActive();
+          if (!stillCurrent()) return;
+          const registration = await getPushRegistration();
+          const subscription = await registration?.pushManager.getSubscription();
+          if (!subscription || !stillCurrent()) return;
+          const { data } = await api.post<{ subscribed: boolean }>(
+            '/v1/push/subscription-status', subscriptionBody(subscription),
+          );
+          if (data.subscribed === true && stillCurrent()) await rememberPushOwner(usuarioId, subscription, stillCurrent);
+          if (stillCurrent()) setState(data.subscribed === true ? 'subscribed' : 'idle');
+        });
+      } catch {
+        if (isCurrent()) setError('Não foi possível confirmar as notificações. Tente novamente.');
+      }
+    };
+    const onVisible = () => { if (document.visibilityState === 'visible') void reconcile(); };
+    void reconcile();
+    window.addEventListener('focus', reconcile);
+    window.addEventListener('online', reconcile);
+    window.addEventListener('storage', reconcile);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      disposed = true;
+      window.removeEventListener('focus', reconcile);
+      window.removeEventListener('online', reconcile);
+      window.removeEventListener('storage', reconcile);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [usuarioId, impersonating]);
+
+  const subscribe = useCallback(async () => {
+    if (!user || user.impersonating || !supportsPush() || busy.current) return false;
+    if (Notification.permission === 'denied') { setState('denied'); return false; }
+    const session = pushSessionKey(user.id);
+    let deviceActive = () => true;
+    const isCurrent = () => session !== null && session === pushSessionKey(user.id) &&
+      currentUser.current?.id === user.id && !currentUser.current.impersonating && deviceActive();
+    if (!isCurrent()) return false;
+    revision.current++;
+    busy.current = true;
+    setState('loading');
+    setError(null);
+    try {
+      // The permission request stays in the click call stack, before awaiting the device lock.
+      const permission = Notification.permission === 'granted'
+        ? 'granted' : await Notification.requestPermission();
+      if (!isCurrent()) return false;
+      if (permission !== 'granted') {
+        setState(permission === 'denied' ? 'denied' : 'idle');
+        return false;
+      }
+      const { data } = await api.get<{ publicKey: string }>('/v1/push/vapid-public-key');
+      const applicationServerKey = vapidApplicationServerKey(data.publicKey);
+      return await withPushDeviceLock(async (lockActive) => {
+        deviceActive = lockActive;
+        let createdSubscription: PushSubscription | null = null;
+        try {
+          if (!isCurrent()) return false;
+          const registration = await getPushRegistration();
+          if (!registration?.active) throw new Error('Push registration unavailable');
+          let subscription = await registration.pushManager.getSubscription();
+          if (!isCurrent()) return false;
+          if (!subscription) {
+            subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
+            createdSubscription = subscription;
+          }
+          if (!isCurrent()) return false;
+          const register = async (candidate: PushSubscription) => {
+            const response = await api.post<{ subscribed: boolean }>('/v1/push/subscribe', subscriptionBody(candidate));
+            if (response.data.subscribed !== true) throw new Error('Push registration was not confirmed');
+          };
+          try {
+            await register(subscription);
+          } catch (failure) {
+            if (getApiErrorStatus(failure) !== 409 || !isCurrent()) throw failure;
+            // This explicit gesture replaces a browser-controlled endpoint. No server transfer.
+            if (!await subscription.unsubscribe()) throw new Error('Push replacement unavailable');
+            if (!isCurrent()) return false;
+            subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
+            createdSubscription = subscription;
+            if (!isCurrent()) return false;
+            await register(subscription);
+          }
+          if (!isCurrent() || !await rememberPushOwner(user.id, subscription, isCurrent)) return false;
+          setState('subscribed');
+          createdSubscription = null;
+          return true;
+        } finally {
+          // Keep the lock until local cleanup settles, so a different tab cannot reuse this endpoint.
+          if (createdSubscription) await createdSubscription.unsubscribe().catch(() => false);
+        }
+      });
+    } catch {
+      if (session === pushSessionKey(user.id) && currentUser.current?.id === user.id) {
+        setState('idle');
+        setError('Não foi possível ativar as notificações neste dispositivo. Tente novamente.');
+      }
+      return false;
+    } finally {
+      busy.current = false;
     }
-  }, []);
+  }, [user]);
 
   const unsubscribe = useCallback(async () => {
+    if (!user || user.impersonating || !pushSessionKey(user.id) || busy.current) return false;
+    revision.current++;
+    busy.current = true;
     setState('loading');
-    try {
-      const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.getSubscription();
-      if (sub) {
-        await api.delete('/v1/push/subscribe', { data: { endpoint: sub.endpoint } });
-        await sub.unsubscribe();
-      }
-      setState('idle');
-    } catch (err) {
-      console.error('[Push] Erro ao desativar notificações:', err);
-      setState('subscribed');
+    setError(null);
+    const removed = await clearPushSubscription(api, user.id);
+    busy.current = false;
+    if (currentUser.current?.id === user.id && !currentUser.current.impersonating) {
+      setState(removed ? 'idle' : 'subscribed');
+      if (!removed) setError('Não foi possível desativar as notificações. Tente novamente.');
     }
-  }, []);
+    return removed;
+  }, [user]);
 
-  return { state, subscribe, unsubscribe };
+  return { state, error, subscribe, unsubscribe };
 }

@@ -10,7 +10,7 @@ function loadTs(url, dependencies = {}, globals = {}) {
  vm.runInNewContext(ts.transpileModule(readFileSync(url, 'utf8'), {compilerOptions: {module: ts.ModuleKind.CommonJS, experimentalDecorators: true}}).outputText, {module: loaded, exports: loaded.exports, require: name => dependencies[name] ?? require(name), ...globals});
  return loaded.exports;
 }
-const {getApiErrorMessage} = loadTs(new URL('../../../lib/api.ts', import.meta.url), {'./impersonation-context': {}}, {process});
+const {getApiErrorMessage} = loadTs(new URL('../../../lib/api.ts', import.meta.url), {'./impersonation-context': {}, './push-subscription': {clearPushSubscription: async () => true, PushIdentityChangeError: class extends Error {}}}, {process});
 const intervaloVisual = loadTs(new URL('./intervalo-visual.ts', import.meta.url));
 const tick = () => new Promise(r => setImmediate(r));
 function harness() {

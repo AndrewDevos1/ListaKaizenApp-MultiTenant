@@ -9,6 +9,7 @@ import React, {
 } from 'react';
 import api, { invalidateTokenCache } from '@/lib/api';
 import { logoutWithLocalCleanup } from '@/lib/logout-local';
+import { clearPushSubscription, PushIdentityChangeError } from '@/lib/push-subscription';
 import { resolveRestauranteId, storeEffectiveTenant } from '@/lib/impersonation-context';
 import { AuthUser, LoginResponse } from 'shared';
 
@@ -61,17 +62,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser(storedUser);
     void api.get<AuthUser>('/v1/auth/profile')
       .then(({ data }) => {
+        if (readStoredToken() !== token) return;
         const refreshed = { ...storedUser, ...data };
         const storage = localStorage.getItem('user') ? localStorage : sessionStorage;
         storage.setItem('user', JSON.stringify(refreshed));
         setUser(refreshed);
       })
       .catch(() => undefined)
-      .finally(() => setLoading(false));
+      .finally(() => { if (readStoredToken() === token) setLoading(false); });
   }, []);
 
   const login = useCallback(async (identificador: string, senha: string, manterConectado = false) => {
     const { data } = await api.post<LoginResponse>('/v1/auth/login', { email: identificador, senha });
+    // Dispose of the previous account's browser endpoint before changing credentials.
+    if (!await clearPushSubscription(readStoredToken() ? api : undefined)) throw new PushIdentityChangeError();
 
     const storage = manterConectado ? localStorage : sessionStorage;
 
@@ -85,6 +89,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     invalidateTokenCache();
     setUser(data.user);
+    setLoading(false);
     return data.user;
   }, []);
 
@@ -98,6 +103,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const impersonate = useCallback(async (targetUserId: number, restauranteId: number) => {
     const originalTenant = resolveRestauranteId(new URLSearchParams(window.location.search).get('restauranteId'), sessionStorage.getItem('restauranteId'));
+    if (!await clearPushSubscription(api, readStoredUser()?.id ?? 0)) throw new PushIdentityChangeError();
     const { data } = await api.post<LoginResponse>('/v1/auth/impersonation/start', { targetUserId, restauranteId });
     sessionStorage.setItem('impersonationOriginalTenant', originalTenant === null ? '' : String(originalTenant));
     storeEffectiveTenant(sessionStorage, data.user.restauranteId);
@@ -106,6 +112,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [replaceAuth]);
 
   const endImpersonation = useCallback(async () => {
+    if (!await clearPushSubscription(undefined, readStoredUser()?.id ?? 0)) throw new PushIdentityChangeError();
     const { data } = await api.post<LoginResponse>('/v1/auth/impersonation/end');
     const originalTenant = resolveRestauranteId(null, sessionStorage.getItem('impersonationOriginalTenant'));
     storeEffectiveTenant(sessionStorage, data.user.role === 'SUPER_ADMIN' ? originalTenant : data.user.restauranteId);
@@ -115,22 +122,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [replaceAuth]);
 
   const logout = useCallback(async () => {
-    await logoutWithLocalCleanup(
-      () => api.post('/v1/auth/logout'),
-      () => {
-        invalidateTokenCache();
-        localStorage.removeItem('accessToken');
-        localStorage.removeItem('user');
-        sessionStorage.removeItem('accessToken');
-        sessionStorage.removeItem('user');
-        for (const storage of [localStorage, sessionStorage]) {
-          storage.removeItem('restauranteId');
-          storage.removeItem('impersonationOriginalTenant');
-        }
-        setUser(null);
-      },
-    );
-    window.location.href = '/login';
+    const token = readStoredToken();
+    await clearPushSubscription(readStoredUser()?.impersonating ? undefined : api, readStoredUser()?.id ?? 0);
+    if (readStoredToken() !== token) return;
+    try {
+      await logoutWithLocalCleanup(
+        () => api.post('/v1/auth/logout'),
+        () => {
+          if (readStoredToken() !== token) return;
+          invalidateTokenCache();
+          localStorage.removeItem('accessToken');
+          localStorage.removeItem('user');
+          sessionStorage.removeItem('accessToken');
+          sessionStorage.removeItem('user');
+          for (const storage of [localStorage, sessionStorage]) {
+            storage.removeItem('restauranteId');
+            storage.removeItem('impersonationOriginalTenant');
+          }
+          setUser(null);
+          setLoading(false);
+        },
+      );
+    } finally {
+      if (!readStoredToken()) window.location.href = '/login';
+    }
   }, []);
 
   const updateAvatarUrl = useCallback((url: string | null) => {
@@ -147,11 +162,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const refreshUser = useCallback(async () => {
+    const token = readStoredToken();
+    const usuarioId = readStoredUser()?.id;
     try {
       const { data } = await api.get<Partial<AuthUser>>('/v1/auth/profile');
-      if (!data) return;
+      if (!data || readStoredToken() !== token || readStoredUser()?.id !== usuarioId) return;
       setUser((prev) => {
-        if (!prev) return prev;
+        if (!prev || prev.id !== usuarioId || readStoredToken() !== token) return prev;
         const updated = {
           ...prev,
           nome: data.nome ?? prev.nome,

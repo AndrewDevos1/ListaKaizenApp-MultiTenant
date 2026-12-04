@@ -23,13 +23,44 @@ self.addEventListener('activate', (event) => {
   self.clients.claim();
 });
 self.addEventListener('push', (event) => {
-  const data = event.data?.json() ?? {};
-  event.waitUntil(self.registration.showNotification(data.title || 'Kaizen Lists', { body: data.body || 'Nova notificação', icon: '/icons/icon-192.png', badge: '/icons/icon-192.png', data: { url: data.url || '/' }, vibrate: [200, 100, 200] }));
+  let data = {};
+  try {
+    const parsed = event.data?.json();
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) data = parsed;
+  } catch {
+    // A malformed payload still needs a visible notification (userVisibleOnly).
+  }
+  const expiresAt = typeof data.expiresAt === 'string' ? Date.parse(data.expiresAt) : NaN;
+  const stale = data.expiresAt !== undefined && (!Number.isFinite(expiresAt) || expiresAt <= Date.now());
+  const title = !stale && typeof data.title === 'string' && data.title.trim()
+    ? data.title.slice(0, 120) : 'Kaizen Lists';
+  const body = !stale && typeof data.body === 'string' && data.body.trim()
+    ? data.body.slice(0, 500) : 'Abra o aplicativo para consultar suas notificações.';
+  // TTL at the sender is the primary expiry control. A delayed push must remain visible,
+  // but must not assert that an old interval is ending now or expose its stale payload.
+  event.waitUntil(self.registration.showNotification(title, {
+    body, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png',
+    data: { url: safeNotificationUrl(stale ? '/collaborator/ponto' : data.url) },
+    ...(typeof data.tag === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(data.tag) ? { tag: data.tag } : {}),
+    renotify: false, vibrate: [200, 100, 200],
+  }));
 });
+
+function safeNotificationUrl(value) {
+  try {
+    const url = new URL(typeof value === 'string' ? value : '/', self.location.origin);
+    if (['https:', 'http:'].includes(url.protocol) && url.origin === self.location.origin && !url.username && !url.password) return url.href;
+  } catch { /* Use the application root for invalid or external links. */ }
+  return `${self.location.origin}/`;
+}
+
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const url = event.notification.data?.url || '/';
-  event.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => { for (const client of list) if (client.url.includes(url) && 'focus' in client) return client.focus(); return clients.openWindow?.(url); }));
+  const url = safeNotificationUrl(event.notification.data?.url);
+  event.waitUntil(clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+    for (const client of list) if (client.url === url && 'focus' in client) return client.focus();
+    return clients.openWindow?.(url);
+  }));
 });
 self.addEventListener('fetch', (event) => {
   const request = event.request;
