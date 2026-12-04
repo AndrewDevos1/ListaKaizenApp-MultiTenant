@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { calcularIntervaloPrevistoMinutos } from './intervalo-previsto';
 
 type UsuarioIdFiltro = number | Prisma.IntFilter;
 type RegistroEspelho = Pick<Prisma.RegistroPontoGetPayload<Record<string, never>>, 'usuarioId' | 'restauranteId' | 'tipo' | 'registradoEm' | 'dataOperacional'>;
@@ -150,9 +151,11 @@ function apurarDiaEspelho(data: string, porDia: Map<string, RegistroEspelho[]>, 
     ...(escalasVigentes.length > 1 ? ['ESCALAS_SOBREPOSTAS'] : []),
     ...(excecao?.trabalha && classificacao ? ['EXCECAO_INCOMPATIVEL_COM_AUSENCIA'] : []),
   ];
+  // Metadado informativo do dia efetivo; não altera a apuração existente.
+  const intervaloPrevistoMinutos = !classificacao && motivosConflito.length === 0 ? calcularIntervaloPrevistoMinutos(diaJornada) : null;
   const minutosBancoHoras = lancamentos.reduce((total, item) => total + item.minutosDelta, 0), saldoBruto = apuracao.minutos + minutosAbonados - minutosPrevistos + minutosBancoHoras;
   const naoEncerrado = data > hoje || (data === hoje && (batidas.length === 0 || pendente));
-  return { data, batidas, minutosPrevistos, minutosAbonados, minutosRealizados: apuracao.minutos, minutosBancoHoras, classificacao, lancamentos, pendente, excecao: !!excecao, overnight: !!diaJornada?.trabalha && diaJornada.saidaPrevista! < diaJornada.entradaPrevista!, vigencia: jornada ? { inicio: dataIso(jornada.vigenciaInicio), fim: jornada.vigenciaFim ? dataIso(jornada.vigenciaFim) : null } : null, fonteJornada: jornada?.fonteJornada ?? null, conflitos: { ativo: motivosConflito.length > 0, motivos: motivosConflito }, saldoOperacionalMinutos: pendente || naoEncerrado ? null : Math.abs(saldoBruto) <= (diaJornada?.toleranciaMinutos ?? 0) ? 0 : saldoBruto };
+  return { data, batidas, minutosPrevistos, intervaloPrevistoMinutos, minutosAbonados, minutosRealizados: apuracao.minutos, minutosBancoHoras, classificacao, lancamentos, pendente, excecao: !!excecao, overnight: !!diaJornada?.trabalha && diaJornada.saidaPrevista! < diaJornada.entradaPrevista!, vigencia: jornada ? { inicio: dataIso(jornada.vigenciaInicio), fim: jornada.vigenciaFim ? dataIso(jornada.vigenciaFim) : null } : null, fonteJornada: jornada?.fonteJornada ?? null, conflitos: { ativo: motivosConflito.length > 0, motivos: motivosConflito }, saldoOperacionalMinutos: pendente || naoEncerrado ? null : Math.abs(saldoBruto) <= (diaJornada?.toleranciaMinutos ?? 0) ? 0 : saldoBruto };
 }
 function apurarSemanas(dias: Array<ReturnType<typeof apurarDiaEspelho>>, hoje: string) {
   const semanas = new Map<string, typeof dias>();

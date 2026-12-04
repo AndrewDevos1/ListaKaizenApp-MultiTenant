@@ -6,6 +6,7 @@ import { Alert, Badge, Button, Card, Container, Modal, Spinner } from 'react-boo
 import Link from 'next/link';
 import api, { getApiErrorMessage } from '@/lib/api';
 import styles from './page.module.css';
+import { calcularIntervaloVisual, formatarContagemIntervalo } from './intervalo-visual';
 
 type TipoPonto = 'ENTRADA' | 'PAUSA' | 'RETORNO' | 'SAIDA';
 interface RegistroPonto {
@@ -24,7 +25,7 @@ const labels: Record<TipoPonto, string> = {
   ENTRADA: 'Registrar entrada', PAUSA: 'Iniciar intervalo',
   RETORNO: 'Retornar do intervalo', SAIDA: 'Encerrar jornada',
 };
-type DiaEscala = { data: string; minutosPrevistos: number; fonteJornada: string | null; excecao: boolean; overnight: boolean };
+type DiaEscala = { data: string; minutosPrevistos: number; intervaloPrevistoMinutos?: number | null; fonteJornada: string | null; excecao: boolean; overnight: boolean };
 const fuso = 'America/Sao_Paulo';
 function dataIso(valor: number) {
   const partes = new Intl.DateTimeFormat('en-US', { timeZone: fuso, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(valor));
@@ -134,6 +135,8 @@ export default function PontoPage() {
       .finally(() => { if (vigente) setEscalaLoading(false); });
     return () => { vigente = false; };
   }, [diaEscala, status, online]);
+  const intervaloVisual = estado === 'Em intervalo' && status?.ultimoRegistro && agora !== null && !escalaLoading && !escalaErro && escala?.data === diaEscala
+    ? calcularIntervaloVisual(status.ultimoRegistro.registradoEm, escala?.intervaloPrevistoMinutos, agora) : null;
   return (
     <Container className={`py-4 ${styles.page}`}>
       <header className="mb-4"><small className="text-muted">Sua jornada, com clareza</small><h1 className="h2">Meu ponto</h1><p>Acompanhe seu turno e registre o próximo passo.</p></header>
@@ -149,6 +152,16 @@ export default function PontoPage() {
           <div className={styles.metrics} aria-live="off"><div>Tempo trabalhado<strong>{status ? duracao(trabalho) : '—'}</strong></div><div>Intervalo acumulado<strong>{status ? duracao(pausa) : '—'}</strong></div></div>
           <p className="small text-muted">Tempos informativos calculados das batidas; apuração oficial no espelho mensal.</p>
           {!status?.jornadaEncerrada && registros[0] && agora !== null && agora - Date.parse(registros[0].registradoEm) > 86400000 && <Alert variant="warning">Jornada incompleta: aberta há mais de 24h. Confira o histórico; nenhuma saída automática.</Alert>}
+          {estado === 'Em intervalo' && !registrando && <section className="border rounded p-3 mb-3" aria-labelledby="intervalo-previsto-titulo">
+            <h2 id="intervalo-previsto-titulo" className="h5">Seu intervalo previsto</h2>
+            {escalaLoading ? <p role="status" className="mb-0">Consultando duração prevista…</p> : intervaloVisual ? <>
+              <p className="mb-1">{intervaloVisual.minutosPrevistos} min na jornada atribuída</p>
+              <div className="h2 fw-bold mb-1" aria-live="off" style={{ fontVariantNumeric: 'tabular-nums' }}>{formatarContagemIntervalo(intervaloVisual.segundosRestantes)}</div>
+              <p className="mb-1">Retorno previsto: <time dateTime={new Date(intervaloVisual.retornoPrevisto).toISOString()}>{dataCivil(intervaloVisual.retornoPrevisto)} · {hora(intervaloVisual.retornoPrevisto)}</time></p>
+              {intervaloVisual.segundosRestantes === 0 && <p role="status" className="mb-1">Tempo previsto concluído. Registre o retorno quando voltar ao trabalho.</p>}
+              <small className="text-muted">Contagem informativa pelo relógio do dispositivo. Nenhuma batida automática.</small>
+            </> : <p className="mb-0 text-muted">Duração prevista indisponível para este intervalo. Registre o retorno normalmente.</p>}
+          </section>}
           <div className={styles.actions}>{status?.tiposDisponiveis.map(tipo => <Button key={tipo} disabled={registrando || loading || !online} onClick={() => tipo === 'SAIDA' ? setConfirmarSaida(true) : void registrar(tipo)} variant={tipo === 'SAIDA' ? 'outline-danger' : 'primary'}>{labels[tipo]}</Button>)}</div>
           {espera > 0 && <p className="mt-3" aria-live="off">Estimativa informativa: {espera}s para a próxima batida, conforme o relógio do dispositivo. Antirrajada de 60 segundos validada pelo servidor.</p>}
           <p className="small text-muted mt-3 mb-0">Somente o horário confirmado pelo servidor vale como registro.</p>

@@ -11,6 +11,7 @@ function loadTs(url, dependencies = {}, globals = {}) {
  return loaded.exports;
 }
 const {getApiErrorMessage} = loadTs(new URL('../../../lib/api.ts', import.meta.url), {'./impersonation-context': {}}, {process});
+const intervaloVisual = loadTs(new URL('./intervalo-visual.ts', import.meta.url));
 const tick = () => new Promise(r => setImmediate(r));
 function harness() {
   const slots = [], effects = [], calls = [], timers = [], listeners = {};
@@ -25,7 +26,7 @@ function harness() {
   const api={};for(const method of ['get','post']) api[method]=(url,body)=>new Promise((resolve,reject)=>calls.push({method,url,body,resolve,reject}));
   const jsx=(type,props)=>({type,props});
   class Clock extends Date { constructor(...args){super(...(args.length?args:[now]));} static now(){return now;} }
-  const mocks={react,'react/jsx-runtime':{jsx,jsxs:jsx},'next/link':{__esModule:true,default:'Link'},'@/lib/rotulos':{rotuloPonto:x=>x},'@/lib/api':{__esModule:true,default:api,getApiErrorMessage},'./page.module.css':{__esModule:true,default:{}},'react-bootstrap':{Card:{Body:'Body',Header:'Header'},Modal:{Header:'Header',Title:'Title',Body:'Body',Footer:'Footer'},Button:'Button'},'@/contexts/AuthContext':{useAuth:()=>({user:{id:7,restauranteId:3}})}};
+  const mocks={react,'react/jsx-runtime':{jsx,jsxs:jsx},'next/link':{__esModule:true,default:'Link'},'@/lib/rotulos':{rotuloPonto:x=>x},'@/lib/api':{__esModule:true,default:api,getApiErrorMessage},'./page.module.css':{__esModule:true,default:{}},'./intervalo-visual':intervaloVisual,'react-bootstrap':{Card:{Body:'Body',Header:'Header'},Modal:{Header:'Header',Title:'Title',Body:'Body',Footer:'Footer'},Button:'Button'},'@/contexts/AuthContext':{useAuth:()=>({user:{id:7,restauranteId:3}})}};
   const loaded={exports:{}};
   vm.runInNewContext(ts.transpileModule(readFileSync(new URL('./page.tsx',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText,{module:loaded,exports:loaded.exports,require:n=>mocks[n]??{},Date:Clock,Intl,console,navigator:{onLine:true},setInterval:f=>{timers.push(f);return timers.length;},clearInterval(){},window:{addEventListener:(n,f)=>listeners[n]=f,removeEventListener(){}}});
   return {calls,async load(status){this.render();calls[0].resolve({data:status});await tick();return this.render();},render(){cursor=0;const tree=loaded.exports.default();while(effects.length)effects.shift()();return tree;},advance(ms){now+=ms;timers.forEach(f=>f());},offline(){listeners.offline();},unmount(){slots.forEach(s=>s?.cleanup?.());}};
@@ -136,3 +137,30 @@ test('erro de escrita nunca anuncia sucesso nem reenvia; atualização restaura 
  nodes(tree).find(n=>n.props?.onClick&&text(n)==='Atualizar jornada').props.onClick();h.calls.at(-1).resolve({data:status(records.slice(0,1),['PAUSA','SAIDA'])});await tick();assert.match(text(h.render()),/Trabalhando/);assert.equal(h.calls.filter(c=>c.method==='post').length,1);
 });
 
+
+test('intervalo visual usa PAUSA real, duração atribuída e virada da meia-noite sem batida automática', async () => {
+ const h=harness();
+ h.advance(-125*60000); // 23:55 de 31/10, 5 minutos após a PAUSA
+ const rs=[records[0],record('PAUSA','10-31T23:50:00',2)];
+ await h.load(status(rs,['RETORNO']));
+ const request=h.calls.find(c=>c.url==='/v1/collaborator/espelho-ponto');
+ assert.ok(request);assert.equal(request.body.params.competencia,'2026-10');
+ request.resolve({data:{dias:[{data:'2026-10-31',minutosPrevistos:450,intervaloPrevistoMinutos:30,fonteJornada:'MODELO',excecao:false,overnight:true}]}});
+ await tick();let tree=h.render();
+ assert.match(text(tree),/Seu intervalo previsto/);
+ assert.match(text(tree),/25:00/);
+ assert.match(text(tree),/Retorno previsto:\s+01\/11\/2026\s+·\s+00:20:00/);
+ h.advance(25*60000);tree=h.render();
+ assert.match(text(tree),/Tempo previsto concluído/);
+ assert.equal(h.calls.filter(c=>c.method==='post').length,0);
+ assert.ok(nodes(tree).some(n=>text(n)==='Retornar do intervalo'&&n.props.onClick&&!n.props.disabled));
+});
+test('não inventa duração nem impede retorno quando a jornada não tem intervalo previsto', async () => {
+ const h=harness();await h.load(status(records.slice(0,2),['RETORNO']));
+ const request=h.calls.find(c=>c.url==='/v1/collaborator/espelho-ponto');
+ request.resolve({data:{dias:[{data:'2026-10-31',minutosPrevistos:480,intervaloPrevistoMinutos:null,fonteJornada:'MODELO',excecao:true,overnight:true}]}});
+ await tick();const tree=h.render();
+ assert.match(text(tree),/Duração prevista indisponível/);
+ assert.doesNotMatch(text(tree),/Retorno previsto:/);
+ assert.ok(nodes(tree).some(n=>text(n)==='Retornar do intervalo'&&n.props.onClick&&!n.props.disabled));
+});

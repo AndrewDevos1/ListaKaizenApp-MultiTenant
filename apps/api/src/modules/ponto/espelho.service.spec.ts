@@ -400,4 +400,25 @@ describe('EspelhoService', () => {
       expect(metodo).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ restauranteId: 3, usuarioId: { in: [7, 8] } }) }));
     }
   });
+
+  it('expõe intervalo do snapshot vigente sem alterar apuração; exceção, folga e legado não inventam duração', async () => {
+    prisma.registroPonto.findMany.mockResolvedValue([]);
+    prisma.escalaTrabalho.findMany.mockResolvedValue([
+      { usuarioId: 7, vigenciaInicio: new Date('2026-11-01T00:00:00Z'), vigenciaFim: null, dias: [{ diaSemana: 3, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00', toleranciaMinutos: 0 }] },
+    ]);
+    const dia = { diaSemana: 2, trabalha: true, entradaPrevista: '18:00', saidaPrevista: '02:00', intervaloInicio: '23:50' };
+    prisma.atribuicaoJornada.findMany.mockResolvedValue([
+      { usuarioId: 7, modeloId: 1, modeloVersao: 2, vigenciaInicio: new Date('2026-11-10T00:00:00Z'), vigenciaFim: null, dias: [{ ...dia, intervaloFim: '00:05' }] },
+      { usuarioId: 7, modeloId: 1, modeloVersao: 1, vigenciaInicio: new Date('2026-11-01T00:00:00Z'), vigenciaFim: new Date('2026-11-09T00:00:00Z'), dias: [{ ...dia, intervaloFim: '00:20' }] },
+    ]);
+    prisma.jornadaExcecao.findMany.mockResolvedValue([{ usuarioId: 7, data: new Date('2026-11-17T00:00:00Z'), trabalha: true, entradaPrevista: '18:00', saidaPrevista: '02:00' }]);
+    prisma.classificacaoAusencia.findMany.mockResolvedValue([{ usuarioId: 7, data: new Date('2026-11-24T00:00:00Z'), tipo: 'FOLGA', motivo: 'Folga' }]);
+    const espelho = await service.consultar(3, 7, '2026-11');
+    expect(espelho.dias.find(d => d.data === '2026-11-03')).toMatchObject({ intervaloPrevistoMinutos: 30, minutosPrevistos: 450, overnight: true });
+    expect(espelho.dias.find(d => d.data === '2026-11-10')).toMatchObject({ intervaloPrevistoMinutos: 15, minutosPrevistos: 465 });
+    expect(espelho.dias.find(d => d.data === '2026-11-17')).toMatchObject({ intervaloPrevistoMinutos: null, minutosPrevistos: 480, excecao: true });
+    expect(espelho.dias.find(d => d.data === '2026-11-24')).toMatchObject({ intervaloPrevistoMinutos: null });
+    expect(espelho.dias.find(d => d.data === '2026-11-04')).toMatchObject({ intervaloPrevistoMinutos: null });
+    expect(prisma.atribuicaoJornada.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ restauranteId: 3, usuarioId: 7 }) }));
+  });
 });
