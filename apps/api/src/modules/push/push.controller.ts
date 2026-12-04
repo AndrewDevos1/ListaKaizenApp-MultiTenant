@@ -1,9 +1,12 @@
-import { Body, Controller, Delete, Get, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Post, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PushService } from './push.service';
 import { CurrentUser, Roles } from '../../common/decorators';
 import { RolesGuard } from '../../common/guards';
+import { PushEndpointDto, PushSubscriptionDto } from './push-subscription.dto';
+
+type PushUser = { id: number; impersonating?: boolean; impersonationSessionId?: number; operatorId?: number };
 
 @ApiTags('Push')
 @Controller('v1/push')
@@ -16,16 +19,32 @@ export class PushController {
     return this.pushService.getVapidPublicKey();
   }
 
+  private directUser(user: PushUser): number {
+    if (user.impersonating || user.impersonationSessionId || user.operatorId) {
+      throw new ForbiddenException('Gerencie notificações apenas na sua própria conta');
+    }
+    return user.id;
+  }
+
+  @Post('subscription-status')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles('COLLABORATOR' as any, 'ADMIN' as any, 'SUPER_ADMIN' as any)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Confirmar inscrição do dispositivo na conta atual' })
+  subscriptionStatus(@CurrentUser() user: PushUser, @Body() body: PushSubscriptionDto) {
+    return this.pushService.subscriptionStatus(this.directUser(user), body);
+  }
+
   @Post('subscribe')
   @UseGuards(AuthGuard('jwt'), RolesGuard)
   @Roles('COLLABORATOR' as any, 'ADMIN' as any, 'SUPER_ADMIN' as any)
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Registrar assinatura push' })
   subscribe(
-    @CurrentUser('id') usuarioId: number,
-    @Body() body: { endpoint: string; keys: { p256dh: string; auth: string } },
+    @CurrentUser() user: PushUser,
+    @Body() body: PushSubscriptionDto,
   ) {
-    return this.pushService.subscribe(usuarioId, body);
+    return this.pushService.subscribe(this.directUser(user), body);
   }
 
   @Delete('subscribe')
@@ -34,9 +53,9 @@ export class PushController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Remover assinatura push' })
   unsubscribe(
-    @CurrentUser('id') usuarioId: number,
-    @Body() body: { endpoint: string },
+    @CurrentUser() user: PushUser,
+    @Body() body: PushEndpointDto,
   ) {
-    return this.pushService.unsubscribe(usuarioId, body.endpoint);
+    return this.pushService.unsubscribe(this.directUser(user), body.endpoint);
   }
 }

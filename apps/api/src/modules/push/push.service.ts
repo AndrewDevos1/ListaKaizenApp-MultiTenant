@@ -1,11 +1,58 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import * as webpush from 'web-push';
+import { PushSubscriptionInput, samePushKeys, validatePushSubscription } from './push-subscription.validation';
+
+export interface PushPayload {
+  title: string;
+  body: string;
+  url?: string;
+  tag?: string;
+}
+
+export interface PushSendOptions {
+  ttlSeconds?: number;
+  timeoutMs?: number;
+  topic?: string;
+  expiresAt?: Date;
+  restauranteId?: number;
+  subscriptionIds?: number[];
+  excludeSubscriptionIds?: number[];
+}
+
+export interface PushDeliveryResult {
+  subscriptionId: number;
+  status: 'accepted' | 'invalid' | 'transient-failure' | 'permanent-failure' | 'expired';
+  statusCode?: number;
+  retryAfterSeconds?: number;
+}
+
+export interface PushDeliveryReport {
+  status: 'processed' | 'disabled' | 'expired';
+  results: PushDeliveryResult[];
+}
+
+type SubscriptionIdentity = { id: number; usuarioId: number; p256dh: string; auth: string };
+const identitySelect = { id: true, usuarioId: true, p256dh: true, auth: true } as const;
+
+function retryAfterSeconds(error: unknown): number | undefined {
+  if (!error || typeof error !== 'object' || !('headers' in error) || !error.headers || typeof error.headers !== 'object') return undefined;
+  const value = (error.headers as Record<string, unknown>)['retry-after'];
+  if (typeof value !== 'string' || value.length > 100) return undefined;
+  if (/^\d+$/.test(value)) {
+    const seconds = Number(value);
+    return Number.isSafeInteger(seconds) ? seconds : undefined;
+  }
+  if (!/^[A-Z][a-z]{2}, \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(value)) return undefined;
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? Math.max(0, Math.ceil((timestamp - Date.now()) / 1000)) : undefined;
+}
 
 @Injectable()
 export class PushService {
   private readonly logger = new Logger(PushService.name);
+  private readonly vapidDetails?: webpush.RequestOptions['vapidDetails'];
 
   constructor(
     private prisma: PrismaService,
@@ -16,63 +63,111 @@ export class PushService {
     const subject = this.config.get<string>('VAPID_SUBJECT', 'mailto:admin@kaizenlists.com');
 
     if (publicKey && privateKey) {
-      webpush.setVapidDetails(subject, publicKey, privateKey);
+      try {
+        webpush.setVapidDetails(subject, publicKey, privateKey);
+        this.vapidDetails = { subject, publicKey, privateKey };
+      } catch {
+        this.logger.warn('Web Push indisponível: configuração VAPID inválida');
+      }
     }
   }
 
   getVapidPublicKey(): { publicKey: string } {
-    return { publicKey: this.config.get<string>('VAPID_PUBLIC_KEY', '') };
+    return { publicKey: this.vapidDetails?.publicKey ?? '' };
   }
 
-  async subscribe(
-    usuarioId: number,
-    subscription: { endpoint: string; keys: { p256dh: string; auth: string } },
-  ) {
-    return this.prisma.pushSubscription.upsert({
-      where: { endpoint: subscription.endpoint },
-      update: { p256dh: subscription.keys.p256dh, auth: subscription.keys.auth },
-      create: {
-        usuarioId,
-        endpoint: subscription.endpoint,
-        p256dh: subscription.keys.p256dh,
-        auth: subscription.keys.auth,
-      },
-    });
+  async subscriptionStatus(usuarioId: number, input: PushSubscriptionInput) {
+    const subscription = validatePushSubscription(input);
+    const stored = await this.prisma.pushSubscription.findUnique({ where: { endpoint: subscription.endpoint }, select: identitySelect });
+    if (this.vapidDetails && stored?.usuarioId === usuarioId && samePushKeys(stored, subscription.keys)) {
+      return { subscribed: true, id: stored.id };
+    }
+    return { subscribed: false };
+  }
+
+  async subscribe(usuarioId: number, input: PushSubscriptionInput) {
+    if (!this.vapidDetails) throw new ServiceUnavailableException('Notificações indisponíveis neste ambiente');
+    const subscription = validatePushSubscription(input);
+    const existing = await this.prisma.pushSubscription.findUnique({ where: { endpoint: subscription.endpoint }, select: identitySelect });
+    if (existing) return this.confirmIdentity(existing, usuarioId, subscription);
+    try {
+      const created = await this.prisma.pushSubscription.create({
+        data: { usuarioId, endpoint: subscription.endpoint, ...subscription.keys },
+        select: { id: true },
+      });
+      return { id: created.id, subscribed: true };
+    } catch (error: unknown) {
+      // Duas abas podem registrar a mesma inscrição ao mesmo tempo.
+      if (error && typeof error === 'object' && 'code' in error && error.code === 'P2002') {
+        const winner = await this.prisma.pushSubscription.findUnique({ where: { endpoint: subscription.endpoint }, select: identitySelect });
+        if (winner) return this.confirmIdentity(winner, usuarioId, subscription);
+      }
+      throw error;
+    }
+  }
+
+  private confirmIdentity(stored: SubscriptionIdentity, usuarioId: number, input: PushSubscriptionInput) {
+    if (stored.usuarioId !== usuarioId || !samePushKeys(stored, input.keys)) {
+      throw new ConflictException('Não foi possível confirmar esta inscrição. Reative as notificações neste dispositivo.');
+    }
+    return { id: stored.id, subscribed: true };
   }
 
   async unsubscribe(usuarioId: number, endpoint: string) {
-    await this.prisma.pushSubscription.deleteMany({
-      where: { usuarioId, endpoint },
-    });
+    // DELETE não faz rede: permite remover inscrições antigas fora da allowlist.
+    if (typeof endpoint !== 'string' || !endpoint || endpoint.length > 4096) throw new BadRequestException('Endpoint de notificação inválido');
+    let canonical = endpoint;
+    try { canonical = new URL(endpoint).href; } catch { /* Permite limpar registro legado malformado sem fazer rede. */ }
+    await this.prisma.pushSubscription.deleteMany({ where: { usuarioId, endpoint: canonical === endpoint ? endpoint : { in: [endpoint, canonical] } } });
     return { message: 'Inscrição removida' };
   }
 
-  async sendToUser(
-    usuarioId: number,
-    payload: { title: string; body: string; url?: string },
-  ) {
+  async sendToUser(usuarioId: number, payload: PushPayload, options: PushSendOptions = {}): Promise<PushDeliveryReport> {
+    if (!this.vapidDetails) return { status: 'disabled', results: [] };
+    // Preserva o TTL padrão das notificações existentes; lembretes devem passá-lo explicitamente.
+    const ttl = options.ttlSeconds ?? 28 * 24 * 60 * 60;
+    const timeout = options.timeoutMs ?? 5000;
+    if (!Number.isInteger(ttl) || ttl < 0 || ttl > 28 * 24 * 60 * 60 || !Number.isInteger(timeout) || timeout < 1 || timeout > 30000
+      || (options.topic !== undefined && !/^[A-Za-z0-9_-]{1,32}$/.test(options.topic))
+      || (options.expiresAt !== undefined && !Number.isFinite(options.expiresAt.getTime()))) {
+      throw new BadRequestException('Opções de notificação inválidas');
+    }
+    if (options.expiresAt && options.expiresAt.getTime() <= Date.now()) return { status: 'expired', results: [] };
     const subscriptions = await this.prisma.pushSubscription.findMany({
-      where: { usuarioId },
+      where: {
+        usuarioId,
+        usuario: { ativo: true, aprovado: true, ...(options.restauranteId === undefined ? {} : { restauranteId: options.restauranteId }) },
+        ...(options.subscriptionIds || options.excludeSubscriptionIds ? {
+          id: { ...(options.subscriptionIds ? { in: options.subscriptionIds } : {}), ...(options.excludeSubscriptionIds ? { notIn: options.excludeSubscriptionIds } : {}) },
+        } : {}),
+      },
+      select: { id: true, endpoint: true, p256dh: true, auth: true },
     });
-
-    const results = await Promise.allSettled(
-      subscriptions.map((sub) =>
-        webpush
-          .sendNotification(
-            { endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } },
-            JSON.stringify(payload),
-          )
-          .catch(async (err: any) => {
-            // Remove invalid subscriptions (410 Gone)
-            if (err.statusCode === 410 || err.statusCode === 404) {
-              await this.prisma.pushSubscription.delete({ where: { id: sub.id } });
-            }
-            throw err;
-          }),
-      ),
-    );
-
-    const sent = results.filter((r) => r.status === 'fulfilled').length;
-    this.logger.debug(`Push enviado para usuário ${usuarioId}: ${sent}/${subscriptions.length}`);
+    const safePath = typeof payload.url === 'string' && payload.url.startsWith('/') && !payload.url.startsWith('//') && !/[\\\u0000-\u001f\u007f]/.test(payload.url) ? payload.url : '/';
+    const serialized = JSON.stringify({ ...payload, url: safePath, ...(options.expiresAt ? { expiresAt: options.expiresAt.toISOString() } : {}) });
+    const results = await Promise.all(subscriptions.map(async (sub): Promise<PushDeliveryResult> => {
+      let subscription: PushSubscriptionInput;
+      try { subscription = validatePushSubscription({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }); }
+      catch { return { subscriptionId: sub.id, status: 'invalid' }; }
+      const remaining = options.expiresAt ? Math.floor((options.expiresAt.getTime() - Date.now()) / 1000) : ttl;
+      if (remaining < 0 || (options.expiresAt && options.expiresAt.getTime() <= Date.now())) return { subscriptionId: sub.id, status: 'expired' };
+      try {
+        const response = await webpush.sendNotification(subscription, serialized, { vapidDetails: this.vapidDetails, TTL: Math.min(ttl, remaining), timeout, ...(options.topic ? { topic: options.topic } : {}) });
+        return { subscriptionId: sub.id, status: 'accepted', statusCode: response.statusCode };
+      } catch (error: unknown) {
+        const code = error && typeof error === 'object' && 'statusCode' in error && typeof error.statusCode === 'number' ? error.statusCode : undefined;
+        if (code === 404 || code === 410) {
+          try { await this.prisma.pushSubscription.deleteMany({ where: { id: sub.id, usuarioId } }); }
+          catch { this.logger.warn('Não foi possível remover uma inscrição push expirada'); }
+          return { subscriptionId: sub.id, status: 'invalid', statusCode: code };
+        }
+        const transient = code === undefined || code === 408 || code === 429 || code >= 500;
+        const retryAfter = transient ? retryAfterSeconds(error) : undefined;
+        return { subscriptionId: sub.id, status: transient ? 'transient-failure' : 'permanent-failure', ...(code === undefined ? {} : { statusCode: code }), ...(retryAfter === undefined ? {} : { retryAfterSeconds: retryAfter }) };
+      }
+    }));
+    const accepted = results.filter((result) => result.status === 'accepted').length;
+    this.logger.debug(`Web Push aceito pelo provedor: ${accepted}/${results.length}`);
+    return { status: 'processed', results };
   }
 }
