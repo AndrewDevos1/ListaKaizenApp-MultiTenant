@@ -156,6 +156,7 @@ model Restaurante {
   notificacoes                        Notificacao[]
   conviteTokens                       ConviteToken[]
   registrosPonto                      RegistroPonto[]
+  lembretesIntervalo                  LembreteIntervalo[]
   correcoesPonto                      CorrecaoPonto[]
   escalasTrabalho                     EscalaTrabalho[]
   modelosJornada                      ModeloJornada[]
@@ -259,6 +260,7 @@ model Usuario {
   impersonacoesOperadas               ImpersonationSession[]               @relation("ImpersonationOperator")
   impersonacoesAlvo                   ImpersonationSession[]               @relation("ImpersonationTarget")
   fornecedorAcessos                   FornecedorAcesso[]
+  lembretesIntervalo                  LembreteIntervalo[]
 
   @@map("usuarios")
 }
@@ -278,6 +280,7 @@ model RegistroPonto {
   usuario     Usuario         @relation(fields: [usuarioId], references: [id])
   restaurante Restaurante     @relation(fields: [restauranteId], references: [id])
   correcoes   CorrecaoPonto[]
+  lembretesIntervalo LembreteIntervalo[]
 
   @@index([restauranteId, registradoEm])
   @@index([usuarioId, registradoEm])
@@ -1555,8 +1558,45 @@ model PushSubscription {
   criadoEm  DateTime @default(now()) @map("criado_em")
 
   usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  lembretesIntervalo LembreteIntervalo[]
 
   @@map("push_subscriptions")
+}
+
+enum StatusLembreteIntervalo {
+  PENDENTE
+  PROCESSANDO
+  ACEITO_PROVEDOR
+  CANCELADO
+  EXPIRADO
+  FALHOU
+}
+
+model LembreteIntervalo {
+  id             String                  @id @default(uuid()) @db.Uuid
+  restauranteId  Int                     @map("restaurante_id")
+  usuarioId      Int                     @map("usuario_id")
+  pausaId        Int                     @map("pausa_id")
+  pausaVersao    Int                     @map("pausa_versao")
+  subscriptionId Int                     @map("subscription_id")
+  dueAt          DateTime                @map("due_at")
+  expiresAt      DateTime                @map("expires_at")
+  status         StatusLembreteIntervalo @default(PENDENTE)
+  jobId          String?                 @unique @map("job_id") @db.Uuid
+  criadoEm       DateTime                @default(now()) @map("criado_em")
+  atualizadoEm   DateTime                @updatedAt @map("atualizado_em")
+  canceladoEm    DateTime?               @map("cancelado_em")
+  aceitoEm       DateTime?               @map("aceito_em")
+
+  restaurante  Restaurante      @relation(fields: [restauranteId], references: [id], onDelete: Restrict)
+  usuario      Usuario          @relation(fields: [usuarioId], references: [id], onDelete: Restrict)
+  pausa        RegistroPonto    @relation(fields: [pausaId], references: [id], onDelete: Restrict)
+  subscription PushSubscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+
+  @@unique([restauranteId, usuarioId, pausaId])
+  @@index([status, dueAt])
+  @@index([usuarioId, restauranteId])
+  @@map("lembretes_intervalo")
 }
 
 enum TipoMovimentacaoAlmoxarifado {

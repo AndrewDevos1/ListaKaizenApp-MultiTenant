@@ -16,11 +16,13 @@ import { JornadaModelosController } from './jornada-modelos.controller';
 import { JornadaModelosService } from './jornada-modelos.service';
 import { JornadaExcecoesController } from './jornada-excecoes.controller';
 import { JornadaExcecoesService } from './jornada-excecoes.service';
+import { IntervaloLembreteService } from './intervalo-lembrete.service';
+import { IntervaloLembreteQueueService } from './intervalo-lembrete-queue.service';
 
 @Module({
   imports: [RestaurantesModule],
   controllers: [PontoController, EscalaController, EspelhoController, EspelhoRhController, BancoHorasController, BancoHorasColaboradorController, PontoCorrecoesController, JornadaModelosController, JornadaExcecoesController],
-  providers: [PontoService, EscalaService, EspelhoService, BancoHorasService, PontoCorrecoesService, PontoCorrecoesTenantGuard, JornadaModelosService, JornadaExcecoesService],
+  providers: [PontoService, EscalaService, EspelhoService, BancoHorasService, PontoCorrecoesService, PontoCorrecoesTenantGuard, JornadaModelosService, JornadaExcecoesService, IntervaloLembreteService, IntervaloLembreteQueueService],
   exports: [EspelhoService],
 })
 export class PontoModule {}

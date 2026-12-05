@@ -10,7 +10,8 @@ describe('PontoService', () => {
     },
     $transaction: jest.fn(),
   } as any;
-  const service = new PontoService(prisma);
+  const lembretes = { cancelarAtivos: jest.fn() };
+  const service = new PontoService(prisma, lembretes as any);
 
   beforeEach(() => {
     jest.resetAllMocks();

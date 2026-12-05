@@ -2,6 +2,7 @@ import { BadRequestException, HttpException, HttpStatus, Injectable } from '@nes
 import { Prisma, TipoPonto } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RegistrarPontoDto } from './dto/registrar-ponto.dto';
+import { IntervaloLembreteService } from './intervalo-lembrete.service';
 
 const proximoTipos: Record<TipoPonto | 'INICIAL', TipoPonto[]> = {
   INICIAL: [TipoPonto.ENTRADA],
@@ -13,7 +14,7 @@ const proximoTipos: Record<TipoPonto | 'INICIAL', TipoPonto[]> = {
 
 @Injectable()
 export class PontoService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly lembretes?: IntervaloLembreteService) {}
 
   async registrar(usuarioId: number, restauranteId: number, dto: RegistrarPontoDto) {
     return this.prisma.$transaction(async (tx) => {
@@ -33,6 +34,7 @@ export class PontoService {
       if (ultimoCriadoEm && agora.valueOf() - ultimoCriadoEm.valueOf() < 60_000) {
         throw new HttpException('Aguarde antes de registrar nova batida', HttpStatus.TOO_MANY_REQUESTS);
       }
+      if ((tipo === TipoPonto.RETORNO || tipo === TipoPonto.SAIDA) && this.lembretes) await this.lembretes.cancelarAtivos(tx, usuarioId, restauranteId);
       const registro = await tx.registroPonto.create({
         data: {
           usuarioId,
