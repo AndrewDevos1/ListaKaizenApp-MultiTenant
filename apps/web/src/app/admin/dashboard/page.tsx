@@ -26,6 +26,7 @@ import PushNotificationButton from '@/components/PushNotificationButton';
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
+interface CoberturaJornadas { contagens: { total: number; livre: number; vigente: number; futura: number; semIntervalo: number } }
 interface DashboardData {
   restauranteId: number | null | undefined;
   items: number;
@@ -46,6 +47,8 @@ export default function AdminDashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [cobertura, setCobertura] = useState<CoberturaJornadas | null>(null);
+  const [coberturaErro, setCoberturaErro] = useState(false);
 
   const query = useSearchParams();
   const selected = query.get('restauranteId');
@@ -64,7 +67,8 @@ export default function AdminDashboard() {
     const load = async () => {
       try {
         setLoading(true);
-        const [itemsRes, areasRes, listasRes, listasRapidasRes, usuariosRes, submissoesRes, checklistsRes] = await Promise.all([
+        setCoberturaErro(false);
+        const [itemsRes, areasRes, listasRes, listasRapidasRes, usuariosRes, submissoesRes, checklistsRes, coberturaRes] = await Promise.all([
           api.get<Item[]>('/v1/items', config),
           api.get<Area[]>('/v1/areas', config),
           api.get<Lista[]>('/v1/listas', config),
@@ -72,8 +76,10 @@ export default function AdminDashboard() {
           api.get<any[]>('/v1/admin/usuarios', config),
           api.get<any[]>('/v1/admin/submissoes', config),
           api.get<any[]>('/v1/admin/checklists', config),
+          api.get<CoberturaJornadas>('/v1/admin/espelho-ponto/cobertura-jornadas', config).catch(() => null),
         ]);
         if (!active) return;
+        setCobertura(coberturaRes?.data ?? null); setCoberturaErro(!coberturaRes);
         setData({
           restauranteId,
           items: itemsRes.data.length,
@@ -117,6 +123,11 @@ export default function AdminDashboard() {
           <div className={styles.errorBox}>{error} <button onClick={() => setRetry(v => v + 1)}>Tentar novamente</button></div>
         ) : data && data.restauranteId === restauranteId ? (
           <>
+            <section className={styles.cardBox} aria-labelledby="cobertura-jornadas"><h2 id="cobertura-jornadas" className={styles.sectionTitle}>Cobertura de jornadas</h2>
+              <p>Jornada livre continua disponível para registrar horas. Atribua uma jornada aplicável e intervalo válido para previsão, comparação e lembretes.</p>
+              {coberturaErro ? <p role="alert">Consulta de cobertura indisponível. Tente novamente.</p> : cobertura ? <p>Ativos: {cobertura.contagens.total} · Livres: {cobertura.contagens.livre} · Vigentes: {cobertura.contagens.vigente} · Futuras: {cobertura.contagens.futura} · Sem intervalo: {cobertura.contagens.semIntervalo}</p> : <p>Consultando cobertura…</p>}
+              <Link href="/admin/ponto#jornadas">Abrir Ponto e jornadas</Link>
+            </section>
             <WidgetsPanel data={data} funcionariosEnabled={funcionariosEnabled} />
             <QuickActions funcionariosEnabled={funcionariosEnabled} />
             <ListsPanel listas={data.listas} />

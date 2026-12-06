@@ -1,14 +1,35 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import * as crypto from 'crypto';
 import { JornadaExcecoesService } from './jornada-excecoes.service';
 
+
 describe('JornadaExcecoesService', () => {
+  it('persiste intervalo específico da exceção e inclui no hash auditável', async () => {
+    const prisma: any = { $transaction: (fn: any) => fn(prisma), $executeRaw: jest.fn(), usuario: { findFirst: jest.fn().mockResolvedValue({ id: 7 }) }, jornadaExcecao: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockImplementation(({ data }) => ({ id: 1, ...data })) }, appLog: { create: jest.fn() } };
+    const service = new JornadaExcecoesService(prisma);
+    await service.salvar(3, 1, { usuarioId: 7, data: '2026-12-10', trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00', modalidadeIntervalo: 'DURACAO_FLEXIVEL', intervaloMinimoMinutos: 30, intervaloReferenciaMinutos: 45, intervaloMaximoMinutos: 60, chaveIdempotencia: 'cal-1' });
+    expect(prisma.jornadaExcecao.create).toHaveBeenCalledWith({ data: expect.objectContaining({ modalidadeIntervalo: 'DURACAO_FLEXIVEL', intervaloMinimoMinutos: 30, intervaloReferenciaMinutos: 45, intervaloMaximoMinutos: 60 }) });
+  });
   const prisma = { usuario: { findFirst: jest.fn() }, jornadaExcecao: { findUnique: jest.fn(), findFirst: jest.fn(), create: jest.fn(), updateMany: jest.fn() }, appLog: { create: jest.fn() }, $queryRaw: jest.fn(), $executeRaw: jest.fn(), $transaction: jest.fn() } as any;
   const service = new JornadaExcecoesService(prisma);
   beforeEach(() => { jest.resetAllMocks(); prisma.$transaction.mockImplementation((fn: any) => fn(prisma)); });
 
+  it('usa a ordem global do lock por colaborador e tenant', async () => {
+    prisma.usuario.findFirst.mockResolvedValue({ id: 7 });
+    prisma.jornadaExcecao.findUnique.mockResolvedValue(null);
+    prisma.jornadaExcecao.findFirst.mockResolvedValue(null);
+    prisma.jornadaExcecao.create.mockResolvedValue({ id: 4 });
+
+    await service.salvar(3, 10, { usuarioId: 7, data: '2026-12-03', trabalha: false, chaveIdempotencia: 'lock-1' });
+
+    const strings = prisma.$executeRaw.mock.calls[0][0] as TemplateStringsArray;
+    expect(strings.join('?')).toContain('pg_advisory_xact_lock(?::int, ?::int)');
+    expect(prisma.$executeRaw.mock.calls[0].slice(1)).toEqual([7, 3]);
+  });
+
   it('persiste folga e repete a mesma chave/payload sem nova auditoria', async () => {
     prisma.usuario.findFirst.mockResolvedValue({ id: 7 });
-    prisma.jornadaExcecao.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 4, payloadHash: 'cc2400ea1c868c0a1c30633821a010d1b2ed0e4fde5b8b31856b40cc6f6fb375' });
+    prisma.jornadaExcecao.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({ id: 4, payloadHash: '943ad4ac7dd4e77fe40373b716588f1b5e3f6e78f980eb67a894dd8acbe47b0e' });
     prisma.jornadaExcecao.findFirst.mockResolvedValue(null);
     prisma.jornadaExcecao.create.mockResolvedValue({ id: 4, trabalha: false, data: new Date('2026-12-03T00:00:00.000Z') });
     const dto = { usuarioId: 7, data: '2026-12-03', trabalha: false, chaveIdempotencia: 'folga-1' };
@@ -25,6 +46,42 @@ describe('JornadaExcecoesService', () => {
 
   it('rejeita horário incompleto para exceção de trabalho', async () => {
     await expect(service.salvar(3, 10, { usuarioId: 7, data: '2026-12-03', trabalha: true, entradaPrevista: '09:00', chaveIdempotencia: 'x' })).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it.each([
+    ['SEM_INTERVALO com horário planejado', { modalidadeIntervalo: 'SEM_INTERVALO' as const, intervaloInicio: '12:00', intervaloFim: '13:00' }],
+    ['SEM_INTERVALO com duração flexível', { modalidadeIntervalo: 'SEM_INTERVALO' as const, intervaloMinimoMinutos: 30, intervaloReferenciaMinutos: 45, intervaloMaximoMinutos: 60 }],
+    ['HORARIO_PLANEJADO com duração flexível', { modalidadeIntervalo: 'HORARIO_PLANEJADO' as const, intervaloInicio: '12:00', intervaloFim: '13:00', intervaloMinimoMinutos: 30 }],
+    ['DURACAO_FLEXIVEL com horário planejado', { modalidadeIntervalo: 'DURACAO_FLEXIVEL' as const, intervaloInicio: '12:00', intervaloFim: '13:00', intervaloMinimoMinutos: 30, intervaloReferenciaMinutos: 45, intervaloMaximoMinutos: 60 }],
+  ])('rejeita configuração contraditória: %s antes de hash e persistência', async (_caso, intervalo) => {
+    const hash = jest.spyOn(crypto, 'createHash');
+    try {
+      await expect(service.salvar(3, 10, { usuarioId: 7, data: '2026-12-03', trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00', ...intervalo, chaveIdempotencia: `contraditorio-${_caso}` })).rejects.toThrow('Configuração de intervalo contraditória');
+
+      expect(hash).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(prisma.jornadaExcecao.create).not.toHaveBeenCalled();
+    } finally {
+      hash.mockRestore();
+    }
+  });
+
+  it.each([
+    ['antes da jornada', '08:00', '17:00', '07:30', '08:30'],
+    ['além da jornada', '08:00', '17:00', '16:30', '17:30'],
+    ['além da jornada noturna', '18:00', '02:00', '01:00', '03:00'],
+  ])('rejeita intervalo planejado %s', async (_caso, entradaPrevista, saidaPrevista, intervaloInicio, intervaloFim) => {
+    await expect(service.salvar(3, 10, { usuarioId: 7, data: '2026-12-03', trabalha: true, entradaPrevista, saidaPrevista, modalidadeIntervalo: 'HORARIO_PLANEJADO', intervaloInicio, intervaloFim, chaveIdempotencia: `invalido-${_caso}` })).rejects.toThrow('Intervalo planejado inválido');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('aceita intervalo planejado contido na jornada noturna', async () => {
+    prisma.usuario.findFirst.mockResolvedValue({ id: 7 });
+    prisma.jornadaExcecao.findUnique.mockResolvedValue(null);
+    prisma.jornadaExcecao.findFirst.mockResolvedValue(null);
+    prisma.jornadaExcecao.create.mockResolvedValue({ id: 4 });
+
+    await expect(service.salvar(3, 10, { usuarioId: 7, data: '2026-12-03', trabalha: true, entradaPrevista: '18:00', saidaPrevista: '02:00', modalidadeIntervalo: 'HORARIO_PLANEJADO', intervaloInicio: '23:50', intervaloFim: '00:20', chaveIdempotencia: 'noturno-valido' })).resolves.toMatchObject({ id: 4 });
   });
 
   it('cancela condicionalmente e audita somente a transição', async () => {

@@ -49,6 +49,18 @@ describe('EscalaService', () => {
     expect(prisma.escalaTrabalho.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ restauranteId: 3, usuarioId: 7, vigenciaInicio: new Date('2026-11-01T00:00:00.000Z') }),
     }));
+    expect(prisma.$executeRaw.mock.calls[0].slice(1)).toEqual([7, 3]);
+  });
+
+  it('bloqueia cancelamento na ordem colaborador e tenant', async () => {
+    const futura = { id: 10, restauranteId: 3, usuarioId: 7, vigenciaInicio: new Date('2026-12-01T00:00:00.000Z'), vigenciaFim: null };
+    prisma.escalaTrabalho.findUnique.mockResolvedValue(futura);
+    prisma.escalaTrabalho.findFirst.mockResolvedValue(null);
+    prisma.escalaTrabalho.delete.mockResolvedValue(futura);
+
+    await service.cancelar(3, 10, 10);
+
+    expect(prisma.$executeRaw.mock.calls[0].slice(1)).toEqual([7, 3]);
   });
 
   it('rejeita vigência que se sobrepõe à escala existente', async () => {

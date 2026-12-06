@@ -12,7 +12,7 @@ type Lancamento = { tipo: string; minutosDelta: number; motivo: string };
 type Dia = {
   data: string;
   batidas: Batida[];
-  minutosPrevistos: number;
+  minutosPrevistos: number | null;
   minutosRealizados: number;
   minutosAbonados: number;
   minutosBancoHoras: number;
@@ -28,8 +28,8 @@ type Espelho = {
     minutosRealizados: number;
     minutosAbonados: number;
     minutosBancoHoras: number;
-    minutosPrevistos: number;
-    saldoOperacionalMinutos: number;
+    minutosPrevistos: number | null;
+    saldoOperacionalMinutos: number | null;
     diasPendentes: number;
   };
 };
@@ -106,21 +106,21 @@ export default function EspelhoPontoPage() {
                       </div>
                     ) : '—'}
                   </td>
-                  <td>{horas(dia.minutosPrevistos)}</td>
+                  <td>{dia.minutosPrevistos === null ? 'Sem referência' : horas(dia.minutosPrevistos)}</td>
                   <td>{horas(dia.minutosRealizados)}</td>
                   <td>{horas(dia.minutosAbonados)}</td>
                   <td>{horas(dia.minutosBancoHoras)}</td>
-                  <td>{dia.saldoOperacionalMinutos === null ? '—' : horas(dia.saldoOperacionalMinutos)}</td>
+                  <td>{dia.saldoOperacionalMinutos === null ? 'Não apurável' : horas(dia.saldoOperacionalMinutos)}</td>
                   <td>{situacao(dia)}</td>
                 </tr>)}
               </tbody>
             </Table>
             <div className="d-flex flex-wrap gap-3" aria-label="Totais do mês">
               <span>Realizado: <strong>{horas(espelho.totais.minutosRealizados)}</strong></span>
-              <span>Previsto: <strong>{horas(espelho.totais.minutosPrevistos)}</strong></span>
+              <span>Previsto: <strong>{espelho.totais.minutosPrevistos === null ? 'Sem referência' : horas(espelho.totais.minutosPrevistos)}</strong></span>
               <span>Abonado: <strong>{horas(espelho.totais.minutosAbonados)}</strong></span>
               <span>Ajustes do banco: <strong>{horas(espelho.totais.minutosBancoHoras)}</strong></span>
-              <span>Saldo operacional: <strong>{horas(espelho.totais.saldoOperacionalMinutos)}</strong></span>
+              <span>Saldo operacional: <strong>{espelho.totais.saldoOperacionalMinutos === null ? 'Não apurável' : horas(espelho.totais.saldoOperacionalMinutos)}</strong></span>
             </div>
             <p className="text-muted mt-3 mb-0">
               As batidas após a meia-noite permanecem vinculadas à data da entrada. Horários em Brasília.

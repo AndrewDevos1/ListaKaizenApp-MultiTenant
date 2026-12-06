@@ -126,8 +126,8 @@ test('recentes preserva cinco listas mais novas da API', () => {
 test('SUPER_ADMIN sans sélection ne consulte aucun endpoint tenant',async()=>{
  const h=harness('./admin/dashboard/page.tsx',{role:'SUPER_ADMIN'});h.render();await tick();assert.equal(h.calls.length,0);
 });
-test('SUPER_ADMIN transmet sélection aux sept requêtes',async()=>{
- for(const id of [11,22]) {const h=harness('./admin/dashboard/page.tsx',{role:'SUPER_ADMIN'},`restauranteId=${id}`);h.render();await tick();assert.equal(h.calls.length,7);for(const c of h.calls)assert.equal(c.config?.params?.restauranteId,id);}
+test('SUPER_ADMIN transmet sélection aux huit requêtes',async()=>{
+ for(const id of [11,22]) {const h=harness('./admin/dashboard/page.tsx',{role:'SUPER_ADMIN'},`restauranteId=${id}`);h.render();await tick();assert.equal(h.calls.length,8);for(const c of h.calls)assert.equal(c.config?.params?.restauranteId,id);}
 });
 test('notifications globales sans contexte ne font aucun poll',async()=>{
  const h=harness('../components/NotificationBell.tsx',{role:'SUPER_ADMIN'});h.render();await tick();assert.equal(h.calls.length,0);
@@ -140,9 +140,9 @@ test('notificações selecionadas propagam tenant; 400/403/500 são erros visív
   assert.ok(nodes(tree).some(n=>n.props?.role==='alert'));
  }
 });
-test('ADMIN ignora seleção arbitrária nas sete consultas',async()=>{
+test('ADMIN ignora seleção arbitrária nas oito consultas',async()=>{
  const h=harness('./admin/dashboard/page.tsx',{id:2,role:'ADMIN',restauranteId:11},'restauranteId=22');h.render();
- assert.equal(h.calls.length,7);for(const c of h.calls)assert.equal(c.config.params.restauranteId,11);
+ assert.equal(h.calls.length,8);for(const c of h.calls)assert.equal(c.config.params.restauranteId,11);
 });
 test('global ignore réponse ancienne et refuse export après erreur',async()=>{
  const h=harness('./admin/global/page.tsx',{role:'SUPER_ADMIN'});let tree=h.render();

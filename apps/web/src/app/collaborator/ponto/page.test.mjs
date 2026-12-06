@@ -155,6 +155,14 @@ test('intervalo visual usa PAUSA real, duração atribuída e virada da meia-noi
  assert.equal(h.calls.filter(c=>c.method==='post').length,0);
  assert.ok(nodes(tree).some(n=>text(n)==='Retornar do intervalo'&&n.props.onClick&&!n.props.disabled));
 });
+test('jornada livre explica ausência de referência sem bloquear batidas', async () => {
+ const h=harness();await h.load(status([],['ENTRADA']));
+ const request=h.calls.find(c=>c.url==='/v1/collaborator/espelho-ponto');
+ request.resolve({data:{dias:[{data:'2026-11-01',minutosPrevistos:null,intervaloPrevistoMinutos:null,fonteJornada:null,excecao:false,overnight:false}]}});
+ await tick();const tree=h.render();
+ assert.match(text(tree),/jornada livre/i);assert.match(text(tree),/registrar normalmente/i);
+ assert.ok(nodes(tree).some(n=>text(n)==='Registrar entrada'&&!n.props.disabled));
+});
 test('não inventa duração nem impede retorno quando a jornada não tem intervalo previsto', async () => {
  const h=harness();await h.load(status(records.slice(0,2),['RETORNO']));
  const request=h.calls.find(c=>c.url==='/v1/collaborator/espelho-ponto');

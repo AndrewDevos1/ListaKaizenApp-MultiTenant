@@ -19,6 +19,7 @@ import { after, before, beforeEach, test } from 'node:test';
 const webPort = 31000 + (process.pid % 1000);
 const apiCalls = [];
 let falharEspelho = false;
+let espelhoSemReferencia = false;
 let falharBatidas = false;
 let proximaBatida = 10;
 let batidas = [];
@@ -29,6 +30,7 @@ const excecoes = [];
 const excecaoMutacoes = [];
 let escalas = [];
 const atribuicoesModelo = [];
+const modelosCriados = [];
 const mutacoes = [];
 const logins = [];
 let apiServer;
@@ -60,8 +62,9 @@ function iniciarApi() {
       }
       if (url.pathname === '/api/v1/auth/profile') return resposta(res, 200, { id: 1, nome: 'Admin', email: 'admin@teste.local', role: 'ADMIN', restauranteId: 3 });
       if (url.pathname === '/api/v1/admin/usuarios') return resposta(res, 200, [{ id: 7, nome: 'Ana', role: 'COLLABORATOR' }]);
-      if (url.pathname === '/api/v1/admin/modelos-jornada' && req.method === 'GET') return resposta(res, 200, [{ id: 9, nome: 'Noturno', versao: 1, dias: [] }]);
-      if (url.pathname === '/api/v1/admin/modelos-jornada/atribuicoes' && req.method === 'GET') return resposta(res, 200, []);
+      if (url.pathname === '/api/v1/admin/modelos-jornada' && req.method === 'GET') return resposta(res, 200, [{ id: 9, nome: 'Noturno', versao: 1, dias: [] }, ...modelosCriados.map((modelo, index) => ({ id: 10 + index, versao: 1, ...modelo }))]);
+      if (url.pathname === '/api/v1/admin/modelos-jornada' && req.method === 'POST') { let body = ''; req.on('data', (chunk) => { body += chunk; }); return req.on('end', () => { const payload = JSON.parse(body); modelosCriados.push(payload); return resposta(res, 201, { id: 9 + modelosCriados.length, versao: 1, ...payload }); }); }
+      if (url.pathname === '/api/v1/admin/modelos-jornada/atribuicoes' && req.method === 'GET') return resposta(res, 200, atribuicoesModelo.map((atribuicao, index) => ({ id: index + 1, modeloId: atribuicao.modeloId, modeloVersao: 1, vigenciaInicio: atribuicao.vigenciaInicio, vigenciaFim: atribuicao.vigenciaFim ?? null, usuario: { id: 7, nome: 'Ana' }, dias: [] })));
       if (url.pathname === '/api/v1/admin/modelos-jornada/atribuicoes' && req.method === 'POST') { let body = ''; req.on('data', (chunk) => { body += chunk; }); return req.on('end', () => { const payload = JSON.parse(body); atribuicoesModelo.push(payload); if (falharAtribuicao) return resposta(res, 500, { message: 'offline' }); return resposta(res, 201, []); }); }
       if (url.pathname === '/api/v1/admin/jornada-excecoes' && req.method === 'GET') return resposta(res, 200, excecoes);
       if (url.pathname === '/api/v1/admin/jornada-excecoes' && req.method === 'POST') { let body = ''; req.on('data', (chunk) => { body += chunk; }); return req.on('end', () => { const payload = JSON.parse(body); excecaoMutacoes.push(payload); if (falharExcecao) return resposta(res, 500, {}); const row = { id: excecoes.length + 1, ...payload, entradaPrevista: payload.entradaPrevista ?? null, saidaPrevista: payload.saidaPrevista ?? null, canceladaEm: null, usuario: { nome: 'Ana' } }; excecoes.push(row); return resposta(res, 201, row); }); }
@@ -69,8 +72,8 @@ function iniciarApi() {
       if (url.pathname === '/api/v1/admin/escalas-trabalho' && req.method === 'GET') return resposta(res, 200, escalas);
       if (url.pathname.startsWith('/api/v1/admin/escalas-trabalho/') && req.method === 'DELETE') { const index = escalas.findIndex((item) => item.id === Number(url.pathname.split('/').pop())); if (index < 0) return resposta(res, 404, { message: 'not found' }); const [cancelada] = escalas.splice(index, 1); const anterior = escalas.find((item) => item.usuario.id === cancelada.usuario.id); if (anterior) anterior.vigenciaFim = null; return resposta(res, 200, { restaurada: true }); }
       if (url.pathname === '/api/v1/admin/banco-horas/lancamentos') return resposta(res, 200, []);
-      if (url.pathname === '/api/v1/admin/espelho-ponto') return resposta(res, 200, { totais: { minutosRealizados: 480, minutosPrevistos: 480, saldoOperacionalMinutos: 0, diasPendentes: 0 } });
-      if (url.pathname === '/api/v1/admin/espelho-ponto/resumo') return resposta(res, 200, { colaboradores: [{ usuarioId: 7, nome: 'Ana', pendente: false, minutosRealizados: 480, minutosPrevistos: 480, saldoOperacionalMinutos: 0, diasPendentes: 0 }] });
+      if (url.pathname === '/api/v1/admin/espelho-ponto') return resposta(res, 200, { totais: { minutosRealizados: 480, minutosPrevistos: espelhoSemReferencia ? null : 480, saldoOperacionalMinutos: espelhoSemReferencia ? null : 0, diasPendentes: 0 } });
+      if (url.pathname === '/api/v1/admin/espelho-ponto/resumo') return resposta(res, 200, { colaboradores: [{ usuarioId: 7, nome: 'Ana', pendente: false, minutosRealizados: 480, minutosPrevistos: espelhoSemReferencia ? null : 480, saldoOperacionalMinutos: espelhoSemReferencia ? null : 0, diasPendentes: 0 }] });
       if (url.pathname === '/api/v1/admin/ponto/batidas' && req.method === 'GET') return resposta(res, 200, batidas.filter((b) => b.usuarioId === Number(url.searchParams.get('usuarioId'))));
       if (url.pathname.startsWith('/api/v1/admin/ponto/batidas') && ['POST', 'PATCH', 'DELETE'].includes(req.method)) { let body = ''; req.on('data', (chunk) => { body += chunk; }); return req.on('end', () => { const payload = body ? JSON.parse(body) : {}; mutacoes.push({ method: req.method, path: url.pathname, payload }); if (req.method === 'POST') { const row = { id: proximaBatida++, versao: 1, ...payload }; batidas.push(row); return resposta(res, 201, row); } const id = Number(url.pathname.split('/').pop()), index = batidas.findIndex((b) => b.id === id); if (conflitarPatch && req.method === 'PATCH') { conflitarPatch = false; return resposta(res, 409, { message: 'conflito' }); } if (index < 0) return resposta(res, 404, { message: 'not found' }); if (req.method === 'PATCH') { batidas[index] = { ...batidas[index], ...payload, versao: batidas[index].versao + 1 }; return resposta(res, 200, batidas[index]); } batidas.splice(index, 1); return resposta(res, 200, { id }); }); }
       return resposta(res, 404, { message: 'not found' });
@@ -184,12 +187,65 @@ after(async () => {
 });
 
 beforeEach(async () => {
-  falharEspelho = false; falharBatidas = false; batidas = []; mutacoes.length = 0; logins.length = 0; conflitarPatch = false; falharAtribuicao = false; falharExcecao = false; excecoes.length = 0; excecaoMutacoes.length = 0; escalas = []; atribuicoesModelo.length = 0;
+  falharEspelho = false; espelhoSemReferencia = false; falharBatidas = false; batidas = []; mutacoes.length = 0; logins.length = 0; conflitarPatch = false; falharAtribuicao = false; falharExcecao = false; excecoes.length = 0; excecaoMutacoes.length = 0; escalas = []; atribuicoesModelo.length = 0; modelosCriados.length = 0;
   await page.goto(`http://127.0.0.1:${webPort}/admin/ponto`);
   await page.waitForLoadState('networkidle');
   await esperarDom('Ponto e banco de horas');
-  for (let i = 0; i < 100 && await avaliar("document.querySelector('#excecao-colaborador')?.options.length") < 2; i++) await new Promise((r) => setTimeout(r, 50));
-  assert.equal(await avaliar("document.querySelector('#excecao-colaborador')?.options.length"), 2);
+  for (let i = 0; i < 100 && (await avaliar("document.querySelector('#espelho-colaborador')?.options.length") ?? 0) < 2; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(await avaliar("document.querySelector('#espelho-colaborador')?.options.length"), 2);
+});
+
+test('navega pelas áreas e mantém escala legada fora do fluxo primário', async () => {
+  assert.deepEqual(await page.locator('nav[aria-label="Áreas do ponto"] a').allTextContents(), ['Visão geral', 'Jornadas e atribuições', 'Espelho', 'Banco']);
+  assert.equal(await page.getByText('Nova escala de trabalho').count(), 0);
+  await clicar('a', 'Jornadas e atribuições');
+  await esperarDom('Criar jornada');
+  assert.equal(await page.getByText('Histórico de escalas legadas').count(), 1);
+});
+
+test('cria jornada, atribui e recarrega dados persistidos pela API', async () => {
+  await clicar('a', 'Jornadas e atribuições');
+  await preencher('[aria-label="Nome do modelo"]', 'Jornada teste');
+  await clicar('button', 'Criar jornada');
+  for (let i = 0; i < 50 && modelosCriados.length < 1; i++) await new Promise((r) => setTimeout(r, 50));
+  await selecionarOpcao('select[aria-label="Modelo de jornada"]', '10');
+  await clicarReal('#modelo-user-7');
+  await clicar('button', 'Atribuir aos selecionados');
+  for (let i = 0; i < 50 && atribuicoesModelo.length < 1; i++) await new Promise((r) => setTimeout(r, 50));
+  await page.reload();
+  await clicar('a', 'Jornadas e atribuições');
+  await esperarDom('Jornada teste v1');
+  await esperarDom('Ana');
+  assert.match(await page.locator('#jornadas').innerText(), /Modelo #10 v1/);
+});
+
+test('cria modelos com payload exato por modalidade e valida faixa flexível', async () => {
+  const modo = '#modelo-modalidade-intervalo';
+  await selecionarOpcao(modo, 'SEM_INTERVALO');
+  assert.equal(await page.locator('#modelo-intervalo-inicio').count(), 0);
+  assert.equal(await page.locator('#modelo-intervalo-minimo').count(), 0);
+  await clicar('button', 'Criar jornada');
+  for (let i = 0; i < 50 && modelosCriados.length < 1; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(modelosCriados[0].dias.find(d => d.diaSemana === 1), { diaSemana: 1, trabalha: true, entradaPrevista: '18:00', saidaPrevista: '02:00', modalidadeIntervalo: 'SEM_INTERVALO' });
+
+  await selecionarOpcao(modo, 'HORARIO_PLANEJADO');
+  assert.equal(await page.locator('#modelo-intervalo-inicio').count(), 1);
+  assert.equal(await page.locator('#modelo-intervalo-minimo').count(), 0);
+  await preencher('#modelo-intervalo-inicio', '22:00'); await preencher('#modelo-intervalo-fim', '22:30');
+  await clicar('button', 'Criar jornada');
+  for (let i = 0; i < 50 && modelosCriados.length < 2; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(modelosCriados[1].dias.find(d => d.diaSemana === 1), { diaSemana: 1, trabalha: true, entradaPrevista: '18:00', saidaPrevista: '02:00', modalidadeIntervalo: 'HORARIO_PLANEJADO', intervaloInicio: '22:00', intervaloFim: '22:30' });
+
+  await selecionarOpcao(modo, 'DURACAO_FLEXIVEL');
+  assert.equal(await page.locator('#modelo-intervalo-inicio').count(), 0);
+  assert.equal(await page.locator('#modelo-intervalo-minimo').count(), 1);
+  await preencher('#modelo-intervalo-minimo', '60'); await preencher('#modelo-intervalo-referencia', '45'); await preencher('#modelo-intervalo-maximo', '30');
+  await clicar('button', 'Criar jornada'); await esperarDom('Informe durações com mínimo ≤ referência ≤ máximo.');
+  assert.equal(modelosCriados.length, 2);
+  await preencher('#modelo-intervalo-minimo', '30'); await preencher('#modelo-intervalo-referencia', '45'); await preencher('#modelo-intervalo-maximo', '60');
+  await clicar('button', 'Criar jornada');
+  for (let i = 0; i < 50 && modelosCriados.length < 3; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.deepEqual(modelosCriados[2].dias.find(d => d.diaSemana === 1), { diaSemana: 1, trabalha: true, entradaPrevista: '18:00', saidaPrevista: '02:00', modalidadeIntervalo: 'DURACAO_FLEXIVEL', intervaloMinimoMinutos: 30, intervaloReferenciaMinutos: 45, intervaloMaximoMinutos: 60 });
 });
 
 test('agenda e atribuição iniciam amanhã em São Paulo', async () => {
@@ -237,6 +293,18 @@ test('consulta espelho RH pela UI renderizada e mostra resultado', async () => {
   ].includes(url)), JSON.stringify(espelhoCalls));
 });
 
+test('espelho sem referência preserva realizado e não inventa previsto ou saldo', async () => {
+  espelhoSemReferencia = true;
+  await page.goto(`http://127.0.0.1:${webPort}/admin/ponto`);
+  await esperarDom('Ponto e banco de horas');
+  await selecionarOpcao('#espelho-colaborador', '7');
+  await esperarDom('Espelho individual: realizado 08:00');
+  const texto = await avaliar('document.body.innerText');
+  assert.match(texto, /realizado 08:00, previsto Sem referência, saldo Não apurável/);
+  const linha = await avaliar(`(() => [...document.querySelectorAll('tbody tr')].find((item) => item.textContent.includes('Ana'))?.textContent)()`);
+  assert.match(linha, /Ana\s*08:00\s*Sem referência\s*Não apurável/);
+});
+
 test('CFT UI-only insere, corrige, recebe 409 e remove batida com mouse e teclado reais', async () => {
   batidas = []; mutacoes.length = 0;
   await selecionarOpcao('#espelho-colaborador', '7');
@@ -255,34 +323,14 @@ test('CFT UI-only insere, corrige, recebe 409 e remove batida com mouse e teclad
   assert.equal(mutacoes.at(-1).method, 'DELETE'); assert.equal(batidas.length, 0);
 });
 
-test('registra trabalho, reutiliza chave após falha, lista e cancela exceção', async () => {
-  await selecionarOpcao('#excecao-colaborador', '7');
-  assert.equal(await page.locator('#excecao-colaborador').inputValue(), '7');
-  assert.equal(await page.locator('#excecao-registrar').isEnabled(), true);
-  falharExcecao = true; await clicar('#excecao-registrar');
-  for (let i = 0; i < 50 && excecaoMutacoes.length < 1; i++) await new Promise((r) => setTimeout(r, 50));
-  assert.equal(excecaoMutacoes.length, 1, await avaliar('document.body.innerText'));
-  await esperarDom('Exceção recusada.');
-  falharExcecao = false; await clicar('#excecao-registrar');
-  for (let i = 0; i < 50 && excecaoMutacoes.length < 2; i++) await new Promise((r) => setTimeout(r, 50));
-  assert.equal(excecaoMutacoes[0].chaveIdempotencia, excecaoMutacoes[1].chaveIdempotencia);
-  await esperarDom('Trabalho 18:00–02:00');
-  await clicar('button', 'Cancelar'); await esperarDom('Cancelada');
-});
-
-test('exceção mantém payload e estado da nova escala isolados', async () => {
-  await selecionarOpcao('#escala-colaborador', '7');
-  await preencher('#escala-vigencia', '2027-06-10');
-  await preencher('#escala-entrada', '08:00');
-  await preencher('#escala-saida', '17:00');
-  await selecionarOpcao('#excecao-colaborador', '7');
-  await preencher('#excecao-data', '2027-06-11');
-  await preencher('#excecao-entrada', '10:00');
-  await preencher('#excecao-saida', '16:00');
-  await clicarReal('#excecao-registrar');
-  for (let i = 0; i < 50 && !excecaoMutacoes.length; i++) await new Promise((r) => setTimeout(r, 50));
-  assert.deepEqual(excecaoMutacoes[0] && { usuarioId: excecaoMutacoes[0].usuarioId, data: excecaoMutacoes[0].data, entradaPrevista: excecaoMutacoes[0].entradaPrevista, saidaPrevista: excecaoMutacoes[0].saidaPrevista }, { usuarioId: 7, data: '2027-06-11', entradaPrevista: '10:00', saidaPrevista: '16:00' });
-  assert.deepEqual(await avaliar(`({ usuario: document.querySelector('#escala-colaborador').value, data: document.querySelector('#escala-vigencia').value, entrada: document.querySelector('#escala-entrada').value, saida: document.querySelector('#escala-saida').value })`), { usuario: '7', data: '2027-06-10', entrada: '08:00', saida: '17:00' });
+test('jornada mantém data e nome isolados do banco', async () => {
+  await preencher('[aria-label="Nome do modelo"]', 'Jornada isolada');
+  const datas = page.locator('#jornadas input[type="date"]');
+  await datas.first().fill('2027-06-10');
+  await preencher('#ajuste-data', '2027-06-11');
+  assert.equal(await page.locator('[aria-label="Nome do modelo"]').inputValue(), 'Jornada isolada');
+  assert.equal(await datas.first().inputValue(), '2027-06-10');
+  assert.equal(await page.locator('#ajuste-data').inputValue(), '2027-06-11');
 });
 
 test('cancelamento de escala futura restaura a escala anterior na UI', async () => {

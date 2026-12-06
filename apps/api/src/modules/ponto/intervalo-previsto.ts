@@ -4,6 +4,10 @@ type JornadaComIntervalo = {
   saidaPrevista?: string | null;
   intervaloInicio?: string | null;
   intervaloFim?: string | null;
+  modalidadeIntervalo?: 'SEM_INTERVALO' | 'HORARIO_PLANEJADO' | 'DURACAO_FLEXIVEL' | null;
+  intervaloMinimoMinutos?: number | null;
+  intervaloReferenciaMinutos?: number | null;
+  intervaloMaximoMinutos?: number | null;
 };
 
 function minutosDoDia(hora?: string | null): number | null {
@@ -14,7 +18,8 @@ function minutosDoDia(hora?: string | null): number | null {
 
 /** Previsão informativa; não altera a apuração oficial nem resolve vigências. */
 export function calcularIntervaloPrevistoMinutos(jornada?: JornadaComIntervalo | null): number | null {
-  if (!jornada?.trabalha) return null;
+  if (!jornada?.trabalha || jornada.modalidadeIntervalo === 'SEM_INTERVALO') return null;
+  if (jornada.modalidadeIntervalo === 'DURACAO_FLEXIVEL') return jornada.intervaloReferenciaMinutos && jornada.intervaloReferenciaMinutos > 0 ? jornada.intervaloReferenciaMinutos : null;
   const entrada = minutosDoDia(jornada.entradaPrevista);
   const saida = minutosDoDia(jornada.saidaPrevista);
   const inicio = minutosDoDia(jornada.intervaloInicio);

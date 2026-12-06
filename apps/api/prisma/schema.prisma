@@ -104,6 +104,12 @@ enum TipoPonto {
   SAIDA
 }
 
+enum ModalidadeIntervalo {
+  SEM_INTERVALO
+  HORARIO_PLANEJADO
+  DURACAO_FLEXIVEL
+}
+
 enum TipoClassificacaoAusencia {
   FALTA
   FOLGA
@@ -369,6 +375,10 @@ model DiaModeloJornada {
   saidaPrevista   String?       @map("saida_prevista") @db.VarChar(5)
   intervaloInicio String?       @map("intervalo_inicio") @db.VarChar(5)
   intervaloFim    String?       @map("intervalo_fim") @db.VarChar(5)
+  modalidadeIntervalo ModalidadeIntervalo @default(SEM_INTERVALO) @map("modalidade_intervalo")
+  intervaloMinimoMinutos Int? @map("intervalo_minimo_minutos")
+  intervaloReferenciaMinutos Int? @map("intervalo_referencia_minutos")
+  intervaloMaximoMinutos Int? @map("intervalo_maximo_minutos")
   modelo          ModeloJornada @relation(fields: [modeloId], references: [id], onDelete: Cascade)
 
   @@unique([modeloId, diaSemana])
@@ -404,6 +414,12 @@ model JornadaExcecao {
   trabalha Boolean
   entradaPrevista String? @map("entrada_prevista") @db.VarChar(5)
   saidaPrevista String? @map("saida_prevista") @db.VarChar(5)
+  modalidadeIntervalo ModalidadeIntervalo @default(SEM_INTERVALO) @map("modalidade_intervalo")
+  intervaloInicio String? @map("intervalo_inicio") @db.VarChar(5)
+  intervaloFim String? @map("intervalo_fim") @db.VarChar(5)
+  intervaloMinimoMinutos Int? @map("intervalo_minimo_minutos")
+  intervaloReferenciaMinutos Int? @map("intervalo_referencia_minutos")
+  intervaloMaximoMinutos Int? @map("intervalo_maximo_minutos")
   chaveIdempotencia String @map("chave_idempotencia") @db.VarChar(120)
   payloadHash String @default(dbgenerated("repeat('0'::text, 64)")) @map("payload_hash") @db.Char(64)
   criadoPorId Int @map("criado_por_id")
@@ -439,6 +455,10 @@ model DiaAtribuicaoJornada {
   saidaPrevista   String?           @map("saida_prevista") @db.VarChar(5)
   intervaloInicio String?           @map("intervalo_inicio") @db.VarChar(5)
   intervaloFim    String?           @map("intervalo_fim") @db.VarChar(5)
+  modalidadeIntervalo ModalidadeIntervalo @default(SEM_INTERVALO) @map("modalidade_intervalo")
+  intervaloMinimoMinutos Int? @map("intervalo_minimo_minutos")
+  intervaloReferenciaMinutos Int? @map("intervalo_referencia_minutos")
+  intervaloMaximoMinutos Int? @map("intervalo_maximo_minutos")
   atribuicao      AtribuicaoJornada @relation(fields: [atribuicaoId], references: [id], onDelete: Cascade)
 
   @@unique([atribuicaoId, diaSemana])

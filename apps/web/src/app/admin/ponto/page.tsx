@@ -17,10 +17,11 @@ type Escala = {
   vigenciaInicio: string;
   vigenciaFim: string | null;
 };
-type EspelhoResumo = { usuarioId: number; nome: string; pendente: boolean; minutosRealizados: number; minutosPrevistos: number; saldoOperacionalMinutos: number; diasPendentes: number };
-type Espelho = { totais: { minutosRealizados: number; minutosPrevistos: number; saldoOperacionalMinutos: number; diasPendentes: number }; dias?: { fonteJornada?: { tipo: string; modeloId?: number; versao?: number } | null }[] };
+type EspelhoResumo = { usuarioId: number; nome: string; pendente: boolean; minutosRealizados: number; minutosPrevistos: number | null; saldoOperacionalMinutos: number | null; diasPendentes: number };
+type Espelho = { totais: { minutosRealizados: number; minutosPrevistos: number | null; saldoOperacionalMinutos: number | null; diasPendentes: number }; dias?: { fonteJornada?: { tipo: string; modeloId?: number; versao?: number } | null }[] };
 
-type ModeloJornada = { id: number; nome: string; versao: number; dias: { diaSemana: number; trabalha: boolean; entradaPrevista: string | null; saidaPrevista: string | null; intervaloInicio: string | null; intervaloFim: string | null }[] };
+type ModalidadeIntervalo = 'SEM_INTERVALO' | 'HORARIO_PLANEJADO' | 'DURACAO_FLEXIVEL';
+type ModeloJornada = { id: number; nome: string; versao: number; dias: { diaSemana: number; trabalha: boolean; entradaPrevista: string | null; saidaPrevista: string | null; modalidadeIntervalo?: ModalidadeIntervalo; intervaloInicio: string | null; intervaloFim: string | null; intervaloMinimoMinutos?: number | null; intervaloReferenciaMinutos?: number | null; intervaloMaximoMinutos?: number | null }[] };
 type AtribuicaoModelo = { id: number; modeloId: number; modeloVersao: number; vigenciaInicio: string; vigenciaFim: string | null; usuario: { id: number; nome: string }; dias: ModeloJornada['dias'] };
 type Lancamento = {
   id: number;
@@ -67,8 +68,12 @@ export default function AdminPontoPage() {
   const [atribuicoes, setAtribuicoes] = useState<AtribuicaoModelo[]>([]);
   const [modeloId, setModeloId] = useState('');
   const [selecionados, setSelecionados] = useState<number[]>([]);
+  const [modalidadeIntervalo, setModalidadeIntervalo] = useState<ModalidadeIntervalo>('SEM_INTERVALO');
   const [intervaloInicio, setIntervaloInicio] = useState('');
   const [intervaloFim, setIntervaloFim] = useState('');
+  const [intervaloMinimo, setIntervaloMinimo] = useState('');
+  const [intervaloReferencia, setIntervaloReferencia] = useState('');
+  const [intervaloMaximo, setIntervaloMaximo] = useState('');
   const [vigenciaFimModelo, setVigenciaFimModelo] = useState('');
   const [lancamentos, setLancamentos] = useState<Lancamento[]>([]);
   const [excecoes, setExcecoes] = useState<JornadaExcecao[]>([]);
@@ -87,7 +92,9 @@ export default function AdminPontoPage() {
   const [salvando, setSalvando] = useState(false);
   const [usuarioId, setUsuarioId] = useState('');
   const [nome, setNome] = useState('Jornada noturna');
-  const [inicio, setInicio] = useState(amanhaSaoPaulo);
+  const [atribuicaoInicio, setAtribuicaoInicio] = useState(amanhaSaoPaulo);
+  const [bancoData, setBancoData] = useState(dataHojeLocal);
+  const [legacyInicio, setLegacyInicio] = useState(amanhaSaoPaulo);
   const [entrada, setEntrada] = useState('18:00');
   const [saida, setSaida] = useState('02:00');
   const [dias, setDias] = useState<number[]>([1, 2, 3, 4, 5]);
@@ -171,7 +178,7 @@ export default function AdminPontoPage() {
       : anteriores.filter((dia) => dia !== diaSemana));
   };
 
-  const enviar = async (evento: FormEvent, tipo: 'escala' | 'banco') => {
+  const enviarAjuste = async (evento: FormEvent) => {
     evento.preventDefault();
     if (salvando) return;
     setErro('');
@@ -181,32 +188,13 @@ export default function AdminPontoPage() {
       setErro('Selecione um colaborador do restaurante.');
       return;
     }
-    if (tipo === 'escala' && (dias.length === 0 || duracao === 0)) {
-      setErro('Escolha pelo menos um dia e horários de entrada e saída diferentes.');
-      return;
-    }
     setSalvando(true);
     try {
-      if (tipo === 'escala') {
-        await api.post('/v1/admin/escalas-trabalho', {
-          usuarioId: id,
-          nome,
-          vigenciaInicio: inicio,
-          dias: diasSemana.filter((dia) => dias.includes(dia.diaSemana)).map((dia) => ({
-            diaSemana: dia.diaSemana,
-            trabalha: true,
-            entradaPrevista: entrada,
-            saidaPrevista: saida,
-            toleranciaMinutos: 0,
-          })),
-        });
-      } else {
-        await api.post('/v1/admin/banco-horas/lancamentos', {
-          usuarioId: id, tipo: 'AJUSTE_MANUAL',
-          minutosDelta: Number(delta), dataReferencia: inicio, motivo,
-        });
-      }
-      setOk(tipo === 'escala' ? 'Escala criada para o colaborador.' : 'Ajuste auditado criado.');
+      await api.post('/v1/admin/banco-horas/lancamentos', {
+        usuarioId: id, tipo: 'AJUSTE_MANUAL',
+        minutosDelta: Number(delta), dataReferencia: bancoData, motivo,
+      });
+      setOk('Ajuste auditado criado.');
       await carregar();
     } catch (erroEnvio: unknown) {
       const resposta = erroEnvio as { response?: { data?: { message?: string } } };
@@ -217,12 +205,18 @@ export default function AdminPontoPage() {
   };
 
   const salvarModelo = async (evento: FormEvent) => {
-    evento.preventDefault(); if (!dias.length || !duracao) { setErro('Defina dias e horários válidos para o modelo.'); return; }
-    setSalvando(true); setErro(''); try { const modelo = await api.post<ModeloJornada>('/v1/admin/modelos-jornada', { nome, dias: diasSemana.map(d => ({ diaSemana: d.diaSemana, trabalha: dias.includes(d.diaSemana), entradaPrevista: dias.includes(d.diaSemana) ? entrada : undefined, saidaPrevista: dias.includes(d.diaSemana) ? saida : undefined, intervaloInicio: dias.includes(d.diaSemana) ? intervaloInicio || undefined : undefined, intervaloFim: dias.includes(d.diaSemana) ? intervaloFim || undefined : undefined })) }); setModelos(x => [...x, modelo.data]); setModeloId(String(modelo.data.id)); setOk('Modelo de jornada criado.'); } catch { setErro('Não foi possível criar o modelo.'); } finally { setSalvando(false); }
+    evento.preventDefault();
+    if (!dias.length || !duracao) { setErro('Defina dias e horários válidos para o modelo.'); return; }
+    if (modalidadeIntervalo === 'HORARIO_PLANEJADO' && (!hora(intervaloInicio) || !hora(intervaloFim) || intervaloInicio === intervaloFim)) { setErro('Informe início e fim válidos para o intervalo planejado.'); return; }
+    const [minimo, referencia, maximo] = [intervaloMinimo, intervaloReferencia, intervaloMaximo].map(Number);
+    if (modalidadeIntervalo === 'DURACAO_FLEXIVEL' && (!Number.isInteger(minimo) || !Number.isInteger(referencia) || !Number.isInteger(maximo) || minimo < 1 || minimo > referencia || referencia > maximo)) { setErro('Informe durações com mínimo ≤ referência ≤ máximo.'); return; }
+    const intervalo = modalidadeIntervalo === 'HORARIO_PLANEJADO' ? { intervaloInicio, intervaloFim } : modalidadeIntervalo === 'DURACAO_FLEXIVEL' ? { intervaloMinimoMinutos: minimo, intervaloReferenciaMinutos: referencia, intervaloMaximoMinutos: maximo } : {};
+    setSalvando(true); setErro('');
+    try { const modelo = await api.post<ModeloJornada>('/v1/admin/modelos-jornada', { nome, dias: diasSemana.map(d => dias.includes(d.diaSemana) ? { diaSemana: d.diaSemana, trabalha: true, entradaPrevista: entrada, saidaPrevista: saida, modalidadeIntervalo, ...intervalo } : { diaSemana: d.diaSemana, trabalha: false, modalidadeIntervalo: 'SEM_INTERVALO' }) }); setModelos(x => [...x, modelo.data]); setModeloId(String(modelo.data.id)); setOk('Modelo de jornada criado.'); } catch { setErro('Não foi possível criar o modelo.'); } finally { setSalvando(false); }
   };
   const atribuirModelo = async (evento: FormEvent) => {
     evento.preventDefault(); if (!modeloId || !selecionados.length) { setErro('Selecione modelo e colaboradores.'); return; }
-    const payload = JSON.stringify({ modeloId: Number(modeloId), usuarioIds: [...selecionados].sort((a, b) => a - b), vigenciaInicio: inicio, vigenciaFim: vigenciaFimModelo || null });
+    const payload = JSON.stringify({ modeloId: Number(modeloId), usuarioIds: [...selecionados].sort((a, b) => a - b), vigenciaInicio: atribuicaoInicio, vigenciaFim: vigenciaFimModelo || null });
     if (chaveAtribuicao.current?.payload !== payload) chaveAtribuicao.current = { payload, chave: crypto.randomUUID() };
     setSalvando(true); setErro(''); try { await api.post('/v1/admin/modelos-jornada/atribuicoes', { ...JSON.parse(payload), vigenciaFim: vigenciaFimModelo || undefined, chaveIdempotencia: chaveAtribuicao.current.chave }); chaveAtribuicao.current = null; await carregar(); setOk('Modelo atribuído ao lote selecionado.'); } catch (e: any) { setErro(e?.response?.data?.message || 'Atribuição recusada.'); } finally { setSalvando(false); }
   };
@@ -268,9 +262,16 @@ export default function AdminPontoPage() {
   return (
     <>
       <h2>Ponto e banco de horas</h2>
+      <nav aria-label="Áreas do ponto" className="d-flex flex-wrap gap-2 mb-3">
+        <a className="btn btn-primary" href="#visao-geral">Visão geral</a>
+        <a className="btn btn-outline-primary" href="#jornadas">Jornadas e atribuições</a>
+        <a className="btn btn-outline-primary" href="#espelho">Espelho</a>
+        <a className="btn btn-outline-primary" href="#banco">Banco</a>
+      </nav>
+      <section id="visao-geral"><Alert variant="light">Crie uma jornada, atribua aos colaboradores e acompanhe espelho e banco pelas áreas abaixo.</Alert></section>
       {erro && <Alert variant="danger">{erro}</Alert>}
       {ok && <Alert variant="success">{ok}</Alert>}
-      <Card className="mb-3">
+      <Card id="espelho" className="mb-3">
         <Card.Body>
           <Card.Title>Espelho RH por período</Card.Title>
           <Row className="align-items-end g-2">
@@ -278,20 +279,21 @@ export default function AdminPontoPage() {
             <Col md={3}><Form.Group controlId="espelho-competencia"><Form.Label>Competência</Form.Label><Form.Control type="month" value={competencia} onChange={(e) => setCompetencia(e.target.value)} /></Form.Group></Col>
             <Col md={3}><Button onClick={() => void consultarEspelhoRh(Number(usuarioId) || undefined)}>Consultar período</Button></Col>
           </Row>
-          {espelho && <Alert className="mt-3 mb-0" variant="info">Espelho individual: realizado {horas(espelho.totais.minutosRealizados)}, previsto {horas(espelho.totais.minutosPrevistos)}, saldo {horas(espelho.totais.saldoOperacionalMinutos)}, pendências {espelho.totais.diasPendentes}. Fonte: {espelho.dias?.find((dia) => dia.fonteJornada?.tipo === 'MODELO')?.fonteJornada ? `modelo v${espelho.dias.find((dia) => dia.fonteJornada?.tipo === 'MODELO')?.fonteJornada?.versao}` : 'legado'}.</Alert>}
-          <Table responsive className="mt-3"><thead><tr><th>Colaborador</th><th>Realizado</th><th>Previsto</th><th>Saldo</th><th>Pendências</th><th /></tr></thead><tbody>{resumo.map((item) => <tr key={item.usuarioId}><td>{item.nome}</td><td>{horas(item.minutosRealizados)}</td><td>{horas(item.minutosPrevistos)}</td><td>{horas(item.saldoOperacionalMinutos)}</td><td>{item.pendente ? item.diasPendentes : '—'}</td><td><Button size="sm" variant="outline-primary" onClick={() => { setUsuarioId(String(item.usuarioId)); void consultarEspelhoRh(item.usuarioId); }}>Ver espelho</Button></td></tr>)}</tbody></Table>
+          {espelho && <Alert className="mt-3 mb-0" variant="info">Espelho individual: realizado {horas(espelho.totais.minutosRealizados)}, previsto {espelho.totais.minutosPrevistos === null ? 'Sem referência' : horas(espelho.totais.minutosPrevistos)}, saldo {espelho.totais.saldoOperacionalMinutos === null ? 'Não apurável' : horas(espelho.totais.saldoOperacionalMinutos)}, pendências {espelho.totais.diasPendentes}. Fonte: {espelho.dias?.find((dia) => dia.fonteJornada?.tipo === 'MODELO')?.fonteJornada ? `modelo v${espelho.dias.find((dia) => dia.fonteJornada?.tipo === 'MODELO')?.fonteJornada?.versao}` : 'legado'}.</Alert>}
+          <Table responsive className="mt-3"><thead><tr><th>Colaborador</th><th>Realizado</th><th>Previsto</th><th>Saldo</th><th>Pendências</th><th /></tr></thead><tbody>{resumo.map((item) => <tr key={item.usuarioId}><td>{item.nome}</td><td>{horas(item.minutosRealizados)}</td><td>{item.minutosPrevistos === null ? 'Sem referência' : horas(item.minutosPrevistos)}</td><td>{item.saldoOperacionalMinutos === null ? 'Não apurável' : horas(item.saldoOperacionalMinutos)}</td><td>{item.pendente ? item.diasPendentes : '—'}</td><td><Button size="sm" variant="outline-primary" onClick={() => { setUsuarioId(String(item.usuarioId)); void consultarEspelhoRh(item.usuarioId); }}>Ver espelho</Button></td></tr>)}</tbody></Table>
           {usuarioId && <><Row className="g-2 align-items-end"><Col md={2}><Form.Group controlId="inserir-tipo"><Form.Label>Tipo</Form.Label><Form.Select value={tipoBatida} onChange={(e) => setTipoBatida(e.target.value)}><option>ENTRADA</option><option>PAUSA</option><option>RETORNO</option><option>SAIDA</option></Form.Select></Form.Group></Col><Col md={3}><Form.Group controlId="correcao-data"><Form.Label>Data</Form.Label><Form.Control type="date" value={dataBatida} onChange={(e) => setDataBatida(e.target.value)} /></Form.Group></Col><Col md={2}><Form.Group controlId="correcao-hora"><Form.Label>Hora</Form.Label><Form.Control type="time" value={horaBatida} onChange={(e) => setHoraBatida(e.target.value)} /></Form.Group></Col><Col md={3}><Form.Group controlId="correcao-motivo"><Form.Label>Motivo auditável</Form.Label><Form.Control value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={255} /></Form.Group></Col><Col md={2}><Button onClick={() => void inserirBatida()}>Inserir batida</Button></Col></Row><Table responsive className="mt-2 mb-0"><thead><tr><th>Batida</th><th>Horário</th><th>Versão</th><th /></tr></thead><tbody>{batidas.map((batida) => <tr key={batida.id}><td>{batida.tipo}</td><td>{new Date(batida.registradoEm).toLocaleString('pt-BR')}</td><td>{batida.versao}</td><td><Button size="sm" onClick={() => void corrigirBatida(batida.id, batida.versao)}>Corrigir</Button>{' '}<Button size="sm" variant="outline-danger" onClick={() => void corrigirBatida(batida.id, batida.versao, true)}>Remover</Button></td></tr>)}</tbody></Table></>}
           <small className="text-muted">Correções registram autor, data, motivo, antes e depois.</small>
         </Card.Body>
       </Card>
-      <Card className="mb-3"><Card.Body><Card.Title>Modelos de jornada</Card.Title><Form onSubmit={(e) => void salvarModelo(e)}><Row className="g-2"><Col md={4}><Form.Label>Nome</Form.Label><Form.Control aria-label="Nome do modelo" value={nome} onChange={e => setNome(e.target.value)} /></Col><Col md={2}><Form.Label>Entrada</Form.Label><Form.Control type="time" value={entrada} onChange={e => setEntrada(e.target.value)} /></Col><Col md={2}><Form.Label>Saída</Form.Label><Form.Control type="time" value={saida} onChange={e => setSaida(e.target.value)} /></Col><Col md={2}><Form.Label>Intervalo início</Form.Label><Form.Control type="time" value={intervaloInicio} onChange={e => setIntervaloInicio(e.target.value)} /></Col><Col md={2}><Form.Label>Intervalo fim</Form.Label><Form.Control type="time" value={intervaloFim} onChange={e => setIntervaloFim(e.target.value)} /></Col></Row><Form.Label className="mt-2">Dias</Form.Label>{diasSemana.map(d => <Form.Check inline key={`modelo-${d.diaSemana}`} label={d.nome} checked={dias.includes(d.diaSemana)} onChange={e => alternarDia(d.diaSemana, e.target.checked)} />)}<Alert className="mt-2 mb-2" variant="info">Prévia: {dias.length} dia(s), {horas(duracao)} por dia{diaSeguinte ? ', saída no dia seguinte' : ''}{intervaloInicio && intervaloFim ? `, intervalo ${intervaloInicio}–${intervaloFim}` : ''}.</Alert><Button type="submit" disabled={salvando}>Criar modelo</Button></Form><hr/><Form onSubmit={(e) => void atribuirModelo(e)}><Row className="g-2"><Col md={4}><Form.Label>Modelo</Form.Label><Form.Select aria-label="Modelo de jornada" value={modeloId} onChange={e => setModeloId(e.target.value)}><option value="">Selecione</option>{modelos.map(m => <option key={m.id} value={m.id}>{m.nome} v{m.versao}</option>)}</Form.Select></Col><Col md={3}><Form.Label>Início vigência</Form.Label><Form.Control type="date" value={inicio} onChange={e => setInicio(e.target.value)} /></Col><Col md={3}><Form.Label>Fim vigência</Form.Label><Form.Control type="date" value={vigenciaFimModelo} onChange={e => setVigenciaFimModelo(e.target.value)} /></Col></Row><Form.Label className="mt-2">Colaboradores</Form.Label>{usuarios.map(u => <Form.Check id={`modelo-user-${u.id}`} key={`modelo-user-${u.id}`} label={u.nome} checked={selecionados.includes(u.id)} onChange={e => setSelecionados(s => e.target.checked ? [...s, u.id] : s.filter(id => id !== u.id))} />)}<Alert className="mt-2 mb-2" variant="info">Prévia da atribuição: {modelos.find((m) => m.id === Number(modeloId))?.nome ?? 'selecione um modelo'}; {selecionados.length} colaborador(es), vigência {inicio}{vigenciaFimModelo ? ` até ${vigenciaFimModelo}` : ' aberta'}. Conflitos existentes são recusados na confirmação.</Alert><Button className="mt-2" type="submit" disabled={salvando || !modeloId || !selecionados.length}>Atribuir aos selecionados</Button></Form>{atribuicoes.length > 0 && <Table responsive className="mt-3 mb-0"><thead><tr><th>Colaborador</th><th>Modelo</th><th>Vigência</th></tr></thead><tbody>{atribuicoes.map((atribuicao) => <tr key={atribuicao.id}><td>{atribuicao.usuario.nome}</td><td>Modelo #{atribuicao.modeloId} v{atribuicao.modeloVersao}</td><td>{dataBR(atribuicao.vigenciaInicio)} — {atribuicao.vigenciaFim ? dataBR(atribuicao.vigenciaFim) : 'Aberta'}</td></tr>)}</tbody></Table>}</Card.Body></Card>
-      <Card className="mb-3"><Card.Body><Card.Title>Exceção diária de jornada</Card.Title><Form onSubmit={(e) => void salvarExcecao(e)}><Row className="g-2 align-items-end"><Col md={3}><Form.Group className="mb-3" controlId="excecao-colaborador"><Form.Label>Colaborador</Form.Label><Form.Select value={excecaoUsuarioId} onChange={(e) => setExcecaoUsuarioId(e.target.value)} required><option value="">Selecione pelo nome</option>{usuarios.map((usuario) => <option key={usuario.id} value={usuario.id}>{usuario.nome}</option>)}</Form.Select></Form.Group></Col><Col md={2}><Form.Group controlId="excecao-data"><Form.Label>Data</Form.Label><Form.Control type="date" value={excecaoData} onChange={(e) => setExcecaoData(e.target.value)} required /></Form.Group></Col><Col md={2}><Form.Group controlId="excecao-tipo"><Form.Label>Tipo</Form.Label><Form.Select value={excecaoTrabalha ? 'TRABALHO' : 'FOLGA'} onChange={(e) => setExcecaoTrabalha(e.target.value === 'TRABALHO')}><option value="TRABALHO">Trabalho</option><option value="FOLGA">Folga</option></Form.Select></Form.Group></Col>{excecaoTrabalha && <><Col md={2}><Form.Group controlId="excecao-entrada"><Form.Label>Entrada</Form.Label><Form.Control type="time" value={excecaoEntrada} onChange={(e) => setExcecaoEntrada(e.target.value)} required /></Form.Group></Col><Col md={2}><Form.Group controlId="excecao-saida"><Form.Label>Saída</Form.Label><Form.Control type="time" value={excecaoSaida} onChange={(e) => setExcecaoSaida(e.target.value)} required /></Form.Group></Col></>}<Col md={1}><Button id="excecao-registrar" type="button" disabled={salvando} onClick={() => void salvarExcecao({ preventDefault() {} } as FormEvent)}> {salvando ? 'Salvando...' : 'Registrar'}</Button></Col></Row><Alert className="mt-2 mb-2" variant={conflitoExcecao ? 'warning' : 'info'}>Prévia: {excecaoTrabalha ? `Trabalho ${excecaoEntrada}–${excecaoSaida}` : 'Folga'} em {excecaoData}.{conflitoExcecao ? ' Conflito: já existe exceção ativa; cancele-a antes de registrar outra.' : ' A exceção substituirá a jornada aplicável nesta data.'}</Alert></Form><Table responsive className="mt-3 mb-0"><thead><tr><th>Colaborador</th><th>Data</th><th>Exceção</th><th>Status</th><th /></tr></thead><tbody>{excecoes.map((excecao) => <tr key={excecao.id}><td>{excecao.usuario.nome}</td><td>{dataBR(excecao.data)}</td><td>{excecao.trabalha ? `Trabalho ${excecao.entradaPrevista}–${excecao.saidaPrevista}` : 'Folga'}</td><td>{excecao.canceladaEm ? 'Cancelada' : 'Ativa'}</td><td>{!excecao.canceladaEm && <Button size="sm" variant="outline-danger" disabled={salvando} onClick={() => void cancelarExcecao(excecao.id)}>Cancelar</Button>}</td></tr>)}</tbody></Table></Card.Body></Card>
+      <Card id="jornadas" className="mb-3"><Card.Body><Card.Title>Jornadas e atribuições</Card.Title><Form onSubmit={(e) => void salvarModelo(e)}><Row className="g-2"><Col md={4}><Form.Label>Nome</Form.Label><Form.Control aria-label="Nome do modelo" value={nome} onChange={e => setNome(e.target.value)} /></Col><Col md={2}><Form.Label>Entrada</Form.Label><Form.Control type="time" value={entrada} onChange={e => setEntrada(e.target.value)} /></Col><Col md={2}><Form.Label>Saída</Form.Label><Form.Control type="time" value={saida} onChange={e => setSaida(e.target.value)} /></Col><Col md={3}><Form.Label>Modalidade do intervalo</Form.Label><Form.Select id="modelo-modalidade-intervalo" value={modalidadeIntervalo} onChange={e => setModalidadeIntervalo(e.target.value as ModalidadeIntervalo)}><option value="SEM_INTERVALO">Sem intervalo previsto</option><option value="HORARIO_PLANEJADO">Horário planejado</option><option value="DURACAO_FLEXIVEL">Duração flexível</option></Form.Select></Col>{modalidadeIntervalo === 'HORARIO_PLANEJADO' && <><Col md={2}><Form.Label>Intervalo início</Form.Label><Form.Control id="modelo-intervalo-inicio" type="time" value={intervaloInicio} onChange={e => setIntervaloInicio(e.target.value)} /></Col><Col md={2}><Form.Label>Intervalo fim</Form.Label><Form.Control id="modelo-intervalo-fim" type="time" value={intervaloFim} onChange={e => setIntervaloFim(e.target.value)} /></Col></>}{modalidadeIntervalo === 'DURACAO_FLEXIVEL' && <><Col md={2}><Form.Label>Mínimo (min)</Form.Label><Form.Control id="modelo-intervalo-minimo" type="number" min="1" value={intervaloMinimo} onChange={e => setIntervaloMinimo(e.target.value)} /></Col><Col md={2}><Form.Label>Referência (min)</Form.Label><Form.Control id="modelo-intervalo-referencia" type="number" min="1" value={intervaloReferencia} onChange={e => setIntervaloReferencia(e.target.value)} /></Col><Col md={2}><Form.Label>Máximo (min)</Form.Label><Form.Control id="modelo-intervalo-maximo" type="number" min="1" value={intervaloMaximo} onChange={e => setIntervaloMaximo(e.target.value)} /></Col></>}</Row><Form.Label className="mt-2">Dias</Form.Label>{diasSemana.map(d => <Form.Check inline key={`modelo-${d.diaSemana}`} label={d.nome} checked={dias.includes(d.diaSemana)} onChange={e => alternarDia(d.diaSemana, e.target.checked)} />)}<Alert className="mt-2 mb-2" variant="info">Prévia: {dias.length} dia(s), {horas(duracao)} por dia{diaSeguinte ? ', saída no dia seguinte' : ''}{modalidadeIntervalo === 'HORARIO_PLANEJADO' && intervaloInicio && intervaloFim ? `, intervalo ${intervaloInicio}–${intervaloFim}` : modalidadeIntervalo === 'DURACAO_FLEXIVEL' && intervaloMinimo && intervaloReferencia && intervaloMaximo ? `, intervalo flexível ${intervaloMinimo}–${intervaloMaximo} min (referência ${intervaloReferencia} min)` : ', sem intervalo previsto'}.</Alert><Button type="submit" disabled={salvando}>Criar jornada</Button></Form><hr/><Form onSubmit={(e) => void atribuirModelo(e)}><Row className="g-2"><Col md={4}><Form.Label>Modelo</Form.Label><Form.Select aria-label="Modelo de jornada" value={modeloId} onChange={e => setModeloId(e.target.value)}><option value="">Selecione</option>{modelos.map(m => <option key={m.id} value={m.id}>{m.nome} v{m.versao}</option>)}</Form.Select></Col><Col md={3}><Form.Label>Início vigência</Form.Label><Form.Control type="date" value={atribuicaoInicio} onChange={e => setAtribuicaoInicio(e.target.value)} /></Col><Col md={3}><Form.Label>Fim vigência</Form.Label><Form.Control type="date" value={vigenciaFimModelo} onChange={e => setVigenciaFimModelo(e.target.value)} /></Col></Row><Form.Label className="mt-2">Colaboradores</Form.Label>{usuarios.map(u => <Form.Check id={`modelo-user-${u.id}`} key={`modelo-user-${u.id}`} label={u.nome} checked={selecionados.includes(u.id)} onChange={e => setSelecionados(s => e.target.checked ? [...s, u.id] : s.filter(id => id !== u.id))} />)}<Alert className="mt-2 mb-2" variant="info">Prévia da atribuição: {modelos.find((m) => m.id === Number(modeloId))?.nome ?? 'selecione um modelo'}; {selecionados.length} colaborador(es), vigência {atribuicaoInicio}{vigenciaFimModelo ? ` até ${vigenciaFimModelo}` : ' aberta'}. Conflitos existentes são recusados na confirmação.</Alert><Button className="mt-2" type="submit" disabled={salvando || !modeloId || !selecionados.length}>Atribuir aos selecionados</Button></Form>{atribuicoes.length > 0 && <Table responsive className="mt-3 mb-0"><thead><tr><th>Colaborador</th><th>Modelo</th><th>Vigência</th></tr></thead><tbody>{atribuicoes.map((atribuicao) => <tr key={atribuicao.id}><td>{atribuicao.usuario.nome}</td><td>Modelo #{atribuicao.modeloId} v{atribuicao.modeloVersao}</td><td>{dataBR(atribuicao.vigenciaInicio)} — {atribuicao.vigenciaFim ? dataBR(atribuicao.vigenciaFim) : 'Aberta'}</td></tr>)}</tbody></Table>}</Card.Body></Card>
+      <Card className="mb-3"><Card.Body><Card.Title>Exceções de jornada — histórico</Card.Title><Alert variant="info">Crie alterações por pessoa e data no <a href="/admin/calendario-equipe">Calendário da equipe</a>.</Alert><Table responsive className="mt-3 mb-0"><thead><tr><th>Colaborador</th><th>Data</th><th>Exceção</th><th>Status</th><th /></tr></thead><tbody>{excecoes.map((excecao) => <tr key={excecao.id}><td>{excecao.usuario.nome}</td><td>{dataBR(excecao.data)}</td><td>{excecao.trabalha ? `Trabalho ${excecao.entradaPrevista}–${excecao.saidaPrevista}` : 'Folga'}</td><td>{excecao.canceladaEm ? 'Cancelada' : 'Ativa'}</td><td>{!excecao.canceladaEm && <Button size="sm" variant="outline-danger" disabled={salvando} onClick={() => void cancelarExcecao(excecao.id)}>Cancelar</Button>}</td></tr>)}</tbody></Table></Card.Body></Card>
       <Row className="g-3">
-        <Col lg={6}>
+        <Col lg={6} className="d-none">
+
           <Card>
             <Card.Body>
-              <Card.Title>Nova escala de trabalho</Card.Title>
-              <Form onSubmit={(evento) => void enviar(evento, 'escala')}>
+              <Card.Title>Criação legada desativada</Card.Title>
+              <Form onSubmit={(evento) => evento.preventDefault()}>
                 {seletorColaborador('escala-colaborador')}
                 <Form.Group className="mb-3" controlId="escala-nome">
                   <Form.Label>Nome da escala</Form.Label>
@@ -299,7 +301,7 @@ export default function AdminPontoPage() {
                 </Form.Group>
                 <Form.Group className="mb-3" controlId="escala-vigencia">
                   <Form.Label>Início de vigência</Form.Label>
-                  <Form.Control type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} required />
+                  <Form.Control type="date" value={legacyInicio} onChange={(e) => setLegacyInicio(e.target.value)} required />
                 </Form.Group>
                 <Form.Group className="mb-3">
                   <Form.Label as="div">Dias de trabalho</Form.Label>
@@ -342,11 +344,11 @@ export default function AdminPontoPage() {
             </Card.Body>
           </Card>
         </Col>
-        <Col lg={6}>
+        <Col id="banco" lg={6}>
           <Card>
             <Card.Body>
               <Card.Title>Ajuste administrativo</Card.Title>
-              <Form onSubmit={(evento) => void enviar(evento, 'banco')}>
+              <Form onSubmit={(evento) => void enviarAjuste(evento)}>
                 {seletorColaborador('ajuste-colaborador')}
                 <Form.Group className="mb-3" controlId="ajuste-minutos">
                   <Form.Label>Minutos (+ crédito, - débito)</Form.Label>
@@ -354,7 +356,7 @@ export default function AdminPontoPage() {
                 </Form.Group>
                 <Form.Group className="mb-3" controlId="ajuste-data">
                   <Form.Label>Data de referência</Form.Label>
-                  <Form.Control type="date" value={inicio} onChange={(e) => setInicio(e.target.value)} required />
+                  <Form.Control type="date" value={bancoData} onChange={(e) => setBancoData(e.target.value)} required />
                 </Form.Group>
                 <Form.Group className="mb-3" controlId="ajuste-motivo">
                   <Form.Label>Motivo auditável</Form.Label>
@@ -367,7 +369,7 @@ export default function AdminPontoPage() {
         </Col>
       </Row>
       <Card className="mt-3">
-        <Card.Header>Escalas vigentes e históricas</Card.Header>
+        <Card.Header>Histórico de escalas legadas</Card.Header>
         <Table responsive>
           <thead><tr><th>Colaborador</th><th>Escala</th><th>Início</th><th>Fim</th><th /></tr></thead>
           <tbody>

@@ -24,6 +24,12 @@ test('painel admin módulo OFF não consulta endpoints protegidos', async () => 
   h.effects.forEach(f => f()); await new Promise(r => setImmediate(r));
   assert.deepEqual(h.calls, []);
 });
+test('dashboard admin expõe cobertura acionável sem chamar jornada livre de irregular', () => {
+  const source = readFileSync(new URL('./admin/dashboard/page.tsx', import.meta.url), 'utf8');
+  assert.match(source, /cobertura-jornadas/);
+  assert.match(source, /Jornada livre continua disponível/);
+  assert.match(source, /\/admin\/ponto/);
+});
 test('painel pessoal consulta somente listas atribuídas; módulo OFF não consulta', async () => {
   for (const enabled of [true, false]) {
     const h = load('./collaborator/dashboard/page.tsx', { role: 'COLLABORATOR', modulos: { moduloFuncionarios: enabled } });

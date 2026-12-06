@@ -6,6 +6,7 @@ describe('JornadaModelosService', () => {
     loteAtribuicaoJornada: { findUnique: jest.fn(), create: jest.fn() },
     atribuicaoJornada: { findFirst: jest.fn(), findMany: jest.fn(), create: jest.fn() },
     usuario: { findMany: jest.fn() },
+    registroPonto: { findFirst: jest.fn() },
     appLog: { create: jest.fn() },
     $transaction: jest.fn(),
     $executeRaw: jest.fn(),
@@ -16,7 +17,7 @@ describe('JornadaModelosService', () => {
     jest.resetAllMocks();
     prisma.$transaction.mockImplementation((callback: (tx: any) => unknown) => callback({
       modeloJornada: prisma.modeloJornada, loteAtribuicaoJornada: prisma.loteAtribuicaoJornada, atribuicaoJornada: prisma.atribuicaoJornada,
-      usuario: prisma.usuario, appLog: prisma.appLog, $executeRaw: prisma.$executeRaw,
+      usuario: prisma.usuario, registroPonto: prisma.registroPonto, appLog: prisma.appLog, $executeRaw: prisma.$executeRaw,
     }));
   });
 
@@ -28,9 +29,45 @@ describe('JornadaModelosService', () => {
     expect(prisma.modeloJornada.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ restauranteId: 3, versao: 1 }) }));
   });
 
-  it('rejeita vigência inicial de hoje ou passada', async () => {
+  it('aceita vigência inicial de hoje quando nenhum colaborador tem batida no dia operacional', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-01-01T12:00:00.000Z'));
-    for (const vigenciaInicio of ['2026-01-01', '2025-12-31']) await expect(service.atribuir(3, 10, { modeloId: 9, usuarioIds: [7], vigenciaInicio, chaveIdempotencia: vigenciaInicio })).rejects.toThrow('Vigência inicial deve ser futura');
+    prisma.modeloJornada.findFirst.mockResolvedValue({ id: 9, restauranteId: 3, ativo: true, versao: 1, dias: [] });
+    prisma.usuario.findMany.mockResolvedValue([{ id: 7 }]);
+    prisma.registroPonto.findFirst.mockResolvedValue(null);
+    prisma.atribuicaoJornada.findFirst.mockResolvedValue(null);
+    prisma.atribuicaoJornada.create.mockResolvedValue({ id: 1 });
+
+    await expect(service.atribuir(3, 10, { modeloId: 9, usuarioIds: [7], vigenciaInicio: '2026-01-01', chaveIdempotencia: 'hoje-seguro' })).resolves.toHaveLength(1);
+    expect(prisma.registroPonto.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ restauranteId: 3, usuarioId: { in: [7] }, dataOperacional: new Date('2026-01-01T00:00:00.000Z') }) }));
+  });
+
+  it('bloqueia por usuario e restaurante antes de verificar batidas de hoje', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-01-01T12:00:00.000Z'));
+    prisma.modeloJornada.findFirst.mockResolvedValue({ id: 9, restauranteId: 3, ativo: true, versao: 1, dias: [] });
+    prisma.usuario.findMany.mockResolvedValue([{ id: 7 }]);
+    prisma.registroPonto.findFirst.mockResolvedValue(null);
+    prisma.atribuicaoJornada.findFirst.mockResolvedValue(null);
+    prisma.atribuicaoJornada.create.mockResolvedValue({ id: 1 });
+
+    await service.atribuir(3, 10, { modeloId: 9, usuarioIds: [7], vigenciaInicio: '2026-01-01', chaveIdempotencia: 'lock-compartilhado' });
+
+    expect(prisma.$executeRaw.mock.calls[0].slice(1)).toEqual([7, 3]);
+    expect(prisma.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(prisma.registroPonto.findFirst.mock.invocationCallOrder[0]);
+  });
+
+  it('rejeita vigência inicial de hoje quando existe batida no dia operacional', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-01-01T12:00:00.000Z'));
+    prisma.modeloJornada.findFirst.mockResolvedValue({ id: 9, restauranteId: 3, ativo: true, versao: 1, dias: [] });
+    prisma.usuario.findMany.mockResolvedValue([{ id: 7 }]);
+    prisma.registroPonto.findFirst.mockResolvedValue({ id: 99 });
+
+    await expect(service.atribuir(3, 10, { modeloId: 9, usuarioIds: [7], vigenciaInicio: '2026-01-01', chaveIdempotencia: 'hoje-inseguro' })).rejects.toThrow('Já existem batidas no dia; use uma vigência futura');
+    expect(prisma.atribuicaoJornada.create).not.toHaveBeenCalled();
+  });
+
+  it('rejeita vigência inicial passada', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-01-01T12:00:00.000Z'));
+    await expect(service.atribuir(3, 10, { modeloId: 9, usuarioIds: [7], vigenciaInicio: '2025-12-31', chaveIdempotencia: 'passado' })).rejects.toThrow('Vigência inicial não pode estar no passado');
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
@@ -45,6 +82,21 @@ describe('JornadaModelosService', () => {
     await expect(service.atribuir(3, 10, { modeloId: 9, usuarioIds: [7], vigenciaInicio: '2026-01-02', chaveIdempotencia: 'brt-tomorrow' })).resolves.toHaveLength(1);
     expect(locale).not.toHaveBeenCalled();
     locale.mockRestore();
+  });
+
+  it('valida modalidades e preserva intervalo flexível no snapshot', async () => {
+    prisma.modeloJornada.create.mockResolvedValue({ id: 9 });
+    const flexivel = { diaSemana: 1, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00', modalidadeIntervalo: 'DURACAO_FLEXIVEL' as const, intervaloMinimoMinutos: 30, intervaloReferenciaMinutos: 45, intervaloMaximoMinutos: 60 };
+    await service.criarModelo(3, 10, { nome: 'Flexível', dias: [flexivel] });
+    expect(prisma.modeloJornada.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ dias: { create: [expect.objectContaining({ modalidadeIntervalo: 'DURACAO_FLEXIVEL', intervaloReferenciaMinutos: 45 })] } }) }));
+    for (const dia of [
+      { ...flexivel, intervaloReferenciaMinutos: 20 },
+      { ...flexivel, intervaloInicio: '12:00', intervaloFim: '13:00' },
+      { ...flexivel, modalidadeIntervalo: 'SEM_INTERVALO' as const, intervaloMinimoMinutos: undefined, intervaloReferenciaMinutos: undefined, intervaloMaximoMinutos: undefined },
+    ]) {
+      if (dia.modalidadeIntervalo === 'SEM_INTERVALO') await expect(service.criarModelo(3, 10, { nome: 'Sem', dias: [dia] })).resolves.toBeDefined();
+      else await expect(service.criarModelo(3, 10, { nome: 'Inválido', dias: [dia] })).rejects.toThrow('Intervalo flexível inválido');
+    }
   });
 
   it('rejeita intervalo fora ou cruzando a jornada operacional', async () => {

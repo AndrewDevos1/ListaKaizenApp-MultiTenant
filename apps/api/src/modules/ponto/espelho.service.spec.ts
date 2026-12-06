@@ -52,7 +52,7 @@ describe('EspelhoService', () => {
     const espelho = await service.consultar(3, 7, '2026-11');
     expect(espelho.totais).toEqual({ minutosRealizados: 540, minutosAbonados: 0, minutosBancoHoras: 0, minutosPrevistos: 540, saldoOperacionalMinutos: 0, diasPendentes: 0 });
     expect(espelho.dias).toContainEqual(expect.objectContaining({ data: '2026-11-03', minutosRealizados: 540, minutosPrevistos: 540, pendente: false }));
-    expect(espelho.dias).toContainEqual(expect.objectContaining({ data: '2026-11-04', minutosRealizados: 0, minutosPrevistos: 0, pendente: false }));
+    expect(espelho.dias).toContainEqual(expect.objectContaining({ data: '2026-11-04', minutosRealizados: 0, minutosPrevistos: null, pendente: false }));
     expect(prisma.registroPonto.findMany).toHaveBeenCalledTimes(1);
   });
 
@@ -220,6 +220,31 @@ describe('EspelhoService', () => {
     }
   });
 
+  it('mantém realizado e ajuste explícito sem apurar saldo quando não há jornada aplicável', async () => {
+    const data = new Date('2026-11-03T00:00:00Z');
+    prisma.registroPonto.findMany.mockResolvedValue([
+      { tipo: 'ENTRADA', registradoEm: new Date('2026-11-03T11:00:00Z'), dataOperacional: data },
+      { tipo: 'SAIDA', registradoEm: new Date('2026-11-03T12:00:00Z'), dataOperacional: data },
+    ]);
+    prisma.escalaTrabalho.findMany.mockResolvedValue([]);
+    prisma.lancamentoBancoHoras.findMany.mockResolvedValue([{ dataReferencia: data, tipo: 'AJUSTE_MANUAL', minutosDelta: 30, motivo: 'Ajuste' }]);
+
+    const espelho = await service.consultar(3, 7, '2026-11');
+
+    expect(espelho.dias.find((dia) => dia.data === '2026-11-03')).toMatchObject({ minutosPrevistos: null, minutosRealizados: 60, minutosBancoHoras: 30, saldoOperacionalMinutos: null });
+    expect(espelho.semanas.find((semana) => semana.inicio === '2026-11-02')).toMatchObject({ minutosPrevistos: null, minutosRealizados: 60, minutosBancoHoras: 30, saldoOperacionalMinutos: null });
+    expect(espelho.totais).toMatchObject({ minutosPrevistos: null, minutosRealizados: 60, minutosBancoHoras: 30, saldoOperacionalMinutos: null });
+  });
+
+  it('mantém zero em folga planejada de jornada válida', async () => {
+    prisma.registroPonto.findMany.mockResolvedValue([]);
+    prisma.escalaTrabalho.findMany.mockResolvedValue([{ vigenciaInicio: new Date('2026-11-01T00:00:00Z'), vigenciaFim: null, dias: [{ diaSemana: 2, trabalha: false, entradaPrevista: null, saidaPrevista: null, toleranciaMinutos: 0 }] }]);
+
+    const espelho = await service.consultar(3, 7, '2026-11');
+
+    expect(espelho.dias.find((dia) => dia.data === '2026-11-03')).toMatchObject({ minutosPrevistos: 0, saldoOperacionalMinutos: 0 });
+  });
+
   it('não soma saldo de outro mês nem altera o banco durante consulta GET', async () => {
     prisma.registroPonto.findMany.mockResolvedValue([]);
     prisma.escalaTrabalho.findMany.mockResolvedValue([]);
@@ -227,7 +252,7 @@ describe('EspelhoService', () => {
     prisma.lancamentoBancoHoras.findMany.mockResolvedValue([]);
     const espelho = await service.consultar(3, 7, '2026-10');
     expect(espelho.totais.minutosBancoHoras).toBe(0);
-    expect(espelho.totais.saldoOperacionalMinutos).toBe(0);
+    expect(espelho.totais.saldoOperacionalMinutos).toBeNull();
     expect(prisma.lancamentoBancoHoras.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
         restauranteId: 3,
@@ -248,7 +273,7 @@ describe('EspelhoService', () => {
       expect(espelho.dias).toContainEqual(expect.objectContaining({ data, minutosPrevistos: 480, saldoOperacionalMinutos: null }));
     }
     expect(espelho.dias).toContainEqual(expect.objectContaining({ data: '2026-11-16', saldoOperacionalMinutos: -480 }));
-    expect(espelho.totais.saldoOperacionalMinutos).toBe(0);
+    expect(espelho.totais.saldoOperacionalMinutos).toBeNull();
   });
 
   it('apura banco semanal segunda-domingo pela jornada contratual ativa na segunda, sem duplicar abono', async () => {
@@ -411,14 +436,78 @@ describe('EspelhoService', () => {
       { usuarioId: 7, modeloId: 1, modeloVersao: 2, vigenciaInicio: new Date('2026-11-10T00:00:00Z'), vigenciaFim: null, dias: [{ ...dia, intervaloFim: '00:05' }] },
       { usuarioId: 7, modeloId: 1, modeloVersao: 1, vigenciaInicio: new Date('2026-11-01T00:00:00Z'), vigenciaFim: new Date('2026-11-09T00:00:00Z'), dias: [{ ...dia, intervaloFim: '00:20' }] },
     ]);
-    prisma.jornadaExcecao.findMany.mockResolvedValue([{ usuarioId: 7, data: new Date('2026-11-17T00:00:00Z'), trabalha: true, entradaPrevista: '18:00', saidaPrevista: '02:00' }]);
+    prisma.jornadaExcecao.findMany.mockResolvedValue([{ usuarioId: 7, data: new Date('2026-11-17T00:00:00Z'), trabalha: true, entradaPrevista: '18:00', saidaPrevista: '02:00', modalidadeIntervalo: 'DURACAO_FLEXIVEL', intervaloInicio: null, intervaloFim: null, intervaloMinimoMinutos: 20, intervaloReferenciaMinutos: 40, intervaloMaximoMinutos: 60 }]);
     prisma.classificacaoAusencia.findMany.mockResolvedValue([{ usuarioId: 7, data: new Date('2026-11-24T00:00:00Z'), tipo: 'FOLGA', motivo: 'Folga' }]);
     const espelho = await service.consultar(3, 7, '2026-11');
     expect(espelho.dias.find(d => d.data === '2026-11-03')).toMatchObject({ intervaloPrevistoMinutos: 30, minutosPrevistos: 450, overnight: true });
     expect(espelho.dias.find(d => d.data === '2026-11-10')).toMatchObject({ intervaloPrevistoMinutos: 15, minutosPrevistos: 465 });
-    expect(espelho.dias.find(d => d.data === '2026-11-17')).toMatchObject({ intervaloPrevistoMinutos: null, minutosPrevistos: 480, excecao: true });
+    expect(espelho.dias.find(d => d.data === '2026-11-17')).toMatchObject({ intervaloPrevistoMinutos: 40, minutosPrevistos: 440, excecao: true });
+    expect(prisma.jornadaExcecao.findMany).toHaveBeenCalledWith(expect.objectContaining({ select: expect.objectContaining({ modalidadeIntervalo: true, intervaloInicio: true, intervaloFim: true, intervaloMinimoMinutos: true, intervaloReferenciaMinutos: true, intervaloMaximoMinutos: true }) }));
     expect(espelho.dias.find(d => d.data === '2026-11-24')).toMatchObject({ intervaloPrevistoMinutos: null });
     expect(espelho.dias.find(d => d.data === '2026-11-04')).toMatchObject({ intervaloPrevistoMinutos: null });
     expect(prisma.atribuicaoJornada.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ restauranteId: 3, usuarioId: 7 }) }));
+  });
+
+  it.each(['2026-02-29', '2026-02-31', '2026-04-31'])('rejeita data civil impossível %s sem consultar persistência', async (data) => {
+    await expect(service.coberturaJornadasRh(9, data)).rejects.toThrow('Data inválida');
+    expect(prisma.usuario.findMany).not.toHaveBeenCalled();
+    expect(prisma.escalaTrabalho.findMany).not.toHaveBeenCalled();
+    expect(prisma.atribuicaoJornada.findMany).not.toHaveBeenCalled();
+  });
+
+  it('aceita data civil bissexta por round-trip sem deslocar São Paulo', async () => {
+    prisma.usuario.findMany.mockResolvedValue([]);
+
+    await expect(service.coberturaJornadasRh(9, '2028-02-29')).resolves.toMatchObject({ data: '2028-02-29' });
+  });
+
+  it('classifica intervalo somente pelo dia efetivo selecionado', async () => {
+    prisma.usuario.findMany.mockResolvedValue([{ id: 1, nome: 'Mista' }]);
+    prisma.escalaTrabalho.findMany.mockResolvedValue([]);
+    prisma.atribuicaoJornada.findMany.mockResolvedValue([{
+      usuarioId: 1, modeloId: 10, modeloVersao: 1, vigenciaInicio: new Date('2026-11-01T00:00:00Z'), vigenciaFim: null,
+      dias: [
+        { diaSemana: 2, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00', modalidadeIntervalo: 'SEM_INTERVALO', intervaloInicio: null, intervaloFim: null },
+        { diaSemana: 3, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00', modalidadeIntervalo: 'HORARIO_PLANEJADO', intervaloInicio: '12:00', intervaloFim: '13:00' },
+      ],
+    }]);
+
+    const cobertura = await service.coberturaJornadasRh(9, '2026-12-01');
+
+    expect(cobertura.contagens).toEqual({ total: 1, livre: 0, vigente: 1, futura: 0, semIntervalo: 1 });
+    expect(cobertura.colaboradores[0]).toMatchObject({ usuarioId: 1, status: 'SEM_INTERVALO' });
+  });
+
+  it('mantém vigente a jornada cujo dia efetivo selecionado é folga', async () => {
+    prisma.usuario.findMany.mockResolvedValue([{ id: 1, nome: 'Folga' }]);
+    prisma.escalaTrabalho.findMany.mockResolvedValue([]);
+    prisma.atribuicaoJornada.findMany.mockResolvedValue([{
+      usuarioId: 1, modeloId: 10, modeloVersao: 1, vigenciaInicio: new Date('2026-11-01T00:00:00Z'), vigenciaFim: null,
+      dias: [
+        { diaSemana: 2, trabalha: false, entradaPrevista: null, saidaPrevista: null, modalidadeIntervalo: 'SEM_INTERVALO', intervaloInicio: null, intervaloFim: null },
+        { diaSemana: 3, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00', modalidadeIntervalo: 'HORARIO_PLANEJADO', intervaloInicio: '12:00', intervaloFim: '13:00' },
+      ],
+    }]);
+
+    const cobertura = await service.coberturaJornadasRh(9, '2026-12-01');
+
+    expect(cobertura.contagens).toEqual({ total: 1, livre: 0, vigente: 1, futura: 0, semIntervalo: 0 });
+    expect(cobertura.colaboradores[0]).toMatchObject({ usuarioId: 1, status: 'VIGENTE' });
+  });
+
+  it('resume cobertura tenant-scoped sem duplicar estados', async () => {
+    prisma.usuario.findMany.mockResolvedValue([{ id: 1, nome: 'Livre' }, { id: 2, nome: 'Vigente' }, { id: 3, nome: 'Futura' }, { id: 4, nome: 'Sem intervalo' }]);
+    prisma.escalaTrabalho.findMany.mockResolvedValue([]);
+    prisma.atribuicaoJornada.findMany.mockResolvedValue([
+      { usuarioId: 2, modeloId: 10, modeloVersao: 1, vigenciaInicio: new Date('2026-11-01T00:00:00Z'), vigenciaFim: null, dias: [{ diaSemana: 2, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00', modalidadeIntervalo: 'HORARIO_PLANEJADO', intervaloInicio: '12:00', intervaloFim: '13:00' }] },
+      { usuarioId: 3, modeloId: 11, modeloVersao: 1, vigenciaInicio: new Date('2026-12-10T00:00:00Z'), vigenciaFim: null, dias: [] },
+      { usuarioId: 4, modeloId: 12, modeloVersao: 1, vigenciaInicio: new Date('2026-11-01T00:00:00Z'), vigenciaFim: null, dias: [{ diaSemana: 2, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00', modalidadeIntervalo: 'SEM_INTERVALO', intervaloInicio: null, intervaloFim: null }] },
+    ]);
+
+    const cobertura = await service.coberturaJornadasRh(9, '2026-12-01');
+
+    expect(cobertura.contagens).toEqual({ total: 4, livre: 1, vigente: 2, futura: 1, semIntervalo: 1 });
+    expect(cobertura.colaboradores.map((item: any) => [item.usuarioId, item.status])).toEqual([[1, 'LIVRE'], [2, 'VIGENTE'], [3, 'FUTURA'], [4, 'SEM_INTERVALO']]);
+    expect(prisma.usuario.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ restauranteId: 9 }) }));
   });
 });

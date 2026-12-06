@@ -31,6 +31,12 @@ export class EspelhoController {
 export class EspelhoRhController {
   constructor(private readonly service: EspelhoService) {}
 
+  @Get('cobertura-jornadas')
+  @ApiOperation({ summary: 'Cobertura efetiva de jornadas do tenant' })
+  cobertura(@TenantId() restauranteId: number, @Query('data') data?: string) {
+    return this.service.coberturaJornadasRh(restauranteId, data);
+  }
+
   @Get('resumo')
   @ApiOperation({ summary: 'Resumo mensal do time sem mutar registros' })
   resumir(@TenantId() restauranteId: number, @Query('competencia') competencia: string) {

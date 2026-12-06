@@ -18,7 +18,7 @@ export class EscalaService {
     return this.prisma.$transaction(async (tx) => {
       const alvo = await tx.escalaTrabalho.findUnique({ where: { id }, select: { restauranteId: true, usuarioId: true } });
       if (!alvo || alvo.restauranteId !== restauranteId) throw new NotFoundException('Escala não encontrada');
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${restauranteId}::int, ${alvo.usuarioId}::int)`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${alvo.usuarioId}::int, ${restauranteId}::int)`;
       const escala = await tx.escalaTrabalho.findUnique({ where: { id } });
       if (!escala || escala.restauranteId !== restauranteId) throw new NotFoundException('Escala não encontrada');
       if (escala.vigenciaInicio <= hojeSaoPaulo()) throw new BadRequestException('Somente escalas futuras podem ser canceladas');
@@ -39,7 +39,7 @@ export class EscalaService {
     validarDias(dto.dias);
 
     return this.prisma.$transaction(async (tx) => {
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${restauranteId}::int, ${dto.usuarioId}::int)`;
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${dto.usuarioId}::int, ${restauranteId}::int)`;
       const usuario = await tx.usuario.findFirst({ where: { id: dto.usuarioId, restauranteId, role: { in: ['ADMIN', 'COLLABORATOR'] } }, select: { id: true } });
       if (!usuario) throw new NotFoundException('Usuário não encontrado para este restaurante');
       const conflito = await tx.escalaTrabalho.findFirst({

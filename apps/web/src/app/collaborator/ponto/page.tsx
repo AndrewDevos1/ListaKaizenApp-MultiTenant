@@ -190,7 +190,7 @@ export default function PontoPage() {
           <p className="small text-muted mt-3 mb-0">Somente o horário confirmado pelo servidor vale como registro.</p>
         </Card.Body></Card>
         <div><Card className="mb-3"><Card.Body><h2 className="h5">Escala prevista</h2>
-            {escalaLoading ? <p role="status">Consultando previsão…</p> : escalaErro ? <p>Previsão indisponível. Consulte o espelho mensal.</p> : escala && (escala.fonteJornada || escala.excecao) ? <><p>{`${duracao(escala.minutosPrevistos * 60000)} previstas`}</p>{escala.overnight && <p>Turno noturno · atravessa meia-noite</p>}</> : <p>Sem previsão disponível para esta data.</p>}
+            {escalaLoading ? <p role="status">Consultando previsão…</p> : escalaErro ? <p>Previsão indisponível por falha na consulta. Atualize antes de ativar lembretes.</p> : escala && (escala.fonteJornada || escala.excecao) ? <><p>{`${duracao(escala.minutosPrevistos * 60000)} previstas`}</p>{escala.overnight && <p>Turno noturno · atravessa meia-noite</p>}{escala.intervaloPrevistoMinutos == null && <p>Esta jornada não tem intervalo previsto; o lembrete fica indisponível. Registre pausa e retorno normalmente.</p>}</> : <p>Jornada livre: não há referência atribuída para esta data. Você pode registrar normalmente entrada, pausa, retorno e saída.</p>}
             <small className="text-muted">Horários de entrada e saída não disponíveis nesta consulta. Nenhum horário foi estimado.</small></Card.Body></Card>
           <Card><Card.Body><h2 className="h5">Sua jornada</h2><nav className={styles.links} aria-label="Consultas de ponto"><Link href="/collaborator/espelho-ponto">Espelho mensal e histórico</Link><Link href="/collaborator/banco-horas">Banco de horas</Link></nav></Card.Body></Card>
         </div>

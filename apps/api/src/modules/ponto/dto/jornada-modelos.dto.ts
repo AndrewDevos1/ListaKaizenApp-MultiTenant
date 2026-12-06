@@ -1,5 +1,7 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsInt, IsOptional, IsString, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsDateString, IsEnum, IsInt, IsOptional, IsString, Matches, MaxLength, Min, ValidateNested } from 'class-validator';
+
+enum ModalidadeIntervaloDto { SEM_INTERVALO = 'SEM_INTERVALO', HORARIO_PLANEJADO = 'HORARIO_PLANEJADO', DURACAO_FLEXIVEL = 'DURACAO_FLEXIVEL' }
 
 class DiaModeloJornadaDto {
   @IsInt() @Min(0) diaSemana: number;
@@ -8,6 +10,10 @@ class DiaModeloJornadaDto {
   @IsOptional() @Matches(/^\d{2}:\d{2}$/) saidaPrevista?: string;
   @IsOptional() @Matches(/^\d{2}:\d{2}$/) intervaloInicio?: string;
   @IsOptional() @Matches(/^\d{2}:\d{2}$/) intervaloFim?: string;
+  @IsOptional() @IsEnum(ModalidadeIntervaloDto) modalidadeIntervalo?: 'SEM_INTERVALO' | 'HORARIO_PLANEJADO' | 'DURACAO_FLEXIVEL';
+  @IsOptional() @IsInt() @Min(1) intervaloMinimoMinutos?: number;
+  @IsOptional() @IsInt() @Min(1) intervaloReferenciaMinutos?: number;
+  @IsOptional() @IsInt() @Min(1) intervaloMaximoMinutos?: number;
 }
 export class CriarModeloJornadaDto {
   @IsString() @MaxLength(120) nome: string;

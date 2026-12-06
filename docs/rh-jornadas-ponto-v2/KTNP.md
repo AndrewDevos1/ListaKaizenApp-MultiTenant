@@ -32,3 +32,15 @@ Entrega: uma candidata cumulativa #136+#144, com documentação, SHA e runtime i
 Ler AGENTS.md e docs existentes. Worktree exclusiva, WIP=1 integração, Docker PostgreSQL 17.12 sintético e portas separadas. Backup verificável antes de mudanças; não interromper serviços existentes. Testar migrations aditivas e restore. Sem PostgreSQL nativo, dados reais, alterações skills/legacy, main/develop, Railway ou promoção. Não realizar operação destrutiva sem autorização específica. Chaves VAPID e credenciais sintéticas fora do Git/logs. Usar Tailscale Serve privado existente, sem Funnel; preservar candidata anterior antes de qualquer troca de porta/alvo.
 Gates técnicos e roteiro: PROTOCOLO-HOMOLOGACAO.md. Ordem de execução: HANDOFF-HERMES.md.
 Autorizações: leitura/investigação, agentes, implementação, correções, migrations no laboratório exclusivo, testes, builds, reinício de serviços próprios, commits/push na feature, documentação e issues. Não há autorização de merge/deploy. Corrigir e repetir até aprovação de revisão independente. Parar somente para aceite final ou impedimento exclusivamente humano incontornável. Não confundir autorização técnica com aprovação de resultado.
+
+## Evidências da implementação
+- Gestor administrativo reorganizado em Visão geral, Jornadas e atribuições, Espelho e Banco; criação legada removida do fluxo principal, com histórico preservado.
+- Modalidades `SEM_INTERVALO`, `HORARIO_PLANEJADO` e `DURACAO_FLEXIVEL` persistidas por migration aditiva; snapshots de atribuição e exceção transportam os campos.
+- Vigência no dia atual aceita somente sem batidas, sob o mesmo advisory lock `(usuarioId, restauranteId)` usado por ponto, modelos, escalas legadas e exceções.
+- Espelho usa `null` para ausência de referência; folga planejada continua zero. API e UI exibem `Sem referência`/`Não apurável`, sem crédito fictício.
+- Calendário tornou-se entrada primária de alteração pontual e valida intervalo planejado/flexível; campos contraditórios, horários fora da jornada e datas civis impossíveis são recusados.
+- Cobertura administrativa resolve o dia efetivo consultado, não qualquer dia do modelo, mantendo jornada livre como estado legítimo.
+- PostgreSQL Docker `postgres:17.12`, loopback `127.0.0.1:46757`, dois bancos sintéticos; 58 migrations aplicadas e `migrate status` atualizado.
+- Regressão final: Web 111/111 PASS; API 645/651 PASS. As seis falhas restantes reproduzem baseline fora de RH: expectativas 403 versus 401 em catálogo/fornecedores e convites de fornecedor já consumidos por fixture compartilhada. Nenhuma proteção foi afrouxada.
+- Builds API/shared/Web e `git diff --check` PASS. Revisão independente final: aprovada, zero bloqueios.
+- Limite ainda pendente para entrega: fluxo autenticado completo no navegador e Web Push real exigem runtime final com credenciais sintéticas preenchidas pelo cofre/navegador e HTTPS apontado para a nova candidata; não substituir por HTTP 200.
