@@ -69,7 +69,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(refreshed);
       })
       .catch(() => undefined)
-      .finally(() => { if (readStoredToken() === token) setLoading(false); });
+      // A rejected profile request can clear this token in the 401 interceptor.
+      // The auth gate must still settle; otherwise protected routes remain on the spinner.
+      .finally(() => { setLoading(false); });
   }, []);
 
   const login = useCallback(async (identificador: string, senha: string, manterConectado = false) => {
