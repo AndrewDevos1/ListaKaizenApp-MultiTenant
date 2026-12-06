@@ -4,18 +4,18 @@ import { Prisma, StatusLembreteIntervalo, TipoPonto } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { PushService } from '../push/push.service';
 import { IntervaloLembreteQueueService } from './intervalo-lembrete-queue.service';
+import { EspelhoService } from './espelho.service';
 
 const EXPIRACAO_MS = 120_000;
 const LEASE_MS = 30_000;
 const HEARTBEAT_MS = 10_000;
-type IntervaloResolver = { intervaloDaPausa(restauranteId: number, usuarioId: number, pausa: { id: number; tipo: TipoPonto; dataOperacional: Date }): Promise<number | null> };
 type LembreteProcessavel = Prisma.LembreteIntervaloGetPayload<{ include: { pausa: true; subscription: true; usuario: true } }>;
 class LeaseAtivoError extends Error { constructor(readonly aguardarMs: number) { super('Lease de lembrete ainda ativo'); } }
 const esperar = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 @Injectable()
 export class IntervaloLembreteService implements OnModuleInit {
-  constructor(private readonly prisma: PrismaService, private readonly queue: IntervaloLembreteQueueService, private readonly espelho: IntervaloResolver, private readonly push: PushService) {}
+  constructor(private readonly prisma: PrismaService, private readonly queue: IntervaloLembreteQueueService, private readonly espelho: EspelhoService, private readonly push: PushService) {}
   async onModuleInit() { await this.queue.registerProcessor((id) => this.processar(id)); }
 
   async agendar(usuarioId: number, restauranteId: number, input: { pausaId: number; subscriptionId: number }) {
