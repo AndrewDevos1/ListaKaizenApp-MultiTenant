@@ -1587,6 +1587,8 @@ model LembreteIntervalo {
   atualizadoEm   DateTime                @updatedAt @map("atualizado_em")
   canceladoEm    DateTime?               @map("cancelado_em")
   aceitoEm       DateTime?               @map("aceito_em")
+  processamentoToken String?              @map("processamento_token") @db.Uuid
+  processamentoHeartbeatEm DateTime?      @map("processamento_heartbeat_em")
 
   restaurante  Restaurante      @relation(fields: [restauranteId], references: [id], onDelete: Restrict)
   usuario      Usuario          @relation(fields: [usuarioId], references: [id], onDelete: Restrict)

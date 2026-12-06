@@ -18,7 +18,7 @@ d('jornada noturna sem pausa (relógio controlado, banco real)', () => {
   beforeAll(async () => {
     prisma = new PrismaService();
     await prisma.$connect();
-    ponto = new PontoService(prisma);
+    ponto = new PontoService(prisma, { cancelarAtivos: async () => undefined } as any);
     espelho = new EspelhoService(prisma);
     await prisma.registroPonto.deleteMany({ where: { usuarioId: USER, restauranteId: REST } });
     await prisma.escalaTrabalho.deleteMany({ where: { usuarioId: USER, restauranteId: REST } });

@@ -18,9 +18,10 @@ import { JornadaExcecoesController } from './jornada-excecoes.controller';
 import { JornadaExcecoesService } from './jornada-excecoes.service';
 import { IntervaloLembreteService } from './intervalo-lembrete.service';
 import { IntervaloLembreteQueueService } from './intervalo-lembrete-queue.service';
+import { PushModule } from '../push/push.module';
 
 @Module({
-  imports: [RestaurantesModule],
+  imports: [RestaurantesModule, PushModule],
   controllers: [PontoController, EscalaController, EspelhoController, EspelhoRhController, BancoHorasController, BancoHorasColaboradorController, PontoCorrecoesController, JornadaModelosController, JornadaExcecoesController],
   providers: [PontoService, EscalaService, EspelhoService, BancoHorasService, PontoCorrecoesService, PontoCorrecoesTenantGuard, JornadaModelosService, JornadaExcecoesService, IntervaloLembreteService, IntervaloLembreteQueueService],
   exports: [EspelhoService],

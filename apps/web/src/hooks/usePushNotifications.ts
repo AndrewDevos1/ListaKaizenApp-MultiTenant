@@ -13,6 +13,7 @@ type PushState = 'idle' | 'loading' | 'subscribed' | 'denied' | 'unsupported';
 export function usePushNotifications() {
   const { user } = useAuth();
   const [state, setState] = useState<PushState>('idle');
+  const [subscriptionId, setSubscriptionId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
   const revision = useRef(0);
@@ -44,11 +45,11 @@ export function usePushNotifications() {
           const registration = await getPushRegistration();
           const subscription = await registration?.pushManager.getSubscription();
           if (!subscription || !stillCurrent()) return;
-          const { data } = await api.post<{ subscribed: boolean }>(
+          const { data } = await api.post<{ subscribed: boolean; id?: number }>(
             '/v1/push/subscription-status', subscriptionBody(subscription),
           );
           if (data.subscribed === true && stillCurrent()) await rememberPushOwner(usuarioId, subscription, stillCurrent);
-          if (stillCurrent()) setState(data.subscribed === true ? 'subscribed' : 'idle');
+          if (stillCurrent()) { setSubscriptionId(data.subscribed === true ? data.id ?? null : null); setState(data.subscribed === true ? 'subscribed' : 'idle'); }
         });
       } catch {
         if (isCurrent()) setError('Não foi possível confirmar as notificações. Tente novamente.');
@@ -69,7 +70,7 @@ export function usePushNotifications() {
     };
   }, [usuarioId, impersonating]);
 
-  const subscribe = useCallback(async () => {
+  const subscribeWithId = useCallback(async (): Promise<number | false> => {
     if (!user || user.impersonating || !supportsPush() || busy.current) return false;
     if (Notification.permission === 'denied') { setState('denied'); return false; }
     const session = pushSessionKey(user.id);
@@ -106,12 +107,15 @@ export function usePushNotifications() {
             createdSubscription = subscription;
           }
           if (!isCurrent()) return false;
-          const register = async (candidate: PushSubscription) => {
-            const response = await api.post<{ subscribed: boolean }>('/v1/push/subscribe', subscriptionBody(candidate));
-            if (response.data.subscribed !== true) throw new Error('Push registration was not confirmed');
+          const register = async (candidate: PushSubscription): Promise<number> => {
+            const response = await api.post<{ subscribed: boolean; id?: number }>('/v1/push/subscribe', subscriptionBody(candidate));
+            const id = response.data.id;
+            if (response.data.subscribed !== true || typeof id !== 'number' || !Number.isSafeInteger(id)) throw new Error('Push registration was not confirmed');
+            return id;
           };
+          let registeredId: number;
           try {
-            await register(subscription);
+            registeredId = await register(subscription);
           } catch (failure) {
             if (getApiErrorStatus(failure) !== 409 || !isCurrent()) throw failure;
             // This explicit gesture replaces a browser-controlled endpoint. No server transfer.
@@ -120,12 +124,13 @@ export function usePushNotifications() {
             subscription = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey });
             createdSubscription = subscription;
             if (!isCurrent()) return false;
-            await register(subscription);
+            registeredId = await register(subscription);
           }
           if (!isCurrent() || !await rememberPushOwner(user.id, subscription, isCurrent)) return false;
+          setSubscriptionId(registeredId);
           setState('subscribed');
           createdSubscription = null;
-          return true;
+          return registeredId;
         } finally {
           // Keep the lock until local cleanup settles, so a different tab cannot reuse this endpoint.
           if (createdSubscription) await createdSubscription.unsubscribe().catch(() => false);
@@ -151,11 +156,13 @@ export function usePushNotifications() {
     const removed = await clearPushSubscription(api, user.id);
     busy.current = false;
     if (currentUser.current?.id === user.id && !currentUser.current.impersonating) {
+      if (removed) setSubscriptionId(null);
       setState(removed ? 'idle' : 'subscribed');
       if (!removed) setError('Não foi possível desativar as notificações. Tente novamente.');
     }
     return removed;
   }, [user]);
 
-  return { state, error, subscribe, unsubscribe };
+  const subscribe = useCallback(async () => Boolean(await subscribeWithId()), [subscribeWithId]);
+  return { state, subscriptionId, error, subscribe, subscribeWithId, unsubscribe };
 }

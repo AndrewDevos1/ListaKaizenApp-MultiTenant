@@ -1,15 +1,22 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, OnModuleInit, ServiceUnavailableException } from '@nestjs/common';
 import { Prisma, StatusLembreteIntervalo, TipoPonto } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { PushService } from '../push/push.service';
 import { IntervaloLembreteQueueService } from './intervalo-lembrete-queue.service';
 
 const EXPIRACAO_MS = 120_000;
-
+const LEASE_MS = 30_000;
+const HEARTBEAT_MS = 10_000;
 type IntervaloResolver = { intervaloDaPausa(restauranteId: number, usuarioId: number, pausa: { id: number; tipo: TipoPonto; dataOperacional: Date }): Promise<number | null> };
+type LembreteProcessavel = Prisma.LembreteIntervaloGetPayload<{ include: { pausa: true; subscription: true; usuario: true } }>;
+class LeaseAtivoError extends Error { constructor(readonly aguardarMs: number) { super('Lease de lembrete ainda ativo'); } }
+const esperar = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 @Injectable()
-export class IntervaloLembreteService {
-  constructor(private readonly prisma: PrismaService, private readonly queue: IntervaloLembreteQueueService, private readonly espelho: IntervaloResolver) {}
+export class IntervaloLembreteService implements OnModuleInit {
+  constructor(private readonly prisma: PrismaService, private readonly queue: IntervaloLembreteQueueService, private readonly espelho: IntervaloResolver, private readonly push: PushService) {}
+  async onModuleInit() { await this.queue.registerProcessor((id) => this.processar(id)); }
 
   async agendar(usuarioId: number, restauranteId: number, input: { pausaId: number; subscriptionId: number }) {
     if (!this.queue.enabled()) throw new ServiceUnavailableException('Lembretes de intervalo indisponíveis neste ambiente');
@@ -37,13 +44,53 @@ export class IntervaloLembreteService {
     });
   }
 
+  async processar(id: string) {
+    let assumido: { lembrete: LembreteProcessavel; token: string } | null;
+    try { assumido = await this.assumirEnvio(id); }
+    catch (error) {
+      if (!(error instanceof LeaseAtivoError)) throw error;
+      await esperar(error.aguardarMs);
+      assumido = await this.assumirEnvio(id);
+    }
+    if (!assumido) return;
+    const { lembrete, token } = assumido;
+    const heartbeat = setInterval(() => { void this.prisma.lembreteIntervalo.updateMany({ where: { id, status: StatusLembreteIntervalo.PROCESSANDO, processamentoToken: token }, data: { processamentoHeartbeatEm: new Date() } }); }, HEARTBEAT_MS);
+    try {
+      const report = await this.push.sendToUser(lembrete.usuarioId, { title: 'Intervalo concluído', body: 'Seu intervalo previsto terminou. Acesse Meu ponto quando voltar ao trabalho.', url: '/collaborator/ponto', tag: `intervalo-${id}` }, { restauranteId: lembrete.restauranteId, subscriptionIds: [lembrete.subscriptionId], ttlSeconds: Math.max(0, Math.floor((lembrete.expiresAt.valueOf() - Date.now()) / 1000)), timeoutMs: 5000, topic: `intervalo-${id.slice(0, 20)}`, expiresAt: lembrete.expiresAt });
+      if (report.status === 'expired' || (report.results.length > 0 && report.results.every((result) => result.status === 'expired'))) return void await this.atualizarEstado(id, token, StatusLembreteIntervalo.EXPIRADO);
+      if (report.results.some((result) => result.status === 'accepted')) return void await this.atualizarEstado(id, token, StatusLembreteIntervalo.ACEITO_PROVEDOR, true);
+      if (report.results.some((result) => result.status === 'transient-failure')) { await this.atualizarEstado(id, token, StatusLembreteIntervalo.PENDENTE); throw new Error('Falha transitória no provedor push'); }
+      await this.atualizarEstado(id, token, StatusLembreteIntervalo.FALHOU);
+    } finally { clearInterval(heartbeat); }
+  }
+
+  private async assumirEnvio(id: string): Promise<{ lembrete: LembreteProcessavel; token: string } | null> {
+    const referencia = await this.prisma.lembreteIntervalo.findUnique({ where: { id }, select: { usuarioId: true, restauranteId: true } });
+    if (!referencia) return null;
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${referencia.usuarioId}::int, ${referencia.restauranteId}::int)`;
+      const lembrete = await tx.lembreteIntervalo.findUnique({ where: { id }, include: { pausa: true, subscription: true, usuario: true } });
+      if (!lembrete || (lembrete.status !== StatusLembreteIntervalo.PENDENTE && lembrete.status !== StatusLembreteIntervalo.PROCESSANDO)) return null;
+      const recuperavel = lembrete.status === StatusLembreteIntervalo.PROCESSANDO && (lembrete.processamentoHeartbeatEm ?? lembrete.atualizadoEm).valueOf() <= Date.now() - LEASE_MS;
+      if (lembrete.status === StatusLembreteIntervalo.PROCESSANDO && !recuperavel) throw new LeaseAtivoError(Math.max(1, LEASE_MS - (Date.now() - (lembrete.processamentoHeartbeatEm ?? lembrete.atualizadoEm).valueOf())));
+      if (recuperavel) await tx.lembreteIntervalo.updateMany({ where: { id, status: StatusLembreteIntervalo.PROCESSANDO, processamentoHeartbeatEm: lembrete.processamentoHeartbeatEm }, data: { status: StatusLembreteIntervalo.PENDENTE, processamentoToken: null, processamentoHeartbeatEm: null } });
+      if (lembrete.expiresAt <= new Date()) { await tx.lembreteIntervalo.updateMany({ where: { id, status: StatusLembreteIntervalo.PENDENTE }, data: { status: StatusLembreteIntervalo.EXPIRADO } }); return null; }
+      const ultima = await tx.registroPonto.findFirst({ where: { usuarioId: lembrete.usuarioId, restauranteId: lembrete.restauranteId, dataOperacional: lembrete.pausa.dataOperacional, removidoEm: null }, orderBy: [{ registradoEm: 'desc' }, { id: 'desc' }] });
+      const elegivel = lembrete.usuario.ativo && lembrete.usuario.aprovado && lembrete.subscription.usuarioId === lembrete.usuarioId && lembrete.pausa.tipo === TipoPonto.PAUSA && lembrete.pausa.removidoEm === null && lembrete.pausa.versao === lembrete.pausaVersao && ultima?.id === lembrete.pausaId && ultima.tipo === TipoPonto.PAUSA;
+      if (!elegivel) { await tx.lembreteIntervalo.updateMany({ where: { id, status: StatusLembreteIntervalo.PENDENTE }, data: { status: StatusLembreteIntervalo.CANCELADO, canceladoEm: new Date() } }); return null; }
+      const token = randomUUID();
+      const claimed = await tx.lembreteIntervalo.updateMany({ where: { id, status: StatusLembreteIntervalo.PENDENTE }, data: { status: StatusLembreteIntervalo.PROCESSANDO, processamentoToken: token, processamentoHeartbeatEm: new Date() } });
+      return claimed.count ? { lembrete, token } : null;
+    });
+  }
+
   async cancelarAtivos(tx: Prisma.TransactionClient, usuarioId: number, restauranteId: number) {
-    const ativos = await tx.lembreteIntervalo.findMany({ where: { usuarioId, restauranteId, status: { in: [StatusLembreteIntervalo.PENDENTE, StatusLembreteIntervalo.PROCESSANDO] } } });
+    const ativos = await tx.lembreteIntervalo.findMany({ where: { usuarioId, restauranteId, status: StatusLembreteIntervalo.PENDENTE } });
     for (const lembrete of ativos) {
-      const resultado = await tx.lembreteIntervalo.updateMany({ where: { id: lembrete.id, status: { in: [StatusLembreteIntervalo.PENDENTE, StatusLembreteIntervalo.PROCESSANDO] } }, data: { status: StatusLembreteIntervalo.CANCELADO, canceladoEm: new Date() } });
+      const resultado = await tx.lembreteIntervalo.updateMany({ where: { id: lembrete.id, status: StatusLembreteIntervalo.PENDENTE }, data: { status: StatusLembreteIntervalo.CANCELADO, canceladoEm: new Date() } });
       if (resultado.count) await this.queue.cancel(tx, lembrete.id);
     }
   }
-
+  private async atualizarEstado(id: string, token: string, status: StatusLembreteIntervalo, aceito = false) { await this.prisma.lembreteIntervalo.updateMany({ where: { id, status: StatusLembreteIntervalo.PROCESSANDO, processamentoToken: token }, data: { status, processamentoToken: null, processamentoHeartbeatEm: null, ...(aceito ? { aceitoEm: new Date() } : {}) } }); }
   private resposta(lembrete: { id: string; pausaId: number; dueAt: Date; expiresAt: Date; status: StatusLembreteIntervalo }) { return { id: lembrete.id, pausaId: lembrete.pausaId, dueAt: lembrete.dueAt, expiresAt: lembrete.expiresAt, status: lembrete.status, serverNow: new Date() }; }
 }

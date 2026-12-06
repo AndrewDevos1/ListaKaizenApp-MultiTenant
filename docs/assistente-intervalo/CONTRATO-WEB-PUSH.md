@@ -79,6 +79,10 @@ O resultado contém `status: processed | disabled | expired` e `results`, com um
 
 O TTL padrão de28 dias foi preservado para notificações existentes. **O lembrete deve passar TTL curto e `expiresAt` explicitamente**, conforme o KTNP. Registrar as inscrições aceitas antes de repetir outras, usando `excludeSubscriptionIds`. Um crash entre aceiteHTTP e persistência ainda pode duplicar; `topic`/`tag` reduzem duplicidade, sem garantia de entrega exatamente uma vez.
 
+## Corte de cancelamento
+
+O worker e a batida usam o mesmo advisory lock por colaborador/restaurante. Enquanto o worker decide, ele relê a última batida e muda o lembrete para `PROCESSANDO` na mesma transação. RETORNO/SAÍDA confirmado antes desse corte cancela o `PENDENTE`; portanto não chama o provedor. Depois do corte, a batida não espera o provedor: ela permanece manual e é confirmada normalmente. Um push já em trânsito ou aceito pelo provedor não pode ser revogado; o `expiresAt`/TTL curto e o Service Worker limitam conteúdo atrasado. Esse é o limite explícito, não promessa de silêncio após aceite remoto.
+
 ## Vincular o lembrete ao dispositivo escolhido
 
 O contrato proposto de #140 passa a receber `{ pausaId, subscriptionId }`. O ID vem de um status positivo ou registro confirmado do navegador. O backend deve verificar novamente que esse ID pertence ao colaborador direto e está elegível no tenant; duração e prazo continuam derivados exclusivamente no servidor.

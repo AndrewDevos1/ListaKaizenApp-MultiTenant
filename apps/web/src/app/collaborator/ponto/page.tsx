@@ -7,6 +7,7 @@ import Link from 'next/link';
 import api, { getApiErrorMessage } from '@/lib/api';
 import styles from './page.module.css';
 import { calcularIntervaloVisual, formatarContagemIntervalo } from './intervalo-visual';
+import { usePushNotifications } from '@/hooks/usePushNotifications';
 
 type TipoPonto = 'ENTRADA' | 'PAUSA' | 'RETORNO' | 'SAIDA';
 interface RegistroPonto {
@@ -54,6 +55,9 @@ export default function PontoPage() {
   const [escala, setEscala] = useState<DiaEscala | null>(null);
   const [escalaErro, setEscalaErro] = useState(false);
   const [escalaLoading, setEscalaLoading] = useState(false);
+  const [lembreteLoading, setLembreteLoading] = useState(false);
+  const [lembreteAtivo, setLembreteAtivo] = useState<string | null>(null);
+  const { state: pushState, subscriptionId, error: pushErro, subscribeWithId } = usePushNotifications();
   const consulta = useRef(0);
   const ocupado = useRef(false);
   const ativo = useRef(true);
@@ -113,6 +117,20 @@ export default function PontoPage() {
       if (ativo.current) setRegistrando(false);
     }
   };
+  const agendarLembrete = async () => {
+    const pausa = status?.ultimoRegistro;
+    if (!pausa || pausa.tipo !== 'PAUSA' || lembreteLoading || !online || !intervaloVisual) return;
+    setLembreteLoading(true); setErro(null);
+    try {
+      const id = subscriptionId ?? await subscribeWithId();
+      if (!id) return;
+      const { data } = await api.post<{ dueAt: string }>('/v1/collaborator/ponto/intervalo/lembrete', { pausaId: pausa.id, subscriptionId: id });
+      if (!ativo.current) return;
+      setLembreteAtivo(data.dueAt);
+      setSucesso(`Lembrete confirmado neste aparelho para ${hora(data.dueAt)}. A volta continua manual.`);
+    } catch (error) { if (ativo.current) setErro(getApiErrorMessage(error, 'Não foi possível ativar o lembrete neste aparelho.')); }
+    finally { if (ativo.current) setLembreteLoading(false); }
+  };
   const registros = status?.registrosHoje ?? [];
   let trabalho = 0, pausa = 0;
   registros.forEach((registro, i) => {
@@ -158,6 +176,11 @@ export default function PontoPage() {
               <p className="mb-1">{intervaloVisual.minutosPrevistos} min na jornada atribuída</p>
               <div className="h2 fw-bold mb-1" aria-live="off" style={{ fontVariantNumeric: 'tabular-nums' }}>{formatarContagemIntervalo(intervaloVisual.segundosRestantes)}</div>
               <p className="mb-1">Retorno previsto: <time dateTime={new Date(intervaloVisual.retornoPrevisto).toISOString()}>{dataCivil(intervaloVisual.retornoPrevisto)} · {hora(intervaloVisual.retornoPrevisto)}</time></p>
+              {lembreteAtivo ? <p role="status" className="mb-1">Lembrete ativo neste aparelho para {hora(lembreteAtivo)}.</p> : <>
+                <Button size="sm" disabled={lembreteLoading || pushState === 'loading'} onClick={() => void agendarLembrete}>{lembreteLoading || pushState === 'loading' ? 'Ativando…' : 'Lembrar neste aparelho'}</Button>
+                {pushState === 'denied' && <p className="small text-muted mt-2 mb-0">Notificações bloqueadas neste navegador. Você ainda pode registrar o retorno manualmente.</p>}
+                {pushErro && <p className="small text-muted mt-2 mb-0">{pushErro}</p>}
+              </>}
               {intervaloVisual.segundosRestantes === 0 && <p role="status" className="mb-1">Tempo previsto concluído. Registre o retorno quando voltar ao trabalho.</p>}
               <small className="text-muted">Contagem informativa pelo relógio do dispositivo. Nenhuma batida automática.</small>
             </> : <p className="mb-0 text-muted">Duração prevista indisponível para este intervalo. Registre o retorno normalmente.</p>}
