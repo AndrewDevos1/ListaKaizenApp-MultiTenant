@@ -2,7 +2,7 @@
 
 **Estado: candidata técnica pronta para homologação humana final após publicação do SHA documentado abaixo.**
 
-Branch: `feature/rh-jornadas-ponto-v2`. Checkpoint inicial desta estabilização: `bcb9adeb0bff9a556c98fe1cc05bc2ee77740512`. O SHA final publicado será registrado ao concluir commit/push; produção, `main`, `develop` e Railway permaneceram inalterados.
+Branch: `feature/rh-jornadas-ponto-v2`. Checkpoint inicial desta estabilização: `bcb9adeb0bff9a556c98fe1cc05bc2ee77740512`. Candidata funcional publicada: `8dc0c9efe14503f111e4afb98d4f8befefd3b75d`; o commit documental posterior apenas registra esta identidade e não altera o runtime. Produção, `main`, `develop` e Railway permaneceram inalterados.
 
 ## Resultados conferidos
 
