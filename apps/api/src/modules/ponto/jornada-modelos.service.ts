@@ -15,8 +15,6 @@ export class JornadaModelosService {
   }
   async atribuir(restauranteId: number, criadoPorId: number, dto: AtribuirModeloJornadaDto) {
     const inicio = data(dto.vigenciaInicio), fim = dto.vigenciaFim ? data(dto.vigenciaFim) : null;
-    const dataHoje = hoje();
-    if (inicio < dataHoje) throw new BadRequestException('Vigência inicial não pode estar no passado');
     if (fim && fim < inicio) throw new BadRequestException('Vigência final anterior à inicial');
     const usuarioIds = [...new Set(dto.usuarioIds)].sort((a, b) => a - b); if (usuarioIds.length !== dto.usuarioIds.length) throw new BadRequestException('Colaboradores duplicados');
     const payloadHash = hash({ modeloId: dto.modeloId, usuarioIds, vigenciaInicio: dto.vigenciaInicio, vigenciaFim: dto.vigenciaFim ?? null, ...(dto.substituirVigente ? { substituirVigente: true } : {}) });
@@ -24,34 +22,37 @@ export class JornadaModelosService {
       for (const usuarioId of usuarioIds) await tx.$executeRaw`SELECT pg_advisory_xact_lock(${usuarioId}::int, ${restauranteId}::int)`;
       const lote = await tx.loteAtribuicaoJornada.findUnique({ where: { restauranteId_chaveIdempotencia: { restauranteId, chaveIdempotencia: dto.chaveIdempotencia } } });
       if (lote) return this.replay(tx, restauranteId, dto.chaveIdempotencia, payloadHash, lote.payloadHash);
+      const dataHojeTravada = hoje();
+      if (inicio < dataHojeTravada) throw new BadRequestException('Vigência inicial não pode estar no passado');
       const modelo = await tx.modeloJornada.findFirst({ where: { id: dto.modeloId, restauranteId, ativo: true }, include: { dias: { orderBy: { diaSemana: 'asc' } } } }); if (!modelo) throw new NotFoundException('Modelo de jornada não encontrado');
       const usuarios = await tx.usuario.findMany({ where: { id: { in: usuarioIds }, restauranteId, role: { in: ['ADMIN', 'COLLABORATOR'] }, ativo: true }, select: { id: true } }); if (usuarios.length !== usuarioIds.length) throw new BadRequestException('Colaboradores inválidos para este restaurante');
-      if (inicio.getTime() === dataHoje.getTime()) {
-        const batida = await tx.registroPonto.findFirst({ where: { restauranteId, usuarioId: { in: usuarioIds }, dataOperacional: inicio, removidoEm: null }, select: { id: true } });
-        if (batida) throw new BadRequestException('Já existem batidas no dia; use uma vigência futura');
-        for (const usuarioId of usuarioIds) {
-          // Mesmo critério de ciclo aberto usado por PontoService, sem limite de data.
-          const ultimo = await tx.registroPonto.findFirst({ where: { restauranteId, usuarioId, removidoEm: null }, orderBy: [{ registradoEm: 'desc' }, { id: 'desc' }], select: { tipo: true } });
-          if (ultimo && ultimo.tipo !== 'SAIDA') throw new BadRequestException('Existe ciclo de ponto aberto; use uma vigência futura');
-        }
-      }
       const encerradas: { id: number; vigenciaFimAnterior: string | null; vigenciaFim: string }[] = [];
+      const removidas: object[] = [];
       const sobreposicao = { restauranteId, usuarioId: { in: usuarioIds }, vigenciaInicio: { lte: fim ?? new Date('9999-12-31T00:00:00.000Z') }, OR: [{ vigenciaFim: null }, { vigenciaFim: { gte: inicio } }] };
       if (dto.substituirVigente) {
-        if (inicio <= dataHoje) throw new BadRequestException('Substituição exige vigência futura');
-        const anteriores = await tx.atribuicaoJornada.findMany({ where: sobreposicao });
-        if (anteriores.some(anterior => anterior.vigenciaInicio >= inicio)) throw new ConflictException('Já existe atribuição futura; escolha uma vigência sem conflito');
-        const batida = await tx.registroPonto.findFirst({ where: { restauranteId, usuarioId: { in: usuarioIds }, dataOperacional: { gte: inicio }, removidoEm: null }, select: { id: true } });
-        if (batida) throw new BadRequestException('Existem batidas na vigência afetada; substituição recusada');
+        const where = inicio.getTime() === dataHojeTravada.getTime() ? { restauranteId, usuarioId: { in: usuarioIds } } : sobreposicao;
+        const anteriores = await tx.atribuicaoJornada.findMany({ where, include: { dias: { orderBy: { diaSemana: 'asc' } } } });
+        const futuras = anteriores.filter(anterior => anterior.vigenciaInicio > dataHojeTravada);
+        if (inicio > dataHojeTravada && futuras.length) throw new ConflictException('Já existe atribuição futura; escolha uma vigência sem conflito');
+        if (inicio > dataHojeTravada && anteriores.some(anterior => anterior.vigenciaInicio.getTime() === inicio.getTime())) throw new ConflictException('A vigência se sobrepõe a uma atribuição já efetiva');
+        if (inicio > dataHojeTravada) {
+          const batida = await tx.registroPonto.findFirst({ where: { restauranteId, usuarioId: { in: usuarioIds }, dataOperacional: { gte: inicio }, removidoEm: null }, select: { id: true } });
+          if (batida) throw new BadRequestException('Existem batidas na vigência afetada; substituição recusada');
+        }
+        const naoEfetivas = anteriores.filter(anterior => inicio.getTime() === dataHojeTravada.getTime() && anterior.vigenciaInicio >= dataHojeTravada);
+        for (const anterior of naoEfetivas) {
+          await tx.atribuicaoJornada.delete({ where: { id: anterior.id, restauranteId } });
+          removidas.push({ categoria: anterior.vigenciaInicio.getTime() === dataHojeTravada.getTime() ? 'SAME_DAY' : 'FUTURA', motivo: 'SUBSTITUICAO_IMEDIATA', snapshot: { ...anterior, vigenciaInicio: anterior.vigenciaInicio.toISOString().slice(0, 10), vigenciaFim: anterior.vigenciaFim?.toISOString().slice(0, 10) ?? null, criadoEm: anterior.criadoEm.toISOString() } });
+        }
         const novoFim = new Date(inicio.getTime() - 86400000);
-        for (const anterior of anteriores) {
+        for (const anterior of anteriores.filter(anterior => anterior.vigenciaInicio < inicio && (!anterior.vigenciaFim || anterior.vigenciaFim >= inicio))) {
           await tx.atribuicaoJornada.update({ where: { id: anterior.id, restauranteId }, data: { vigenciaFim: novoFim } });
           encerradas.push({ id: anterior.id, vigenciaFimAnterior: anterior.vigenciaFim?.toISOString().slice(0, 10) ?? null, vigenciaFim: novoFim.toISOString().slice(0, 10) });
         }
       } else if (await tx.atribuicaoJornada.findFirst({ where: sobreposicao, select: { id: true } })) throw new ConflictException('A vigência se sobrepõe a uma atribuição existente');
       await tx.loteAtribuicaoJornada.create({ data: { restauranteId, chaveIdempotencia: dto.chaveIdempotencia, payloadHash } });
       const criadas = []; for (const usuarioId of usuarioIds) criadas.push(await tx.atribuicaoJornada.create({ data: { restauranteId, usuarioId, modeloId: modelo.id, modeloVersao: modelo.versao, vigenciaInicio: inicio, vigenciaFim: fim, chaveIdempotencia: dto.chaveIdempotencia, criadoPorId, dias: { create: snapshot(modelo.dias) } }, include: { dias: true } }));
-      await tx.appLog.create({ data: { acao: dto.substituirVigente ? 'SUBSTITUIR_MODELO_JORNADA' : 'ATRIBUIR_MODELO_JORNADA', entidade: 'AtribuicaoJornada', entidadeId: criadas[0].id, restauranteId, usuarioId: criadoPorId, detalhes: { modeloId: modelo.id, usuarios: usuarioIds, vigenciaInicio: dto.vigenciaInicio, encerradas } } }); return criadas;
+      await tx.appLog.create({ data: { acao: dto.substituirVigente ? 'SUBSTITUIR_MODELO_JORNADA' : 'ATRIBUIR_MODELO_JORNADA', entidade: 'AtribuicaoJornada', entidadeId: criadas[0].id, restauranteId, usuarioId: criadoPorId, detalhes: { modeloId: modelo.id, usuarios: usuarioIds, vigenciaInicio: dto.vigenciaInicio, encerradas, removidas } } }); return criadas;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }); } catch (error) {
       if (error instanceof ConflictException || error instanceof BadRequestException || error instanceof NotFoundException) throw error;
       if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2002', 'P2034'].includes(error.code)) { const lote = await this.prisma.loteAtribuicaoJornada.findUnique({ where: { restauranteId_chaveIdempotencia: { restauranteId, chaveIdempotencia: dto.chaveIdempotencia } } }); if (lote) return this.replay(this.prisma, restauranteId, dto.chaveIdempotencia, payloadHash, lote.payloadHash); throw new ConflictException('Conflito ao atribuir modelo; tente novamente'); } throw error;

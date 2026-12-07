@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { isDisposableTestDatabaseUrl } from '../../../test/disposable-test-db';
 import { PrismaService } from '../../prisma/prisma.service';
 import { JornadaModelosService } from './jornada-modelos.service';
+import { EspelhoService } from './espelho.service';
 import { AtribuirModeloJornadaDto } from './dto/jornada-modelos.dto';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -87,14 +88,73 @@ integration('#144 atribuição de jornada (PostgreSQL real)', () => {
     ]);
   });
 
-  it.each(['ENTRADA', 'PAUSA', 'RETORNO'] as const)('rejeita início hoje com ciclo anterior aberto em %s sem escrita', async tipo => {
-    await prisma.registroPonto.create({ data: { restauranteId: a, usuarioId: user, tipo, dataOperacional: date('2030-06-09'), registradoEm: new Date('2030-06-09T23:00:00Z') } });
-    const before = await state();
-    await expect(assign()).rejects.toThrow('Existe ciclo de ponto aberto');
-    expect(await state()).toEqual(before);
-    // Closing the prior cycle proves the rejection was not merely a prior-day record check.
-    await prisma.registroPonto.create({ data: { restauranteId: a, usuarioId: user, tipo: 'SAIDA', dataOperacional: date('2030-06-09'), registradoEm: new Date('2030-06-10T01:00:00Z') } });
-    expect(await assign()).toHaveLength(1);
+  it('substitui vigente hoje, remove futura não efetiva, preserva histórico e batidas, audita', async () => {
+    jest.setSystemTime(new Date('2030-06-01T15:00:00Z'));
+    const [historica] = await assign({ vigenciaInicio: '2030-06-01' });
+    jest.setSystemTime(new Date('2030-06-10T15:00:00Z'));
+    const [sameDay] = await assign({ substituirVigente: true });
+    const [futura] = await assign({ vigenciaInicio: '2030-06-11', substituirVigente: true });
+    const batidas = await Promise.all([
+      prisma.registroPonto.create({ data: { restauranteId: a, usuarioId: user, tipo: 'ENTRADA', dataOperacional: date(today), registradoEm: new Date('2030-06-10T11:00:00Z') } }),
+      prisma.registroPonto.create({ data: { restauranteId: a, usuarioId: user, tipo: 'PAUSA', dataOperacional: date(today), registradoEm: new Date('2030-06-10T15:00:00Z') } }),
+      prisma.registroPonto.create({ data: { restauranteId: a, usuarioId: user, tipo: 'RETORNO', dataOperacional: date(today), registradoEm: new Date('2030-06-10T16:00:00Z') } }),
+    ]);
+    const antes = await prisma.registroPonto.findMany({ where: { restauranteId: a, usuarioId: user }, orderBy: { id: 'asc' } });
+
+    await expect(assign({ substituirVigente: true })).resolves.toHaveLength(1);
+
+    await expect(prisma.atribuicaoJornada.findUniqueOrThrow({ where: { id: historica.id } })).resolves.toMatchObject({ vigenciaFim: date('2030-06-09') });
+    await expect(prisma.atribuicaoJornada.findUnique({ where: { id: sameDay.id } })).resolves.toBeNull();
+    await expect(prisma.atribuicaoJornada.findUnique({ where: { id: futura.id } })).resolves.toBeNull();
+    const nova = await prisma.atribuicaoJornada.findFirstOrThrow({ where: { restauranteId: a, usuarioId: user, vigenciaInicio: date(today) }, include: { dias: { orderBy: { diaSemana: 'asc' } } } });
+    expect(nova).toMatchObject({ modeloId: modelo, modeloVersao: 1, vigenciaFim: null });
+    expect(await prisma.registroPonto.findMany({ where: { restauranteId: a, usuarioId: user }, orderBy: { id: 'asc' } })).toEqual(antes);
+    expect(antes.map(({ id, tipo, dataOperacional, registradoEm }) => ({ id, tipo, dataOperacional, registradoEm }))).toEqual(
+      batidas.sort((a, b) => a.id - b.id).map(({ id, tipo, dataOperacional, registradoEm }) => ({ id, tipo, dataOperacional, registradoEm })),
+    );
+    const espelho = await new EspelhoService(prisma).consultar(a, user, '2030-06');
+    expect(espelho.dias.find(dia => dia.data === today)).toMatchObject({
+      fonteJornada: { tipo: 'MODELO', modeloId: modelo, versao: 1 },
+      batidas: [...batidas]
+        .sort((a, b) => a.registradoEm.getTime() - b.registradoEm.getTime() || a.id - b.id)
+        .map(({ id, tipo }) => expect.objectContaining({ id, tipo })),
+    });
+    const logs = await prisma.appLog.findMany({ where: { restauranteId: a, acao: 'SUBSTITUIR_MODELO_JORNADA' }, orderBy: { id: 'asc' } });
+    expect(logs).toHaveLength(3);
+    expect(logs[2]).toEqual(expect.objectContaining({ detalhes: expect.objectContaining({
+      encerradas: [],
+      removidas: [
+        expect.objectContaining({ categoria: 'SAME_DAY', motivo: 'SUBSTITUICAO_IMEDIATA', snapshot: expect.objectContaining({ id: sameDay.id, restauranteId: a, usuarioId: user, modeloId: modelo, modeloVersao: 1, vigenciaInicio: today, vigenciaFim: '2030-06-10', dias: expect.any(Array) }) }),
+        expect.objectContaining({ categoria: 'FUTURA', motivo: 'SUBSTITUICAO_IMEDIATA', snapshot: expect.objectContaining({ id: futura.id, restauranteId: a, usuarioId: user, modeloId: modelo, modeloVersao: 1, vigenciaInicio: '2030-06-11', vigenciaFim: null, dias: expect.any(Array) }) }),
+      ],
+    }) }));
+  });
+
+  it('substituição imediata com fim curto remove futura posterior, preserva replay e batidas', async () => {
+    jest.setSystemTime(new Date('2030-06-01T15:00:00Z'));
+    const [vigente] = await assign({ vigenciaInicio: '2030-06-01' });
+    jest.setSystemTime(new Date('2030-06-10T15:00:00Z'));
+    const [futura] = await assign({ vigenciaInicio: '2030-07-01', substituirVigente: true });
+    const batida = await prisma.registroPonto.create({ data: { restauranteId: a, usuarioId: user, tipo: 'ENTRADA', dataOperacional: date(today), registradoEm: new Date('2030-06-10T11:00:00Z') } });
+    const input = dto({ vigenciaFim: '2030-06-11', substituirVigente: true });
+
+    const [nova] = await service.atribuir(a, admin, input);
+
+    await expect(prisma.atribuicaoJornada.findUnique({ where: { id: futura.id } })).resolves.toBeNull();
+    await expect(prisma.atribuicaoJornada.findUniqueOrThrow({ where: { id: vigente.id } })).resolves.toMatchObject({ vigenciaFim: date('2030-06-09') });
+    await expect(prisma.registroPonto.findUniqueOrThrow({ where: { id: batida.id } })).resolves.toEqual(batida);
+    const beforeReplay = await state();
+    expect((await service.atribuir(a, admin, input)).map((row: { id: number }) => row.id)).toEqual([nova.id]);
+    expect(await state()).toEqual(beforeReplay);
+    expect(beforeReplay.logs.at(-1)).toEqual(expect.objectContaining({ detalhes: expect.objectContaining({ removidas: [expect.objectContaining({ categoria: 'FUTURA', snapshot: expect.objectContaining({ id: futura.id, vigenciaInicio: '2030-07-01' }) })] }) }));
+  });
+
+  it('atribui hoje mesmo com ciclo anterior aberto sem alterar a batida', async () => {
+    const batida = await prisma.registroPonto.create({ data: { restauranteId: a, usuarioId: user, tipo: 'ENTRADA', dataOperacional: date('2030-06-09'), registradoEm: new Date('2030-06-09T23:00:00Z') } });
+
+    await expect(assign()).resolves.toHaveLength(1);
+
+    await expect(prisma.registroPonto.findUniqueOrThrow({ where: { id: batida.id } })).resolves.toEqual(batida);
   });
 
   it('isola modelo, colaboradores, listagens e chave de idempotência por tenant', async () => {
@@ -137,6 +197,16 @@ integration('#144 atribuição de jornada (PostgreSQL real)', () => {
     await expect(service.atribuir(a, -1, input)).rejects.toMatchObject({ code: 'P2003' });
     expect(await state()).toEqual(before);
     expect(await service.atribuir(a, admin, input)).toHaveLength(2);
+  });
+
+  it('replay após virar o dia retorna atribuição original sem escrita', async () => {
+    const input = dto({ chaveIdempotencia: randomUUID() });
+    const [original] = await service.atribuir(a, admin, input);
+    const before = await state();
+    jest.setSystemTime(new Date('2030-06-11T15:00:00Z'));
+
+    expect((await service.atribuir(a, admin, input)).map((row: { id: number }) => row.id)).toEqual([original.id]);
+    expect(await state()).toEqual(before);
   });
 
   it('concorrência da mesma chave substitui uma vez; replay retorna os mesmos IDs', async () => {

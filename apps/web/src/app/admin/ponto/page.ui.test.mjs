@@ -224,7 +224,7 @@ test('cria versão sem reescrever histórico e agenda substituição explícita'
   assert.equal(modelosCriados[0].versao, 2);
   assert.equal(modelosCriados[0].nome, 'Noturno revisado');
   await clicarReal('#modelo-user-7');
-  await clicarReal('#substituir-vigente');
+  assert.equal(await page.locator('#substituir-vigente').count(), 0);
   await clicar('button', 'Atribuir aos selecionados');
   await esperarDom('Modelo atribuído ao lote selecionado.');
   assert.equal(atribuicoesModelo[1].substituirVigente, true);
@@ -232,8 +232,8 @@ test('cria versão sem reescrever histórico e agenda substituição explícita'
   assert.deepEqual(atribuicoesModelo[0], anterior);
   await page.reload();
   await esperarDom('Noturno revisado v2');
-  await esperarDom('Modelo #10 v2');
-  assert.match(await page.locator('#jornadas').innerText(), /Modelo #9 v1/);
+  await esperarDom('Noturno revisado');
+  assert.match(await page.locator('#jornadas').innerText(), /Noturno\s+v1/);
   assert.deepEqual(atribuicoesModelo[0], anterior);
   assert.equal(await page.locator('[aria-label="Modelo de jornada"] option[value="9"]').count(), 0);
 });
@@ -251,7 +251,7 @@ test('cria jornada, atribui e recarrega dados persistidos pela API', async () =>
   await clicar('a', 'Jornadas e atribuições');
   await esperarDom('Jornada teste v1');
   await esperarDom('Ana');
-  assert.match(await page.locator('#jornadas').innerText(), /Modelo #10 v1/);
+  assert.match(await page.locator('#jornadas').innerText(), /Jornada teste\s+v1/);
 });
 
 test('cria modelos com payload exato por modalidade e valida faixa flexível', async () => {
@@ -283,11 +283,61 @@ test('cria modelos com payload exato por modalidade e valida faixa flexível', a
   assert.deepEqual(modelosCriados[2].dias.find(d => d.diaSemana === 1), { diaSemana: 1, trabalha: true, entradaPrevista: '18:00', saidaPrevista: '02:00', modalidadeIntervalo: 'DURACAO_FLEXIVEL', intervaloMinimoMinutos: 30, intervaloReferenciaMinutos: 45, intervaloMaximoMinutos: 60 });
 });
 
-test('agenda e atribuição iniciam amanhã em São Paulo', async () => {
+test('imediata substitui vigente hoje sem checkbox e preserva registros', async () => {
   const partes = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
   const parte = (tipo) => partes.find((item) => item.type === tipo).value;
+  const hoje = `${parte('year')}-${parte('month')}-${parte('day')}`;
+  atribuicoesModelo.push({ modeloId: 9, vigenciaInicio: '2020-01-01', vigenciaFim: null });
+  await page.reload(); await esperarDom('Noturno');
+  assert.equal(await page.locator('#atribuicao-imediata').isChecked(), true);
+  assert.equal(await page.locator('#atribuicao-inicio').count(), 0);
+  assert.equal(await page.locator('#substituir-vigente').count(), 0);
+  assert.match(await page.locator('#jornadas').innerText(), /batidas.*histórico/is);
+  await clicarReal('#modelo-user-7');
+  await selecionarOpcao('select[aria-label="Modelo de jornada"]', '9');
+  await clicar('button', 'Atribuir aos selecionados');
+  for (let i = 0; i < 50 && atribuicoesModelo.length < 2; i++) await new Promise((r) => setTimeout(r, 50));
+  assert.equal(atribuicoesModelo[1].vigenciaInicio, hoje);
+  assert.equal(atribuicoesModelo[1].substituirVigente, true);
+});
+
+test('programada inicia amanhã, rejeita hoje e alternar modos limpa confirmação e fim', async () => {
+  const partes = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+  const parte = (tipo) => partes.find((item) => item.type === tipo).value;
+  const hoje = `${parte('year')}-${parte('month')}-${parte('day')}`;
   const amanha = new Date(Date.UTC(Number(parte('year')), Number(parte('month')) - 1, Number(parte('day')) + 1)).toISOString().slice(0, 10);
-  assert.deepEqual(await avaliar(`({ escala: document.querySelector('#escala-vigencia').value, atribuicao: [...document.querySelectorAll('input[type="date"]')].find((input) => input.closest('form')?.textContent.includes('Atribuir aos selecionados'))?.value })`), { escala: amanha, atribuicao: amanha });
+  await clicarReal('#modelo-user-7');
+  await selecionarOpcao('select[aria-label="Modelo de jornada"]', '9');
+  await clicarReal('#atribuicao-programada');
+  assert.equal(await page.locator('#atribuicao-inicio').inputValue(), amanha);
+  assert.equal(await page.locator('#atribuicao-inicio').getAttribute('min'), amanha);
+  await preencher('#atribuicao-inicio', hoje);
+  await page.locator('#atribuicao-inicio').evaluate((input) => { input.form.noValidate = true; input.form.requestSubmit(); });
+  await esperarDom('A data da atribuição programada deve ser posterior a hoje.');
+  assert.equal(atribuicoesModelo.length, 0);
+  await preencher('#atribuicao-inicio', '2027-06-10');
+  await page.locator('#jornadas input[type="date"]').nth(1).fill('2027-12-31');
+  await clicarReal('#substituir-vigente');
+  await clicarReal('#atribuicao-imediata');
+  await clicarReal('#atribuicao-programada');
+  assert.equal(await page.locator('#substituir-vigente').isChecked(), false);
+  assert.equal(await page.locator('#jornadas input[type="date"]').nth(1).inputValue(), '');
+});
+
+test('apresenta atribuições por nome, versão, jornada e situação', async () => {
+  atribuicoesModelo.push(
+    { modeloId: 9, vigenciaInicio: '2020-01-01', vigenciaFim: '2020-01-02' },
+    { modeloId: 9, vigenciaInicio: '2099-01-01', vigenciaFim: null },
+  );
+  await page.reload();
+  await esperarDom('Noturno');
+  const jornadas = await page.locator('#jornadas').innerText();
+  assert.match(jornadas, /Ana.*Noturno.*v1.*Encerrada/s);
+  assert.match(jornadas, /Ana.*Noturno.*v1.*Programada/s);
+  assert.match(jornadas, /Horários/);
+  assert.match(jornadas, /Intervalo/);
+  assert.doesNotMatch(jornadas, /Modelo #9/);
+  assert.match(await page.locator('label[for="modelo-user-7"]').innerText(), /Ana.*Programada/);
 });
 
 test('CFT UI-only identifica username e o submete à API canônica simulada', async () => {
