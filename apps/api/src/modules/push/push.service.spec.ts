@@ -12,14 +12,21 @@ const identity = { id: 11, usuarioId: 7, p256dh, auth };
 const payload = { title: 'Kaizen Lists', body: 'Aviso sintético', url: '/collaborator/ponto' };
 
 function makeService(configured = true) {
+  const tx = {
+    $executeRaw: jest.fn(),
+    pushSubscription: { findFirst: jest.fn().mockResolvedValue(null) },
+    appLog: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 1 }) },
+  };
   const prisma = { pushSubscription: {
     findUnique: jest.fn().mockResolvedValue(null),
+    findFirst: jest.fn().mockResolvedValue(null),
     create: jest.fn().mockResolvedValue({ id: 11 }),
     deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
     findMany: jest.fn().mockResolvedValue([{ ...identity, endpoint: subscription.endpoint }]),
-  } };
+  }, appLog: tx.appLog, $transaction: jest.fn((fn) => fn(tx)) };
+  tx.pushSubscription = prisma.pushSubscription;
   const config = { get: jest.fn((key: string, fallback?: string) => configured ? ({ VAPID_PUBLIC_KEY: 'synthetic-public', VAPID_PRIVATE_KEY: 'synthetic-private' } as Record<string, string>)[key] ?? fallback : fallback) };
-  return { service: new PushService(prisma as any, config as any), prisma };
+  return { service: new PushService(prisma as any, config as any), prisma, tx };
 }
 
 describe('PushService — inscrição vinculada à conta', () => {
@@ -215,5 +222,51 @@ describe('PushService — resultado do provedor e prazo', () => {
     await expect(service.sendToUser(7, payload, { ttlSeconds: -1 })).rejects.toBeInstanceOf(BadRequestException);
     await expect(service.sendToUser(7, payload, { topic: 'invalid topic' })).rejects.toBeInstanceOf(BadRequestException);
     expect(webpush.sendNotification).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('PushService — teste explícito', () => {
+  beforeEach(() => jest.clearAllMocks());
+  it('revalida owner/tenant/subscription e limita envio ao dispositivo confirmado', async () => {
+    const { service, prisma } = makeService();
+    prisma.pushSubscription.findFirst.mockResolvedValue({ id: 11 });
+    jest.spyOn(service, 'sendToUser').mockResolvedValue({ status: 'processed', results: [{ subscriptionId: 11, status: 'accepted', statusCode: 201 }] });
+    await expect(service.sendTest(7, 3, 11)).resolves.toEqual({ providerAccepted: true, delivered: false, sound: 'best-effort' });
+    expect(prisma.pushSubscription.findFirst).toHaveBeenCalledWith({ where: { id: 11, usuarioId: 7, usuario: { restauranteId: 3, ativo: true, aprovado: true } }, select: { id: true } });
+    expect(service.sendToUser).toHaveBeenCalledWith(7, { title: 'Teste de notificação', body: 'Teste de notificação', url: '/collaborator/ponto', silent: false }, { restauranteId: 3, subscriptionIds: [11] });
+  });
+
+  it('serializa e retorna 429 em repetição rápida sem segundo envio', async () => {
+    const { service, tx } = makeService();
+    tx.pushSubscription.findFirst.mockResolvedValue({ id: 11 });
+    tx.appLog.findFirst.mockResolvedValue({ criadoEm: new Date(Date.now() - 1_000) });
+    jest.spyOn(service, 'sendToUser');
+
+    await expect(service.sendTest(7, 3, 11)).rejects.toMatchObject({ status: 429 });
+
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(tx.$executeRaw.mock.calls[0].slice(1)).toEqual([7, 11]);
+    expect(service.sendToUser).not.toHaveBeenCalled();
+    expect(tx.appLog.create).not.toHaveBeenCalled();
+  });
+
+  it('reserva cooldown persistente na transação antes do envio', async () => {
+    const { service, tx } = makeService();
+    tx.pushSubscription.findFirst.mockResolvedValue({ id: 11 });
+    jest.spyOn(service, 'sendToUser').mockResolvedValue({ status: 'processed', results: [{ subscriptionId: 11, status: 'accepted' }] });
+
+    await service.sendTest(7, 3, 11);
+
+    expect(tx.appLog.create).toHaveBeenCalledWith({ data: expect.objectContaining({ acao: 'PUSH_TEST', entidade: 'PushSubscription', entidadeId: 11, usuarioId: 7, restauranteId: 3 }) });
+    expect(tx.appLog.create.mock.invocationCallOrder[0]).toBeLessThan(jest.mocked(service.sendToUser).mock.invocationCallOrder[0]);
+  });
+
+  it('não envia quando inscrição não pertence ao owner/tenant', async () => {
+    const { service, prisma } = makeService();
+    prisma.pushSubscription.findFirst.mockResolvedValue(null);
+    jest.spyOn(service, 'sendToUser');
+    await expect(service.sendTest(7, 3, 99)).rejects.toThrow();
+    expect(service.sendToUser).not.toHaveBeenCalled();
   });
 });

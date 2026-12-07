@@ -1,0 +1,13 @@
+.card { background: var(--bg-secondary); color: var(--text-primary); border: 1px solid var(--border-color); border-left: 5px solid var(--color-primary); border-radius: 15px; box-shadow: var(--card-shadow); padding: 1.5rem; margin-bottom: 2rem; }
+.header, .metrics, .actions, .card footer { display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+.header h2 { margin: .2rem 0 0; }
+.clock { display: block; font-size: clamp(2rem, 8vw, 3.5rem); font-weight: 700; font-variant-numeric: tabular-nums; margin: 1rem 0; }
+.metrics { justify-content: flex-start; margin-bottom: 1rem; }
+.metrics span { display: grid; min-width: 9rem; color: var(--text-secondary); }
+.metrics strong { color: var(--text-primary); font-size: 1.25rem; }
+.actions { justify-content: flex-start; margin: 1rem 0; }
+.alert { border: 1px solid #b45309; border-radius: .5rem; padding: .75rem; }
+.card footer { border-top: 1px solid var(--border-color); color: var(--text-secondary); margin-top: 1rem; padding-top: 1rem; }
+.card a { color: var(--color-primary); font-weight: 700; }
+@media (max-width: 576px) { .card { padding: 1rem; } .actions button { flex: 1 1 100%; min-height: 44px; } }
+@media (prefers-reduced-motion: reduce) { .card * { scroll-behavior: auto !important; } }

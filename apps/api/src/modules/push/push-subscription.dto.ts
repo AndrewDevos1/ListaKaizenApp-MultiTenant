@@ -30,3 +30,10 @@ export class PushSubscriptionDto extends PushEndpointDto {
   @Max(Number.MAX_SAFE_INTEGER)
   expirationTime?: number | null;
 }
+
+export class PushTestDto {
+  @IsInt()
+  @Min(1)
+  @Max(Number.MAX_SAFE_INTEGER)
+  subscriptionId!: number;
+}

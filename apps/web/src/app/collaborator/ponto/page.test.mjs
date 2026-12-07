@@ -15,6 +15,7 @@ const intervaloVisual = loadTs(new URL('./intervalo-visual.ts', import.meta.url)
 const tick = () => new Promise(r => setImmediate(r));
 function harness(push = {}) {
   const slots = [], effects = [], calls = [], timers = [], listeners = {};
+  let reconciliations = 0;
   let cursor = 0, now = Date.parse('2026-11-01T02:00:00-03:00');
   const equal = (a,b) => a && b && a.length === b.length && a.every((v,i)=>Object.is(v,b[i]));
   const react = {
@@ -27,9 +28,11 @@ function harness(push = {}) {
   const jsx=(type,props)=>({type,props});
   class Clock extends Date { constructor(...args){super(...(args.length?args:[now]));} static now(){return now;} }
   const mocks={react,'react/jsx-runtime':{jsx,jsxs:jsx},'next/link':{__esModule:true,default:'Link'},'@/lib/rotulos':{rotuloPonto:x=>x},'@/lib/api':{__esModule:true,default:api,getApiErrorMessage},'./page.module.css':{__esModule:true,default:{}},'./intervalo-visual':intervaloVisual,'@/hooks/usePushNotifications':{usePushNotifications:()=>({state:'unsupported',subscriptionId:null,error:null,subscribeWithId:async()=>false,...push})},'react-bootstrap':{Card:{Body:'Body',Header:'Header'},Modal:{Header:'Header',Title:'Title',Body:'Body',Footer:'Footer'},Button:'Button'},'@/contexts/AuthContext':{useAuth:()=>({user:{id:7,restauranteId:3}})}};
+  mocks['./usePonto']=loadTs(new URL('./usePonto.ts',import.meta.url),{react,'@/lib/api':mocks['@/lib/api']},{Date:Clock,Intl,console,navigator:{onLine:true},setInterval:f=>{timers.push(f);return timers.length;},clearInterval(){},window:{addEventListener:(n,f)=>listeners[n]=f,removeEventListener(){}}});
+  mocks['@/contexts/IntervaloLembreteContext']={useIntervaloLembrete:()=>({dueAt:null,agoraServidor:0,reconciliar:async()=>{reconciliations++;},ponto:mocks['./usePonto'].usePonto('', registro=>`Batida confirmada pelo servidor: ${registro.tipo}.`)})};
   const loaded={exports:{}};
   vm.runInNewContext(ts.transpileModule(readFileSync(new URL('./page.tsx',import.meta.url),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText,{module:loaded,exports:loaded.exports,require:n=>mocks[n]??{},Date:Clock,Intl,console,navigator:{onLine:true},setInterval:f=>{timers.push(f);return timers.length;},clearInterval(){},window:{addEventListener:(n,f)=>listeners[n]=f,removeEventListener(){}}});
-  return {calls,async load(status){this.render();calls[0].resolve({data:status});await tick();return this.render();},render(){cursor=0;const tree=loaded.exports.default();while(effects.length)effects.shift()();return tree;},advance(ms){now+=ms;timers.forEach(f=>f());},offline(){listeners.offline();},unmount(){slots.forEach(s=>s?.cleanup?.());}};
+  return {calls,get reconciliations(){return reconciliations;},async load(status){this.render();calls[0].resolve({data:status});await tick();return this.render();},render(){cursor=0;const tree=loaded.exports.default();while(effects.length)effects.shift()();return tree;},advance(ms){now+=ms;timers.forEach(f=>f());},online(){listeners.online();},offline(){listeners.offline();},unmount(){slots.forEach(s=>s?.cleanup?.());}};
 }
 function nodes(tree){if(!tree||typeof tree!=='object'||tree.props?.show===false)return [];return [tree,...[tree.props?.children].flat(Infinity).flatMap(nodes)];}
 function text(tree){if(tree==null||typeof tree==='boolean')return '';if(typeof tree!=='object')return String(tree);return [tree.props?.children].flat(Infinity).map(text).join(' ');}
@@ -149,7 +152,7 @@ test('intervalo visual usa PAUSA real, duração atribuída e virada da meia-noi
  await tick();let tree=h.render();
  assert.match(text(tree),/Seu intervalo previsto/);
  assert.match(text(tree),/25:00/);
- assert.match(text(tree),/Retorno previsto:\s+01\/11\/2026\s+·\s+00:20:00/);
+ assert.match(text(tree),/Retorno escolhido:\s+01\/11\/2026\s+·\s+00:20:00/);
  h.advance(25*60000);tree=h.render();
  assert.match(text(tree),/Tempo previsto concluído/);
  assert.equal(h.calls.filter(c=>c.method==='post').length,0);
@@ -203,6 +206,20 @@ test('subscribeWithId atrasado após RETORNO não envia lembrete', async () => {
  assert.equal(h.calls.filter(c=>c.url==='/v1/collaborator/ponto/intervalo/lembrete').length,0);
  assert.match(text(h.render()),/Batida confirmada pelo servidor: RETORNO/);
  assert.doesNotMatch(text(h.render()),/Lembrete confirmado|Não foi possível ativar o lembrete/);
+});
+
+test('POST persistido reconcilia após refresh equivalente da mesma pausa', async () => {
+ const h=harness({subscriptionId:11,state:'subscribed'});
+ await h.load(status(records.slice(0,2),['RETORNO']));
+ h.calls.find(c=>c.url==='/v1/collaborator/espelho-ponto').resolve({data:{dias:[{data:'2026-10-31',minutosPrevistos:420,intervaloPrevistoMinutos:45,fonteJornada:'MODELO'}]}});await tick();
+ nodes(h.render()).find(n=>text(n)==='Lembrar neste aparelho'&&n.props.onClick).props.onClick();
+ const pending=h.calls.at(-1);
+ h.online();
+ const refresh=h.calls.find(c=>c.method==='get'&&c.url==='/v1/collaborator/ponto/status'&&c!==h.calls[0]);
+ assert.ok(refresh);refresh.resolve({data:status(records.slice(0,2),['RETORNO'])});await tick();h.render();
+ pending.resolve({data:{dueAt:'2026-11-01T00:00:00-03:00'}});await tick();
+ assert.equal(h.reconciliations,1);
+ assert.match(text(h.render()),/Lembrete confirmado/);
 });
 
 test('intervalo flexível mostra faixa, referência e envia escolha somente ao ativar', async () => {

@@ -9,6 +9,7 @@ import {
 } from '@/lib/push-subscription';
 
 type PushState = 'idle' | 'loading' | 'subscribed' | 'denied' | 'unsupported';
+type PushTestResult = { providerAccepted: boolean; delivered: false; sound: 'best-effort' };
 
 export function usePushNotifications() {
   const { user } = useAuth();
@@ -16,11 +17,17 @@ export function usePushNotifications() {
   const [subscriptionId, setSubscriptionId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
+  const busyRevision = useRef(0);
   const revision = useRef(0);
   const currentUser = useRef(user);
-  currentUser.current = user;
   const usuarioId = user?.id;
   const impersonating = Boolean(user?.impersonating);
+
+  useEffect(() => {
+    currentUser.current = user;
+    revision.current++;
+    busy.current = false;
+  }, [user]);
 
   useEffect(() => {
     let disposed = false;
@@ -79,6 +86,7 @@ export function usePushNotifications() {
       currentUser.current?.id === user.id && !currentUser.current.impersonating && deviceActive();
     if (!isCurrent()) return false;
     revision.current++;
+    const operationRevision = ++busyRevision.current;
     busy.current = true;
     setState('loading');
     setError(null);
@@ -143,19 +151,38 @@ export function usePushNotifications() {
       }
       return false;
     } finally {
-      busy.current = false;
+      if (busyRevision.current === operationRevision) busy.current = false;
     }
   }, [user]);
+
+  const sendTest = useCallback(async (): Promise<PushTestResult | false> => {
+    if (!user || user.impersonating || !subscriptionId || state !== 'subscribed' || busy.current) return false;
+    const session = pushSessionKey(user.id);
+    if (!session) return false;
+    const operationRevision = ++busyRevision.current;
+    busy.current = true;
+    setError(null);
+    try {
+      const { data } = await api.post<PushTestResult>('/v1/push/test', { subscriptionId });
+      if (session !== pushSessionKey(user.id) || currentUser.current?.id !== user.id) return false;
+      if (!data.providerAccepted) setError('O provedor não aceitou a notificação de teste. Tente novamente.');
+      return data;
+    } catch {
+      if (session === pushSessionKey(user.id) && currentUser.current?.id === user.id) setError('Não foi possível enviar a notificação de teste. Tente novamente.');
+      return false;
+    } finally { if (busyRevision.current === operationRevision) busy.current = false; }
+  }, [user, subscriptionId, state]);
 
   const unsubscribe = useCallback(async () => {
     if (!user || user.impersonating || !pushSessionKey(user.id) || busy.current) return false;
     revision.current++;
+    const operationRevision = ++busyRevision.current;
     busy.current = true;
     setState('loading');
     setError(null);
     const removed = await clearPushSubscription(api, user.id);
-    busy.current = false;
-    if (currentUser.current?.id === user.id && !currentUser.current.impersonating) {
+    if (busyRevision.current === operationRevision) busy.current = false;
+    if (busyRevision.current === operationRevision && currentUser.current?.id === user.id && !currentUser.current.impersonating) {
       if (removed) setSubscriptionId(null);
       setState(removed ? 'idle' : 'subscribed');
       if (!removed) setError('Não foi possível desativar as notificações. Tente novamente.');
@@ -164,5 +191,5 @@ export function usePushNotifications() {
   }, [user]);
 
   const subscribe = useCallback(async () => Boolean(await subscribeWithId()), [subscribeWithId]);
-  return { state, subscriptionId, error, subscribe, subscribeWithId, unsubscribe };
+  return { state, subscriptionId, error, subscribe, subscribeWithId, unsubscribe, sendTest };
 }

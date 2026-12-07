@@ -1,11 +1,11 @@
 import { ForbiddenException, ValidationPipe } from '@nestjs/common';
 import { PushController } from './push.controller';
-import { PushSubscriptionDto } from './push-subscription.dto';
+import { PushSubscriptionDto, PushTestDto } from './push-subscription.dto';
 
 describe('PushController — conta direta e DTO', () => {
   const body = { endpoint: 'https://fcm.googleapis.com/test', keys: { p256dh: 'synthetic', auth: 'synthetic' } };
   const make = () => {
-    const service = { subscribe: jest.fn(), subscriptionStatus: jest.fn(), unsubscribe: jest.fn() };
+    const service = { subscribe: jest.fn(), subscriptionStatus: jest.fn(), unsubscribe: jest.fn(), sendTest: jest.fn() };
     return { service, controller: new PushController(service as any) };
   };
 
@@ -35,5 +35,19 @@ describe('PushController — conta direta e DTO', () => {
     await expect(pipe.transform({ ...body, usuarioId: 8 }, metadata)).rejects.toThrow();
     await expect(pipe.transform({ endpoint: body.endpoint }, metadata)).rejects.toThrow();
     await expect(pipe.transform({ ...body, keys: { ...body.keys, extra: 'unexpected' } }, metadata)).rejects.toThrow();
+  });
+  it('teste usa somente identidade autenticada e DTO subscriptionId', async () => {
+    const { service, controller } = make();
+    await controller.test({ id: 7, restauranteId: 3 }, { subscriptionId: 11 });
+    expect(service.sendTest).toHaveBeenCalledWith(7, 3, 11);
+    const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true });
+    const metadata = { type: 'body' as const, metatype: PushTestDto };
+    await expect(pipe.transform({ subscriptionId: 11, usuarioId: 8 }, metadata)).rejects.toThrow();
+  });
+
+  it('personificação não envia teste', () => {
+    const { service, controller } = make();
+    expect(() => controller.test({ id: 7, restauranteId: 3, impersonating: true }, { subscriptionId: 11 })).toThrow(ForbiddenException);
+    expect(service.sendTest).not.toHaveBeenCalled();
   });
 });

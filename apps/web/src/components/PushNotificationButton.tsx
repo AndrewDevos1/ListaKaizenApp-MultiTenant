@@ -5,7 +5,7 @@ import { FaBell, FaBellSlash } from 'react-icons/fa';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
 
 export default function PushNotificationButton() {
-  const { state, error, subscribe, unsubscribe } = usePushNotifications();
+  const { state, subscriptionId, error, subscribe, unsubscribe, sendTest } = usePushNotifications();
   if (state === 'unsupported') return null;
 
   const subscribed = state === 'subscribed';
@@ -32,6 +32,7 @@ export default function PushNotificationButton() {
           <span className="d-sm-none"><Icon /></span>
         </>}
       </Button>
+      {subscribed && subscriptionId && <Button variant="link" size="sm" onClick={() => { void sendTest(); }}>Testar notificação</Button>}
       {error && <small className="d-block text-danger" role="status">{error}</small>}
     </div>
   );

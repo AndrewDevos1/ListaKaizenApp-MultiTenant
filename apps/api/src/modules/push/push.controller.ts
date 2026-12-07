@@ -4,9 +4,9 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { PushService } from './push.service';
 import { CurrentUser, Roles } from '../../common/decorators';
 import { RolesGuard } from '../../common/guards';
-import { PushEndpointDto, PushSubscriptionDto } from './push-subscription.dto';
+import { PushEndpointDto, PushSubscriptionDto, PushTestDto } from './push-subscription.dto';
 
-type PushUser = { id: number; impersonating?: boolean; impersonationSessionId?: number; operatorId?: number };
+type PushUser = { id: number; restauranteId?: number; impersonating?: boolean; impersonationSessionId?: number; operatorId?: number };
 
 @ApiTags('Push')
 @Controller('v1/push')
@@ -24,6 +24,17 @@ export class PushController {
       throw new ForbiddenException('Gerencie notificações apenas na sua própria conta');
     }
     return user.id;
+  }
+
+  @Post('test')
+  @UseGuards(AuthGuard('jwt'), RolesGuard)
+  @Roles('COLLABORATOR' as any, 'ADMIN' as any, 'SUPER_ADMIN' as any)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Enviar notificação de teste ao dispositivo confirmado' })
+  test(@CurrentUser() user: PushUser, @Body() body: PushTestDto) {
+    const usuarioId = this.directUser(user);
+    if (!Number.isSafeInteger(user.restauranteId) || Number(user.restauranteId) < 1) throw new ForbiddenException('Conta sem tenant válido');
+    return this.pushService.sendTest(usuarioId, user.restauranteId!, body.subscriptionId);
   }
 
   @Post('subscription-status')

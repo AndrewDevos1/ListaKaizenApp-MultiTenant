@@ -1,27 +1,15 @@
 'use client';
 
 import { rotuloPonto } from '@/lib/rotulos';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Badge, Button, Card, Container, Modal, Spinner } from 'react-bootstrap';
 import Link from 'next/link';
 import api, { getApiErrorMessage } from '@/lib/api';
 import styles from './page.module.css';
 import { calcularIntervaloVisual, formatarContagemIntervalo } from './intervalo-visual';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
-
-type TipoPonto = 'ENTRADA' | 'PAUSA' | 'RETORNO' | 'SAIDA';
-interface RegistroPonto {
-  id: number;
-  tipo: TipoPonto;
-  registradoEm: string;
-  dataOperacional: string;
-}
-interface StatusPonto {
-  ultimoRegistro: RegistroPonto | null;
-  tiposDisponiveis: TipoPonto[];
-  jornadaEncerrada: boolean;
-  registrosHoje: RegistroPonto[];
-}
+import { TipoPonto } from './usePonto';
+import { useIntervaloLembrete } from '@/contexts/IntervaloLembreteContext';
 const labels: Record<TipoPonto, string> = {
   ENTRADA: 'Registrar entrada', PAUSA: 'Iniciar intervalo',
   RETORNO: 'Retornar do intervalo', SAIDA: 'Encerrar jornada',
@@ -44,13 +32,8 @@ function duracao(ms: number) {
 }
 
 export default function PontoPage() {
-  const [status, setStatus] = useState<StatusPonto | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [registrando, setRegistrando] = useState(false);
-  const [erro, setErro] = useState<string | null>(null);
-  const [agora, setAgora] = useState<number | null>(null);
-  const [online, setOnline] = useState(true);
-  const [sucesso, setSucesso] = useState('');
+  const { dueAt, agoraServidor, reconciliar, ponto } = useIntervaloLembrete();
+  const { status, loading, registrando, erro, online, agora, sucesso, carregar, registrar, setErro, setSucesso } = ponto;
   const [confirmarSaida, setConfirmarSaida] = useState(false);
   const [escala, setEscala] = useState<DiaEscala | null>(null);
   const [escalaErro, setEscalaErro] = useState(false);
@@ -60,69 +43,21 @@ export default function PontoPage() {
   const [lembreteAtivo, setLembreteAtivo] = useState<string | null>(null);
   const { state: pushState, subscriptionId, error: pushErro, subscribeWithId } = usePushNotifications();
   const consulta = useRef(0);
-  const ocupado = useRef(false);
+  const pausaAtual = useRef<number | null>(null);
   const ativo = useRef(true);
-  const carregar = useCallback(async () => {
-    const versao = ++consulta.current;
-    setLoading(true);
-    try {
-      setErro(null);
-      const { data } = await api.get<StatusPonto>('/v1/collaborator/ponto/status');
-      if (ativo.current && versao === consulta.current) setStatus(data);
-    } catch (error) {
-      if (ativo.current && versao === consulta.current) {
-        setStatus(null);
-        setErro(getApiErrorMessage(error, 'Não foi possível carregar o ponto. Atualize antes de registrar.'));
-      }
-    } finally { if (ativo.current && versao === consulta.current) setLoading(false); }
-  }, []);
-  useEffect(() => {
-    ativo.current = true;
-    void carregar();
-    const offline = () => { consulta.current++; setOnline(false); setStatus(null); setLoading(false); };
-    const online = () => { setOnline(true); void carregar(); };
-    setOnline(navigator.onLine);
-    window.addEventListener('offline', offline);
-    window.addEventListener('online', online);
-    return () => {
-      ativo.current = false;
-      consulta.current++;
-      window.removeEventListener('offline', offline);
-      window.removeEventListener('online', online);
-    };
-  }, [carregar]);
-  useEffect(() => {
-    setAgora(Date.now());
-    const timer = setInterval(() => setAgora(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, []);
+  useEffect(() => () => { ativo.current = false; consulta.current++; }, []);
+  useEffect(() => { consulta.current++; pausaAtual.current = status?.ultimoRegistro?.tipo === 'PAUSA' ? status.ultimoRegistro.id : null; }, [status]);
   const espera = status?.ultimoRegistro && agora !== null
     ? Math.max(0, Math.ceil((Date.parse(status.ultimoRegistro.registradoEm) + 60000 - agora) / 1000)) : 0;
-  const registrar = async (tipo: TipoPonto) => {
-    if (ocupado.current || loading || !online || !status?.tiposDisponiveis.includes(tipo)) return;
-    ocupado.current = true;
-    consulta.current++;
+  const registrarPonto = async (tipo: TipoPonto) => {
     setConfirmarSaida(false);
-    try {
-      setRegistrando(true); setErro(null); setSucesso('');
-      const { data } = await api.post<{ registro: RegistroPonto }>('/v1/collaborator/ponto/registrar', { tipo });
-      if (!ativo.current) return;
-      setSucesso(`Batida confirmada pelo servidor: ${rotuloPonto(data.registro.tipo)} · ${dataCivil(data.registro.registradoEm)} · ${hora(data.registro.registradoEm)}.`);
-      await carregar();
-    } catch (error) {
-      if (!ativo.current) return;
-      setStatus(null);
-      setErro(getApiErrorMessage(error, 'Não foi possível confirmar a batida.'));
-    } finally {
-      ocupado.current = false;
-      if (ativo.current) setRegistrando(false);
-    }
+    await registrar(tipo);
   };
   const agendarLembrete = async () => {
     const pausa = status?.ultimoRegistro;
     if (!pausa || pausa.tipo !== 'PAUSA' || lembreteLoading || !online || !intervaloVisual || !duracaoValida) return;
-    const geracao = consulta.current;
-    const vigente = () => ativo.current && geracao === consulta.current;
+    const pausaId = pausa.id;
+    const vigente = () => ativo.current && pausaAtual.current === pausaId;
     setLembreteLoading(true); setErro(null);
     try {
       const id = subscriptionId ?? await subscribeWithId();
@@ -131,6 +66,7 @@ export default function PontoPage() {
       if (!vigente()) return;
       setLembreteAtivo(data.dueAt);
       setSucesso(`Lembrete confirmado neste aparelho para ${hora(data.dueAt)}. A volta continua manual.`);
+      await reconciliar();
     } catch (error) { if (vigente()) setErro(getApiErrorMessage(error, 'Não foi possível ativar o lembrete neste aparelho.')); }
     finally { if (vigente()) setLembreteLoading(false); }
   };
@@ -180,10 +116,10 @@ export default function PontoPage() {
           {estado === 'Em intervalo' && !registrando && <section className="border rounded p-3 mb-3" aria-labelledby="intervalo-previsto-titulo">
             <h2 id="intervalo-previsto-titulo" className="h5">Seu intervalo previsto</h2>
             {escalaLoading ? <p role="status" className="mb-0">Consultando duração prevista…</p> : intervaloVisual ? <>
-              <p className="mb-1">{flexivel ? <>Faixa flexível: {escala?.intervaloMinimoMinutos} a {escala?.intervaloMaximoMinutos} min. Referência: {escala?.intervaloReferenciaMinutos} min.</> : <>{intervaloVisual.minutosPrevistos} min na jornada atribuída</>}</p>
-              <div className="h2 fw-bold mb-1" aria-live="off" style={{ fontVariantNumeric: 'tabular-nums' }}>{formatarContagemIntervalo(intervaloVisual.segundosRestantes)}</div>
-              <p className="mb-1">Retorno previsto: <time dateTime={new Date(intervaloVisual.retornoPrevisto).toISOString()}>{dataCivil(intervaloVisual.retornoPrevisto)} · {hora(intervaloVisual.retornoPrevisto)}</time></p>
-              {lembreteAtivo ? <p role="status" className="mb-1">Lembrete ativo neste aparelho para {hora(lembreteAtivo)}.</p> : <>
+              <p className="mb-1">Referência administrativa: {flexivel ? <>faixa flexível de {escala?.intervaloMinimoMinutos} a {escala?.intervaloMaximoMinutos} min; referência {escala?.intervaloReferenciaMinutos} min.</> : <>{intervaloVisual.minutosPrevistos} min na jornada atribuída.</>}</p>
+              <div className="h2 fw-bold mb-1" aria-live="off" style={{ fontVariantNumeric: 'tabular-nums' }}>{formatarContagemIntervalo(dueAt && agora !== null && agoraServidor !== null ? Math.max(0, Math.ceil((Date.parse(dueAt) - (agora + agoraServidor)) / 1000)) : intervaloVisual.segundosRestantes)}</div>
+              <p className="mb-1">Retorno escolhido: <time dateTime={dueAt ?? new Date(intervaloVisual.retornoPrevisto).toISOString()}>{dataCivil(dueAt ?? intervaloVisual.retornoPrevisto)} · {hora(dueAt ?? intervaloVisual.retornoPrevisto)}</time></p>
+              {dueAt || lembreteAtivo ? <p role="status" className="mb-1">Lembrete ativo neste aparelho para {hora(dueAt ?? lembreteAtivo!)}.</p> : <>
                 {flexivel && <div className="mb-2"><label htmlFor="duracao-lembrete">Duração do lembrete (minutos)</label><input id="duracao-lembrete" className="form-control" type="number" min={escala?.intervaloMinimoMinutos ?? undefined} max={escala?.intervaloMaximoMinutos ?? undefined} step={1} value={duracaoEscolhida ?? escala?.intervaloReferenciaMinutos ?? ''} disabled={lembreteLoading} onChange={(event) => setDuracaoEscolhida(event.target.value)} aria-describedby="duracao-lembrete-ajuda" /><small id="duracao-lembrete-ajuda">Contado desde a pausa registrada. A referência acima não muda; o retorno continua manual.</small></div>}
                 <Button size="sm" disabled={lembreteLoading || pushState === 'loading' || !online || !duracaoValida} onClick={() => void agendarLembrete()}>{lembreteLoading || pushState === 'loading' ? 'Ativando…' : 'Lembrar neste aparelho'}</Button>
                 {pushState === 'denied' && <p className="small text-muted mt-2 mb-0">Notificações bloqueadas neste navegador. Você ainda pode registrar o retorno manualmente.</p>}
@@ -193,7 +129,7 @@ export default function PontoPage() {
               <small className="text-muted">Contagem informativa pelo relógio do dispositivo. Nenhuma batida automática.</small>
             </> : <p className="mb-0 text-muted">Duração prevista indisponível para este intervalo. Registre o retorno normalmente.</p>}
           </section>}
-          <div className={styles.actions}>{status?.tiposDisponiveis.map(tipo => <Button key={tipo} disabled={registrando || loading || !online} onClick={() => tipo === 'SAIDA' ? setConfirmarSaida(true) : void registrar(tipo)} variant={tipo === 'SAIDA' ? 'outline-danger' : 'primary'}>{labels[tipo]}</Button>)}</div>
+          <div className={styles.actions}>{status?.tiposDisponiveis.map(tipo => <Button key={tipo} disabled={registrando || loading || !online} onClick={() => tipo === 'SAIDA' ? setConfirmarSaida(true) : void registrarPonto(tipo)} variant={tipo === 'SAIDA' ? 'outline-danger' : 'primary'}>{labels[tipo]}</Button>)}</div>
           {espera > 0 && <p className="mt-3" aria-live="off">Estimativa informativa: {espera}s para a próxima batida, conforme o relógio do dispositivo. Antirrajada de 60 segundos validada pelo servidor.</p>}
           <p className="small text-muted mt-3 mb-0">Somente o horário confirmado pelo servidor vale como registro.</p>
         </Card.Body></Card>
@@ -211,7 +147,7 @@ export default function PontoPage() {
       <Modal show={confirmarSaida} onHide={() => setConfirmarSaida(false)} centered aria-labelledby="confirmar-saida">
         <Modal.Header closeButton><Modal.Title id="confirmar-saida">Encerrar jornada?</Modal.Title></Modal.Header>
         <Modal.Body>Confirme a saída. O horário será registrado pelo servidor.</Modal.Body>
-        <Modal.Footer><Button variant="secondary" autoFocus onClick={() => setConfirmarSaida(false)}>Cancelar</Button><Button variant="danger" disabled={registrando || loading || !online || !status?.tiposDisponiveis.includes('SAIDA')} onClick={() => void registrar('SAIDA')}>Confirmar saída</Button></Modal.Footer>
+        <Modal.Footer><Button variant="secondary" autoFocus onClick={() => setConfirmarSaida(false)}>Cancelar</Button><Button variant="danger" disabled={registrando || loading || !online || !status?.tiposDisponiveis.includes('SAIDA')} onClick={() => void registrarPonto('SAIDA')}>Confirmar saída</Button></Modal.Footer>
       </Modal>
     </Container>
   );

@@ -42,6 +42,23 @@ test('fresh push retains optional deduplication tag and internal deep link', asy
   assert.equal(w.notifications[0].options.renotify, false);
 });
 
+test('silent só é propagado quando booleano; vibração apenas em teste ou lembrete', async () => {
+  for (const payload of [{ title: 'Legada' }, { title: 'Inválida', silent: 'false' }]) {
+    const w = worker(); await w.push(payload);
+    assert.equal('silent' in w.notifications[0].options, false);
+    assert.equal('vibrate' in w.notifications[0].options, false);
+  }
+  for (const payload of [
+    { title: 'Teste de notificação', silent: false },
+    { title: 'Intervalo', tag: 'intervalo-12', silent: false },
+  ]) {
+    const w = worker(); await w.push(payload);
+    assert.equal(w.notifications[0].options.silent, false);
+    assert.deepEqual(Array.from(w.notifications[0].options.vibrate), [200, 100, 200]);
+    assert.equal('sound' in w.notifications[0].options, false);
+  }
+});
+
 test('expired and invalid expiry push show neutral visible fallback without stale content', async () => {
   for (const expiresAt of [new Date(now).toISOString(), 'invalid', 123]) {
     const w = worker();

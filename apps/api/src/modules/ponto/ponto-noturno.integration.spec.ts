@@ -1,5 +1,6 @@
+import { randomUUID } from 'node:crypto';
 import { isDisposableTestDatabaseUrl } from '../../../test/disposable-test-db';
-import { PrismaService } from "../../prisma/prisma.service";
+import { PrismaService } from '../../prisma/prisma.service';
 import { PontoService } from './ponto.service';
 import { EspelhoService } from './espelho.service';
 
@@ -8,8 +9,9 @@ const url = process.env.TEST_DATABASE_URL;
 const d = isDisposableTestDatabaseUrl(url) ? describe : describe.skip;
 
 d('jornada noturna sem pausa (relógio controlado, banco real)', () => {
-  const REST = 1;
-  const USER = 5; // colab2 do seed
+  let REST: number;
+  let USER: number;
+  let ADMIN: number;
   let prisma: PrismaService;
   let ponto: PontoService;
   let espelho: EspelhoService;
@@ -20,11 +22,12 @@ d('jornada noturna sem pausa (relógio controlado, banco real)', () => {
     await prisma.$connect();
     ponto = new PontoService(prisma, { cancelarAtivos: async () => undefined } as any);
     espelho = new EspelhoService(prisma);
-    await prisma.registroPonto.deleteMany({ where: { usuarioId: USER, restauranteId: REST } });
-    await prisma.escalaTrabalho.deleteMany({ where: { usuarioId: USER, restauranteId: REST } });
+    REST = (await prisma.restaurante.create({ data: { nome: `Noturna ${randomUUID()}` } })).id;
+    ADMIN = (await prisma.usuario.create({ data: { restauranteId: REST, role: 'ADMIN', nome: 'Admin sintético', email: `${randomUUID()}@example.invalid`, senha: 'synthetic-not-a-login', aprovado: true } })).id;
+    USER = (await prisma.usuario.create({ data: { restauranteId: REST, role: 'COLLABORATOR', nome: 'Colaborador sintético', email: `${randomUUID()}@example.invalid`, senha: 'synthetic-not-a-login', aprovado: true } })).id;
     await prisma.escalaTrabalho.create({
       data: {
-        usuarioId: USER, restauranteId: REST, criadoPorId: 3, nome: 'Noturna teste', vigenciaInicio: new Date('2026-10-01T00:00:00Z'),
+        usuarioId: USER, restauranteId: REST, criadoPorId: ADMIN, nome: 'Noturna teste', vigenciaInicio: new Date('2026-10-01T00:00:00Z'),
         dias: { create: [0, 1, 2, 3, 4, 5, 6].map((diaSemana) => ({ diaSemana, trabalha: true, entradaPrevista: '18:00', saidaPrevista: '02:00', toleranciaMinutos: 0 })) },
       },
     });
@@ -33,6 +36,8 @@ d('jornada noturna sem pausa (relógio controlado, banco real)', () => {
   afterAll(async () => {
     await prisma.registroPonto.deleteMany({ where: { usuarioId: USER, restauranteId: REST } });
     await prisma.escalaTrabalho.deleteMany({ where: { usuarioId: USER, restauranteId: REST } });
+    await prisma.usuario.deleteMany({ where: { id: { in: [USER, ADMIN] }, restauranteId: REST } });
+    await prisma.restaurante.delete({ where: { id: REST } });
     await prisma.$disconnect();
   });
 

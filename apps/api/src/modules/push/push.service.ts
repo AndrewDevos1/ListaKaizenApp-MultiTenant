@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, ConflictException, HttpException, HttpStatus, Injectable, Logger, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import * as webpush from 'web-push';
@@ -9,6 +9,7 @@ export interface PushPayload {
   body: string;
   url?: string;
   tag?: string;
+  silent?: boolean;
 }
 
 export interface PushSendOptions {
@@ -120,6 +121,33 @@ export class PushService {
     try { canonical = new URL(endpoint).href; } catch { /* Permite limpar registro legado malformado sem fazer rede. */ }
     await this.prisma.pushSubscription.deleteMany({ where: { usuarioId, endpoint: canonical === endpoint ? endpoint : { in: [endpoint, canonical] } } });
     return { message: 'Inscrição removida' };
+  }
+
+  async sendTest(usuarioId: number, restauranteId: number, subscriptionId: number) {
+    const reservado = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${usuarioId}::int, ${subscriptionId}::int)`;
+      const owned = await tx.pushSubscription.findFirst({
+        where: { id: subscriptionId, usuarioId, usuario: { restauranteId, ativo: true, aprovado: true } },
+        select: { id: true },
+      });
+      if (!owned) throw new NotFoundException('Inscrição não encontrada');
+      const anterior = await tx.appLog.findFirst({
+        where: { acao: 'PUSH_TEST', entidade: 'PushSubscription', entidadeId: subscriptionId, usuarioId, restauranteId },
+        orderBy: { criadoEm: 'desc' }, select: { criadoEm: true },
+      });
+      if (anterior && anterior.criadoEm > new Date(Date.now() - 30_000)) return false;
+      await tx.appLog.create({ data: { acao: 'PUSH_TEST', entidade: 'PushSubscription', entidadeId: subscriptionId, usuarioId, restauranteId } });
+      return true;
+    });
+    if (!reservado) throw new HttpException('Aguarde antes de enviar outro teste', HttpStatus.TOO_MANY_REQUESTS);
+    const report = await this.sendToUser(usuarioId, {
+      title: 'Teste de notificação', body: 'Teste de notificação', url: '/collaborator/ponto', silent: false,
+    }, { restauranteId, subscriptionIds: [subscriptionId] });
+    return {
+      providerAccepted: report.results.some(result => result.subscriptionId === subscriptionId && result.status === 'accepted'),
+      delivered: false,
+      sound: 'best-effort' as const,
+    };
   }
 
   async sendToUser(usuarioId: number, payload: PushPayload, options: PushSendOptions = {}): Promise<PushDeliveryReport> {

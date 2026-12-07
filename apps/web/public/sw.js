@@ -42,7 +42,9 @@ self.addEventListener('push', (event) => {
     body, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png',
     data: { url: safeNotificationUrl(stale ? '/collaborator/ponto' : data.url) },
     ...(typeof data.tag === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(data.tag) ? { tag: data.tag } : {}),
-    renotify: false, vibrate: [200, 100, 200],
+    renotify: false,
+    ...(typeof data.silent === 'boolean' ? { silent: data.silent } : {}),
+    ...((data.title === 'Teste de notificação' || (typeof data.tag === 'string' && data.tag.startsWith('intervalo-'))) ? { vibrate: [200, 100, 200] } : {}),
   }));
 });
 

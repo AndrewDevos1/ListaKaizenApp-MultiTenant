@@ -4,7 +4,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Modulo, Roles, TenantId } from '../../common/decorators';
 import { ModuloGuard, RolesGuard, TenantGuard } from '../../common/guards';
 import { RegistrarPontoDto } from './dto/registrar-ponto.dto';
-import { AgendarIntervaloLembreteDto } from './dto/intervalo-lembrete.dto';
+import { AgendarIntervaloLembreteDto, ConsultarIntervaloLembreteDto } from './dto/intervalo-lembrete.dto';
 import { PontoService } from './ponto.service';
 import { IntervaloLembreteService } from './intervalo-lembrete.service';
 
@@ -21,6 +21,12 @@ export class PontoController {
   @ApiOperation({ summary: 'Registrar próxima batida de ponto' })
   registrar(@CurrentUser('id') usuarioId: number, @TenantId() restauranteId: number, @Body() dto: RegistrarPontoDto) {
     return this.service.registrar(usuarioId, this.requireTenant(restauranteId), dto);
+  }
+
+  @Get('intervalo/lembrete')
+  @ApiOperation({ summary: 'Consultar lembrete persistido da pausa neste aparelho' })
+  lembreteAtual(@CurrentUser('id') usuarioId: number, @TenantId() restauranteId: number, @Query() query: ConsultarIntervaloLembreteDto) {
+    return this.lembretes.atual(usuarioId, this.requireTenant(restauranteId), query.subscriptionId);
   }
 
   @Post('intervalo/lembrete')

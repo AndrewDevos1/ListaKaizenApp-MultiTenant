@@ -10,6 +10,7 @@ import { Lista } from 'shared';
 import { Spinner } from 'react-bootstrap';
 import InstallAppButton from '@/components/InstallAppButton';
 import PushNotificationButton from '@/components/PushNotificationButton';
+import PontoCard from '../ponto/PontoCard';
 
 export default function CollaboratorDashboard() {
   const { user } = useAuth();
@@ -73,6 +74,7 @@ export default function CollaboratorDashboard() {
           </div>
         </div>
 
+        {user?.modulos?.moduloPonto === true && <PontoCard />}
         {!enabled && <p>Módulo de listas indisponível para este restaurante.</p>}
         {enabled && snapshot === context && !loading && !error && <div className={styles.widgetsGrid}>
           {widgets.map((widget) => {
