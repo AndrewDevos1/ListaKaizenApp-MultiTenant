@@ -26,7 +26,7 @@ import PushNotificationButton from '@/components/PushNotificationButton';
 
 // ─── Tipos ────────────────────────────────────────────────────────────────────
 
-interface CoberturaJornadas { contagens: { total: number; livre: number; vigente: number; futura: number; semIntervalo: number } }
+interface CoberturaJornadas { data: string; contagens: { total: number; livre: number; vigente: number; futura: number; semIntervalo: number; folga: number; ausencia: number; conflito: number } }
 interface DashboardData {
   restauranteId: number | null | undefined;
   items: number;
@@ -125,7 +125,7 @@ export default function AdminDashboard() {
           <>
             <section className={styles.cardBox} aria-labelledby="cobertura-jornadas"><h2 id="cobertura-jornadas" className={styles.sectionTitle}>Cobertura de jornadas</h2>
               <p>Jornada livre continua disponível para registrar horas. Atribua uma jornada aplicável e intervalo válido para previsão, comparação e lembretes.</p>
-              {coberturaErro ? <p role="alert">Consulta de cobertura indisponível. Tente novamente.</p> : cobertura ? <p>Ativos: {cobertura.contagens.total} · Livres: {cobertura.contagens.livre} · Vigentes: {cobertura.contagens.vigente} · Futuras: {cobertura.contagens.futura} · Sem intervalo: {cobertura.contagens.semIntervalo}</p> : <p>Consultando cobertura…</p>}
+              {coberturaErro ? <p role="alert">Consulta de cobertura indisponível. Tente novamente.</p> : cobertura ? <p>Data de referência: {cobertura.data} · Ativos: {cobertura.contagens.total} · Livres: {cobertura.contagens.livre} · Trabalho previsto: {cobertura.contagens.vigente} (destes, sem intervalo: {cobertura.contagens.semIntervalo}) · Futuras: {cobertura.contagens.futura} · Folgas: {cobertura.contagens.folga} · Ausências: {cobertura.contagens.ausencia} · Conflitos: {cobertura.contagens.conflito}</p> : <p>Consultando cobertura…</p>}
               <Link href="/admin/ponto#jornadas">Abrir Ponto e jornadas</Link>
             </section>
             <WidgetsPanel data={data} funcionariosEnabled={funcionariosEnabled} />

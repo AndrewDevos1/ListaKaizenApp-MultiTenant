@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
-import { access, constants } from 'node:fs/promises';
+import { dirname, resolve, join, basename } from 'node:path';
+import { access, constants, cp, mkdtemp, mkdir, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { once } from 'node:events';
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright-core';
 
@@ -37,6 +39,7 @@ let apiServer;
 let next;
 let browser;
 let page;
+let scratch;
 
 function resposta(res, status, body) {
   res.writeHead(status, { 'access-control-allow-origin': '*', 'content-type': 'application/json' });
@@ -62,9 +65,10 @@ function iniciarApi() {
       }
       if (url.pathname === '/api/v1/auth/profile') return resposta(res, 200, { id: 1, nome: 'Admin', email: 'admin@teste.local', role: 'ADMIN', restauranteId: 3 });
       if (url.pathname === '/api/v1/admin/usuarios') return resposta(res, 200, [{ id: 7, nome: 'Ana', role: 'COLLABORATOR' }]);
-      if (url.pathname === '/api/v1/admin/modelos-jornada' && req.method === 'GET') return resposta(res, 200, [{ id: 9, nome: 'Noturno', versao: 1, dias: [] }, ...modelosCriados.map((modelo, index) => ({ id: 10 + index, versao: 1, ...modelo }))]);
+      if (url.pathname === '/api/v1/admin/modelos-jornada/9/versoes' && req.method === 'POST') { let body = ''; req.on('data', chunk => { body += chunk; }); return req.on('end', () => { const payload = { ...JSON.parse(body), versao: 2 }; modelosCriados.push(payload); return resposta(res, 201, { id: 10, ...payload }); }); }
+      if (url.pathname === '/api/v1/admin/modelos-jornada' && req.method === 'GET') return resposta(res, 200, [{ id: 9, nome: 'Noturno', versao: 1, ativo: !modelosCriados.some(m => m.versao === 2), dias: [] }, ...modelosCriados.map((modelo, index) => ({ id: 10 + index, versao: 1, ...modelo }))]);
       if (url.pathname === '/api/v1/admin/modelos-jornada' && req.method === 'POST') { let body = ''; req.on('data', (chunk) => { body += chunk; }); return req.on('end', () => { const payload = JSON.parse(body); modelosCriados.push(payload); return resposta(res, 201, { id: 9 + modelosCriados.length, versao: 1, ...payload }); }); }
-      if (url.pathname === '/api/v1/admin/modelos-jornada/atribuicoes' && req.method === 'GET') return resposta(res, 200, atribuicoesModelo.map((atribuicao, index) => ({ id: index + 1, modeloId: atribuicao.modeloId, modeloVersao: 1, vigenciaInicio: atribuicao.vigenciaInicio, vigenciaFim: atribuicao.vigenciaFim ?? null, usuario: { id: 7, nome: 'Ana' }, dias: [] })));
+      if (url.pathname === '/api/v1/admin/modelos-jornada/atribuicoes' && req.method === 'GET') return resposta(res, 200, atribuicoesModelo.map((atribuicao, index) => ({ id: index + 1, modeloId: atribuicao.modeloId, modeloVersao: atribuicao.modeloId === 9 ? 1 : modelosCriados[atribuicao.modeloId - 10]?.versao ?? 1, vigenciaInicio: atribuicao.vigenciaInicio, vigenciaFim: atribuicao.vigenciaFim ?? null, usuario: { id: 7, nome: 'Ana' }, dias: [] })));
       if (url.pathname === '/api/v1/admin/modelos-jornada/atribuicoes' && req.method === 'POST') { let body = ''; req.on('data', (chunk) => { body += chunk; }); return req.on('end', () => { const payload = JSON.parse(body); atribuicoesModelo.push(payload); if (falharAtribuicao) return resposta(res, 500, { message: 'offline' }); return resposta(res, 201, []); }); }
       if (url.pathname === '/api/v1/admin/jornada-excecoes' && req.method === 'GET') return resposta(res, 200, excecoes);
       if (url.pathname === '/api/v1/admin/jornada-excecoes' && req.method === 'POST') { let body = ''; req.on('data', (chunk) => { body += chunk; }); return req.on('end', () => { const payload = JSON.parse(body); excecaoMutacoes.push(payload); if (falharExcecao) return resposta(res, 500, {}); const row = { id: excecoes.length + 1, ...payload, entradaPrevista: payload.entradaPrevista ?? null, saidaPrevista: payload.saidaPrevista ?? null, canceladaEm: null, usuario: { nome: 'Ana' } }; excecoes.push(row); return resposta(res, 201, row); }); }
@@ -171,8 +175,14 @@ async function esperarDom(texto, tentativas = 120) {
 
 before(async () => {
   const apiPort = await iniciarApi();
+  scratch = await mkdtemp(join(tmpdir(), 'admin-ponto-ui-'));
+  const isolatedApp = join(scratch, 'apps/web');
+  await mkdir(join(scratch, 'apps'), { recursive: true });
+  await cp(appDir, isolatedApp, { recursive: true, filter: source => !basename(source).startsWith('.next') && basename(source) !== 'node_modules' });
+  await symlink(join(repoDir, 'node_modules'), join(scratch, 'node_modules'));
+  await symlink(join(repoDir, 'packages'), join(scratch, 'packages'));
   next = spawn(process.execPath, [nextBin, 'dev', '--port', String(webPort)], {
-    cwd: appDir,
+    cwd: isolatedApp,
     env: { ...process.env, NODE_ENV: 'development', NEXT_PUBLIC_API_URL: `http://127.0.0.1:${apiPort}/api` },
     stdio: 'ignore',
   });
@@ -182,8 +192,9 @@ before(async () => {
 
 after(async () => {
   await browser?.close();
-  next?.kill();
+  if (next && next.exitCode === null) { const exited = once(next, 'exit'); next.kill(); await exited; }
   await new Promise((resolve) => apiServer?.close(resolve) ?? resolve());
+  if (scratch) await rm(scratch, { recursive: true, force: true });
 });
 
 beforeEach(async () => {
@@ -201,6 +212,30 @@ test('navega pelas áreas e mantém escala legada fora do fluxo primário', asyn
   await clicar('a', 'Jornadas e atribuições');
   await esperarDom('Criar jornada');
   assert.equal(await page.getByText('Histórico de escalas legadas').count(), 1);
+});
+
+test('cria versão sem reescrever histórico e agenda substituição explícita', async () => {
+  const anterior = { modeloId: 9, vigenciaInicio: '2026-01-01', vigenciaFim: '2026-12-31' };
+  atribuicoesModelo.push({ ...anterior });
+  await selecionarOpcao('[aria-label="Versionar modelo"]', '9');
+  await preencher('[aria-label="Nome do modelo"]', 'Noturno revisado');
+  await clicar('button', 'Criar nova versão');
+  await esperarDom('Nova versão criada; atribuições anteriores preservadas.');
+  assert.equal(modelosCriados[0].versao, 2);
+  assert.equal(modelosCriados[0].nome, 'Noturno revisado');
+  await clicarReal('#modelo-user-7');
+  await clicarReal('#substituir-vigente');
+  await clicar('button', 'Atribuir aos selecionados');
+  await esperarDom('Modelo atribuído ao lote selecionado.');
+  assert.equal(atribuicoesModelo[1].substituirVigente, true);
+  assert.equal(atribuicoesModelo[1].modeloId, 10);
+  assert.deepEqual(atribuicoesModelo[0], anterior);
+  await page.reload();
+  await esperarDom('Noturno revisado v2');
+  await esperarDom('Modelo #10 v2');
+  assert.match(await page.locator('#jornadas').innerText(), /Modelo #9 v1/);
+  assert.deepEqual(atribuicoesModelo[0], anterior);
+  assert.equal(await page.locator('[aria-label="Modelo de jornada"] option[value="9"]').count(), 0);
 });
 
 test('cria jornada, atribui e recarrega dados persistidos pela API', async () => {

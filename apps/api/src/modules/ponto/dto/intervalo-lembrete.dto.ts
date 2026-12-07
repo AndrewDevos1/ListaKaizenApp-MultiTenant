@@ -1,4 +1,4 @@
-import { IsInt, Min } from 'class-validator';
+import { IsInt, Min, ValidateIf } from 'class-validator';
 
 export class AgendarIntervaloLembreteDto {
   @IsInt()
@@ -8,4 +8,9 @@ export class AgendarIntervaloLembreteDto {
   @IsInt()
   @Min(1)
   subscriptionId: number;
+
+  @ValidateIf((_object, value) => value !== undefined)
+  @IsInt()
+  @Min(1)
+  duracaoMinutos?: number;
 }

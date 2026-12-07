@@ -2,6 +2,7 @@ import { isDisposableTestDatabaseUrl } from '../../../test/disposable-test-db';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
+import { randomUUID } from 'crypto';
 import * as request from 'supertest';
 import { AppModule } from '../../app.module';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -44,6 +45,9 @@ d('catálogo por fornecedor (HTTP + PostgreSQL real)', () => {
     };
     await mk('adminA', 'ADMIN', A); await mk('adminB', 'ADMIN', B); await mk('super', 'SUPER_ADMIN', null);
     await mk('colab', 'COLLABORATOR', A); await mk('contador', 'CONTADOR', null); await mk('supplier', 'SUPPLIER', A);
+    await mk('supplierSemAcesso', 'SUPPLIER', A);
+    const convite = await prisma.fornecedorConvite.create({ data: { token: randomUUID(), email: `supplier${sfx}@t.io`, fornecedorId: fA, restauranteId: A, criadoPorId: ids.adminA, expiraEm: new Date(Date.now() + 86400000), usadoEm: new Date() } });
+    await prisma.fornecedorAcesso.create({ data: { usuarioId: ids.supplier, fornecedorId: fA, restauranteId: A, conviteId: convite.id, status: 'APROVADO' } });
     tA = tok('adminA', 'ADMIN', A); tB = tok('adminB', 'ADMIN', B); tSuper = tok('super', 'SUPER_ADMIN', null);
     tColab = tok('colab', 'COLLABORATOR', A); tContador = tok('contador', 'CONTADOR', null); tSupplier = tok('supplier', 'SUPPLIER', A);
   });
@@ -145,6 +149,10 @@ d('catálogo por fornecedor (HTTP + PostgreSQL real)', () => {
     await request(app.getHttpServer()).get(base(fB)).set(auth(tA)).expect(404);
     await request(app.getHttpServer()).get(`${base(fB)}?restauranteId=${B}`).set(auth(tA)).expect(404);
     expect(await count(fB)).toBe(0);
+  });
+
+  it('fornecedor aprovado sem vínculo de acesso recebe 401', async () => {
+    await request(app.getHttpServer()).get(base(fA)).set(auth(tok('supplierSemAcesso', 'SUPPLIER', A))).expect(401);
   });
 
   it('SUPER_ADMIN exige tenant explícito; demais papéis => 403', async () => {

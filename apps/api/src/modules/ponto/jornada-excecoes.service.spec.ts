@@ -14,6 +14,27 @@ describe('JornadaExcecoesService', () => {
   const service = new JornadaExcecoesService(prisma);
   beforeEach(() => { jest.resetAllMocks(); prisma.$transaction.mockImplementation((fn: any) => fn(prisma)); });
 
+  it.each([
+    ['08:00', '09:00', 90, 120, 150],
+    ['23:30', '00:30', 90, 120, 150],
+    ['08:00', '09:00', 30, 45, 61],
+    ['23:30', '00:30', 30, 45, 61],
+  ])('rejeita exceção %s–%s com duração %i/%i/%i', async (entradaPrevista, saidaPrevista, intervaloMinimoMinutos, intervaloReferenciaMinutos, intervaloMaximoMinutos) => {
+    prisma.usuario.findFirst.mockResolvedValue({ id: 7 });
+    prisma.jornadaExcecao.create.mockResolvedValue({ id: 4 });
+    await expect(service.salvar(3, 10, { usuarioId: 7, data: '2026-12-03', trabalha: true, entradaPrevista, saidaPrevista, modalidadeIntervalo: 'DURACAO_FLEXIVEL', intervaloMinimoMinutos, intervaloReferenciaMinutos, intervaloMaximoMinutos, chaveIdempotencia: 'limite' })).rejects.toThrow('Intervalo flexível inválido');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.jornadaExcecao.create).not.toHaveBeenCalled();
+  });
+
+  it.each([['08:00', '09:00', 59], ['08:00', '09:00', 60], ['23:30', '00:30', 59], ['23:30', '00:30', 60]])('aceita exceção %s–%s com máximo %i', async (entradaPrevista, saidaPrevista, intervaloMaximoMinutos) => {
+    prisma.usuario.findFirst.mockResolvedValue({ id: 7 });
+    prisma.jornadaExcecao.create.mockResolvedValue({ id: 4 });
+    const intervalo = { modalidadeIntervalo: 'DURACAO_FLEXIVEL' as const, intervaloMinimoMinutos: 30, intervaloReferenciaMinutos: intervaloMaximoMinutos, intervaloMaximoMinutos };
+    await expect(service.salvar(3, 10, { usuarioId: 7, data: '2026-12-03', trabalha: true, entradaPrevista, saidaPrevista, ...intervalo, chaveIdempotencia: 'limite' })).resolves.toEqual({ id: 4 });
+    expect(prisma.jornadaExcecao.create).toHaveBeenCalledWith({ data: expect.objectContaining(intervalo) });
+  });
+
   it('usa a ordem global do lock por colaborador e tenant', async () => {
     prisma.usuario.findFirst.mockResolvedValue({ id: 7 });
     prisma.jornadaExcecao.findUnique.mockResolvedValue(null);

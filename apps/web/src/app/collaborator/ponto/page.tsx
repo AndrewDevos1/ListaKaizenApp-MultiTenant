@@ -26,7 +26,7 @@ const labels: Record<TipoPonto, string> = {
   ENTRADA: 'Registrar entrada', PAUSA: 'Iniciar intervalo',
   RETORNO: 'Retornar do intervalo', SAIDA: 'Encerrar jornada',
 };
-type DiaEscala = { data: string; minutosPrevistos: number; intervaloPrevistoMinutos?: number | null; fonteJornada: string | null; excecao: boolean; overnight: boolean };
+type DiaEscala = { data: string; minutosPrevistos: number; intervaloPrevistoMinutos?: number | null; modalidadeIntervalo?: string | null; intervaloMinimoMinutos?: number | null; intervaloReferenciaMinutos?: number | null; intervaloMaximoMinutos?: number | null; fonteJornada: string | null; excecao: boolean; overnight: boolean };
 const fuso = 'America/Sao_Paulo';
 function dataIso(valor: number) {
   const partes = new Intl.DateTimeFormat('en-US', { timeZone: fuso, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(valor));
@@ -56,6 +56,7 @@ export default function PontoPage() {
   const [escalaErro, setEscalaErro] = useState(false);
   const [escalaLoading, setEscalaLoading] = useState(false);
   const [lembreteLoading, setLembreteLoading] = useState(false);
+  const [duracaoEscolhida, setDuracaoEscolhida] = useState<string | null>(null);
   const [lembreteAtivo, setLembreteAtivo] = useState<string | null>(null);
   const { state: pushState, subscriptionId, error: pushErro, subscribeWithId } = usePushNotifications();
   const consulta = useRef(0);
@@ -119,18 +120,24 @@ export default function PontoPage() {
   };
   const agendarLembrete = async () => {
     const pausa = status?.ultimoRegistro;
-    if (!pausa || pausa.tipo !== 'PAUSA' || lembreteLoading || !online || !intervaloVisual) return;
+    if (!pausa || pausa.tipo !== 'PAUSA' || lembreteLoading || !online || !intervaloVisual || !duracaoValida) return;
+    const geracao = consulta.current;
+    const vigente = () => ativo.current && geracao === consulta.current;
     setLembreteLoading(true); setErro(null);
     try {
       const id = subscriptionId ?? await subscribeWithId();
-      if (!id) return;
-      const { data } = await api.post<{ dueAt: string }>('/v1/collaborator/ponto/intervalo/lembrete', { pausaId: pausa.id, subscriptionId: id });
-      if (!ativo.current) return;
+      if (!id || !vigente()) return;
+      const { data } = await api.post<{ dueAt: string }>('/v1/collaborator/ponto/intervalo/lembrete', { pausaId: pausa.id, subscriptionId: id, ...(flexivel ? { duracaoMinutos: duracaoLembrete } : {}) });
+      if (!vigente()) return;
       setLembreteAtivo(data.dueAt);
       setSucesso(`Lembrete confirmado neste aparelho para ${hora(data.dueAt)}. A volta continua manual.`);
-    } catch (error) { if (ativo.current) setErro(getApiErrorMessage(error, 'Não foi possível ativar o lembrete neste aparelho.')); }
-    finally { if (ativo.current) setLembreteLoading(false); }
+    } catch (error) { if (vigente()) setErro(getApiErrorMessage(error, 'Não foi possível ativar o lembrete neste aparelho.')); }
+    finally { if (vigente()) setLembreteLoading(false); }
   };
+  useEffect(() => { setLembreteAtivo(null); setDuracaoEscolhida(null); setLembreteLoading(false); }, [status]);
+  const flexivel = escala?.modalidadeIntervalo === 'DURACAO_FLEXIVEL';
+  const duracaoLembrete = duracaoEscolhida === null ? escala?.intervaloReferenciaMinutos : Number(duracaoEscolhida);
+  const duracaoValida = !flexivel || (Number.isInteger(duracaoLembrete) && duracaoLembrete! > 0 && escala?.intervaloMinimoMinutos != null && escala?.intervaloMaximoMinutos != null && duracaoLembrete! >= escala.intervaloMinimoMinutos && duracaoLembrete! <= escala.intervaloMaximoMinutos);
   const registros = status?.registrosHoje ?? [];
   let trabalho = 0, pausa = 0;
   registros.forEach((registro, i) => {
@@ -173,11 +180,12 @@ export default function PontoPage() {
           {estado === 'Em intervalo' && !registrando && <section className="border rounded p-3 mb-3" aria-labelledby="intervalo-previsto-titulo">
             <h2 id="intervalo-previsto-titulo" className="h5">Seu intervalo previsto</h2>
             {escalaLoading ? <p role="status" className="mb-0">Consultando duração prevista…</p> : intervaloVisual ? <>
-              <p className="mb-1">{intervaloVisual.minutosPrevistos} min na jornada atribuída</p>
+              <p className="mb-1">{flexivel ? <>Faixa flexível: {escala?.intervaloMinimoMinutos} a {escala?.intervaloMaximoMinutos} min. Referência: {escala?.intervaloReferenciaMinutos} min.</> : <>{intervaloVisual.minutosPrevistos} min na jornada atribuída</>}</p>
               <div className="h2 fw-bold mb-1" aria-live="off" style={{ fontVariantNumeric: 'tabular-nums' }}>{formatarContagemIntervalo(intervaloVisual.segundosRestantes)}</div>
               <p className="mb-1">Retorno previsto: <time dateTime={new Date(intervaloVisual.retornoPrevisto).toISOString()}>{dataCivil(intervaloVisual.retornoPrevisto)} · {hora(intervaloVisual.retornoPrevisto)}</time></p>
               {lembreteAtivo ? <p role="status" className="mb-1">Lembrete ativo neste aparelho para {hora(lembreteAtivo)}.</p> : <>
-                <Button size="sm" disabled={lembreteLoading || pushState === 'loading'} onClick={() => void agendarLembrete}>{lembreteLoading || pushState === 'loading' ? 'Ativando…' : 'Lembrar neste aparelho'}</Button>
+                {flexivel && <div className="mb-2"><label htmlFor="duracao-lembrete">Duração do lembrete (minutos)</label><input id="duracao-lembrete" className="form-control" type="number" min={escala?.intervaloMinimoMinutos ?? undefined} max={escala?.intervaloMaximoMinutos ?? undefined} step={1} value={duracaoEscolhida ?? escala?.intervaloReferenciaMinutos ?? ''} disabled={lembreteLoading} onChange={(event) => setDuracaoEscolhida(event.target.value)} aria-describedby="duracao-lembrete-ajuda" /><small id="duracao-lembrete-ajuda">Contado desde a pausa registrada. A referência acima não muda; o retorno continua manual.</small></div>}
+                <Button size="sm" disabled={lembreteLoading || pushState === 'loading' || !online || !duracaoValida} onClick={() => void agendarLembrete()}>{lembreteLoading || pushState === 'loading' ? 'Ativando…' : 'Lembrar neste aparelho'}</Button>
                 {pushState === 'denied' && <p className="small text-muted mt-2 mb-0">Notificações bloqueadas neste navegador. Você ainda pode registrar o retorno manualmente.</p>}
                 {pushErro && <p className="small text-muted mt-2 mb-0">{pushErro}</p>}
               </>}

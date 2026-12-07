@@ -474,11 +474,11 @@ describe('EspelhoService', () => {
 
     const cobertura = await service.coberturaJornadasRh(9, '2026-12-01');
 
-    expect(cobertura.contagens).toEqual({ total: 1, livre: 0, vigente: 1, futura: 0, semIntervalo: 1 });
+    expect(cobertura.contagens).toEqual({ total: 1, livre: 0, vigente: 1, futura: 0, semIntervalo: 1, folga: 0, ausencia: 0, conflito: 0 });
     expect(cobertura.colaboradores[0]).toMatchObject({ usuarioId: 1, status: 'SEM_INTERVALO' });
   });
 
-  it('mantém vigente a jornada cujo dia efetivo selecionado é folga', async () => {
+  it('distingue folga planejada de trabalho vigente', async () => {
     prisma.usuario.findMany.mockResolvedValue([{ id: 1, nome: 'Folga' }]);
     prisma.escalaTrabalho.findMany.mockResolvedValue([]);
     prisma.atribuicaoJornada.findMany.mockResolvedValue([{
@@ -491,8 +491,42 @@ describe('EspelhoService', () => {
 
     const cobertura = await service.coberturaJornadasRh(9, '2026-12-01');
 
-    expect(cobertura.contagens).toEqual({ total: 1, livre: 0, vigente: 1, futura: 0, semIntervalo: 0 });
-    expect(cobertura.colaboradores[0]).toMatchObject({ usuarioId: 1, status: 'VIGENTE' });
+    expect(cobertura.contagens).toEqual({ total: 1, livre: 0, vigente: 0, futura: 0, semIntervalo: 0, folga: 1, ausencia: 0, conflito: 0 });
+    expect(cobertura.colaboradores[0]).toMatchObject({ usuarioId: 1, status: 'FOLGA' });
+  });
+
+  it.each([
+    ['exceção flexível', 'flexivel', 'VIGENTE'],
+    ['exceção sem intervalo', 'semIntervalo', 'SEM_INTERVALO'],
+    ['exceção de folga', 'folga', 'FOLGA'],
+    ['ausência classificada', 'ausencia', 'AUSENCIA'],
+    ['folga classificada', 'folgaClassificada', 'FOLGA'],
+    ['sobreposição', 'conflito', 'CONFLITO'],
+    ['exceção incompatível', 'incompativel', 'CONFLITO'],
+    ['dia sem regra', 'semDia', 'LIVRE'],
+  ])('cobertura resolve %s pelo dia efetivo', async (_, caso, status) => {
+    const data = new Date('2026-12-01T00:00:00Z');
+    const dia = { diaSemana: 2, trabalha: true, entradaPrevista: '18:00', saidaPrevista: '02:00', modalidadeIntervalo: 'HORARIO_PLANEJADO', intervaloInicio: '23:30', intervaloFim: '00:30' };
+    const atribuicao = { usuarioId: 1, modeloId: 10, modeloVersao: 1, vigenciaInicio: data, vigenciaFim: data, dias: caso === 'semDia' ? [] : [dia] };
+    prisma.usuario.findMany.mockResolvedValue([{ id: 1, nome: 'Ana' }]);
+    prisma.escalaTrabalho.findMany.mockResolvedValue([]);
+    prisma.atribuicaoJornada.findMany.mockResolvedValue(caso === 'conflito' ? [atribuicao, atribuicao] : [atribuicao]);
+    if (['flexivel', 'semIntervalo', 'folga', 'incompativel'].includes(caso)) {
+      prisma.jornadaExcecao.findMany.mockResolvedValue([{ ...dia, usuarioId: 1, data, trabalha: caso !== 'folga', modalidadeIntervalo: caso === 'flexivel' ? 'DURACAO_FLEXIVEL' : 'SEM_INTERVALO', intervaloInicio: null, intervaloFim: null, intervaloMinimoMinutos: 20, intervaloReferenciaMinutos: 40, intervaloMaximoMinutos: 60 }]);
+    }
+    if (['ausencia', 'folgaClassificada', 'incompativel'].includes(caso)) prisma.classificacaoAusencia.findMany.mockResolvedValue([{ usuarioId: 1, data, tipo: caso === 'folgaClassificada' ? 'FOLGA' : 'FALTA', motivo: 'Classificação' }]);
+
+    const resultado = await service.coberturaJornadasRh(9, '2026-12-01');
+
+    expect(resultado.colaboradores[0].status).toBe(status);
+    const { total, semIntervalo, ...estados } = resultado.contagens;
+    expect(Object.values(estados).reduce((a, b) => a + b, 0)).toBe(total);
+    expect(semIntervalo).toBe(status === 'SEM_INTERVALO' ? 1 : 0);
+    for (const metodo of [prisma.jornadaExcecao.findMany, prisma.classificacaoAusencia.findMany]) {
+      expect(metodo).toHaveBeenCalledTimes(1);
+      expect(metodo).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ restauranteId: 9, usuarioId: { in: [1] }, data: { gte: data, lte: data } }) }));
+    }
+    expect(prisma.jornadaExcecao.findMany.mock.calls[0][0].where.canceladaEm).toBeNull();
   });
 
   it('resume cobertura tenant-scoped sem duplicar estados', async () => {
@@ -506,7 +540,7 @@ describe('EspelhoService', () => {
 
     const cobertura = await service.coberturaJornadasRh(9, '2026-12-01');
 
-    expect(cobertura.contagens).toEqual({ total: 4, livre: 1, vigente: 2, futura: 1, semIntervalo: 1 });
+    expect(cobertura.contagens).toEqual({ total: 4, livre: 1, vigente: 2, futura: 1, semIntervalo: 1, folga: 0, ausencia: 0, conflito: 0 });
     expect(cobertura.colaboradores.map((item: any) => [item.usuarioId, item.status])).toEqual([[1, 'LIVRE'], [2, 'VIGENTE'], [3, 'FUTURA'], [4, 'SEM_INTERVALO']]);
     expect(prisma.usuario.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ restauranteId: 9 }) }));
   });

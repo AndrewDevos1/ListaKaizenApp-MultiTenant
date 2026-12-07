@@ -20,6 +20,7 @@ export class CriarModeloJornadaDto {
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(7) @ValidateNested({ each: true }) @Type(() => DiaModeloJornadaDto) dias: DiaModeloJornadaDto[];
 }
 export class AtribuirModeloJornadaDto {
+  @IsOptional() @IsBoolean() substituirVigente?: boolean;
   @Type(() => Number) @IsInt() @Min(1) modeloId: number;
   @IsArray() @ArrayMinSize(1) @ArrayMaxSize(100) @Type(() => Number) @IsInt({ each: true }) @Min(1, { each: true }) usuarioIds: number[];
   @IsDateString() vigenciaInicio: string;

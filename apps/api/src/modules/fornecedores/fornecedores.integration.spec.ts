@@ -2,6 +2,7 @@ import { isDisposableTestDatabaseUrl } from '../../../test/disposable-test-db';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
+import { randomUUID } from 'crypto';
 import * as request from 'supertest';
 import { AppModule } from '../../app.module';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -49,11 +50,19 @@ d('fornecedores #88 (HTTP + PostgreSQL real)', () => {
       ids[k] = (await prisma.usuario.create({ data: { nome: k, email: `${k}${sfx}@t.io`, senha: 'x', role, aprovado: true, restauranteId: rid } })).id;
     };
     await mk('adminA', 'ADMIN', A); await mk('adminA2', 'ADMIN', A); await mk('adminB', 'ADMIN', B);
-    await mk('colab', 'COLLABORATOR', A); await mk('contador', 'CONTADOR', null); await mk('supplier', 'SUPPLIER', A);
+    await mk('colab', 'COLLABORATOR', A); await mk('contador', 'CONTADOR', null); await mk('supplier', 'SUPPLIER', B);
+    await mk('supplierSemAcesso', 'SUPPLIER', A);
+    const fornecedor = await prisma.fornecedor.create({ data: { nome: 'Supplier role fixture', nomeNormalizado: 'supplier role fixture', restauranteId: B } });
+    const convite = await prisma.fornecedorConvite.create({ data: { token: randomUUID(), email: `supplier${sfx}@t.io`, fornecedorId: fornecedor.id, restauranteId: B, criadoPorId: ids.adminB, expiraEm: new Date(Date.now() + 86400000), usadoEm: new Date() } });
+    await prisma.fornecedorAcesso.create({ data: { usuarioId: ids.supplier, fornecedorId: fornecedor.id, restauranteId: B, conviteId: convite.id, status: 'APROVADO' } });
     tA = tok('adminA', 'ADMIN', A); tA2 = tok('adminA2', 'ADMIN', A); tB = tok('adminB', 'ADMIN', B);
-    tColab = tok('colab', 'COLLABORATOR', A); tContador = tok('contador', 'CONTADOR', null); tSupplier = tok('supplier', 'SUPPLIER', A);
+    tColab = tok('colab', 'COLLABORATOR', A); tContador = tok('contador', 'CONTADOR', null); tSupplier = tok('supplier', 'SUPPLIER', B);
   });
   afterAll(async () => { await app?.close(); });
+
+  it('fornecedor aprovado sem vínculo de acesso recebe 401', async () => {
+    await http().get(base).set(auth(tok('supplierSemAcesso', 'SUPPLIER', A))).expect(401);
+  });
 
   it('somente administradores: sem token 401; colaborador/contador/fornecedor 403', async () => {
     await http().get(base).expect(401);

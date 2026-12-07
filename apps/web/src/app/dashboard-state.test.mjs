@@ -140,6 +140,13 @@ test('notificações selecionadas propagam tenant; 400/403/500 são erros visív
   assert.ok(nodes(tree).some(n=>n.props?.role==='alert'));
  }
 });
+test('cobertura mostra data e estados exclusivos; intervalo é subconjunto do trabalho', async()=>{
+ const h=harness('./admin/dashboard/page.tsx',{id:2,role:'ADMIN',restauranteId:11});h.render();
+ for(const c of h.calls)c.resolve({data:c.url.endsWith('/cobertura-jornadas')?{data:'2026-12-01',contagens:{total:12,livre:1,vigente:4,futura:1,semIntervalo:2,folga:3,ausencia:2,conflito:1}}:[]});
+ await tick();
+ const text=nodes(h.render()).flatMap(n=>[n.props?.children].flat(Infinity)).filter(v=>typeof v==='string'||typeof v==='number').join('');
+ for(const label of ['2026-12-01','Trabalho previsto: 4','destes, sem intervalo: 2','Folgas: 3','Ausências: 2','Conflitos: 1'])assert.ok(text.includes(label),label);
+});
 test('ADMIN ignora seleção arbitrária nas oito consultas',async()=>{
  const h=harness('./admin/dashboard/page.tsx',{id:2,role:'ADMIN',restauranteId:11},'restauranteId=22');h.render();
  assert.equal(h.calls.length,8);for(const c of h.calls)assert.equal(c.config.params.restauranteId,11);
