@@ -8,6 +8,7 @@ import {
 import { Prisma, StatusSubmissao } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateListaDto } from './dto/create-lista.dto';
+import { CriarListaComCatalogoDto, ItemSelecionadoCatalogoDto } from './dto/catalogo-lista.dto';
 import { UpdateListaDto } from './dto/update-lista.dto';
 import { AtualizarEstoqueDto } from './dto/atualizar-estoque.dto';
 import { UpdateItemRefDto } from './dto/update-item-ref.dto';
@@ -133,6 +134,74 @@ export class ListasService {
       });
     }
     return lista;
+  }
+
+  private async validarCatalogo(tx: Prisma.TransactionClient, itens: ItemSelecionadoCatalogoDto[], restauranteId: number) {
+    if (!Array.isArray(itens) || itens.length > 200 || itens.some((item) =>
+      !item || !Number.isSafeInteger(item.itemId) || item.itemId < 1 ||
+      !Number.isFinite(item.quantidadeMinima) || item.quantidadeMinima < 0)) {
+      throw new BadRequestException('Seleção de catálogo inválida');
+    }
+    const ids = itens.map((item) => item.itemId);
+    if (new Set(ids).size !== ids.length) throw new BadRequestException('A seleção contém itens repetidos');
+    if (!ids.length) return;
+    const validos = await tx.item.findMany({
+      where: {
+        id: { in: ids }, restauranteId, ativo: true,
+        OR: [{ fornecedorId: null }, { fornecedor: { is: { restauranteId, ativo: true } } }],
+      },
+      select: { id: true },
+    });
+    if (validos.length !== ids.length) throw new NotFoundException('Um ou mais itens não estão disponíveis neste restaurante');
+  }
+
+  private conflitoCatalogo(error: unknown): never {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && ['P2002', 'P2034'].includes(error.code)) {
+      throw new ConflictException('A lista mudou durante a operação. Atualize e tente novamente.');
+    }
+    throw error;
+  }
+
+  async criarComCatalogo(dto: CriarListaComCatalogoDto, restauranteId: number) {
+    const { itens, colaboradorIds, nome, descricao, areaId } = dto;
+    if (!nome.trim()) throw new BadRequestException('Nome da lista obrigatório');
+    const colaboradores = [...new Set(colaboradorIds ?? [])];
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        await this.validarCatalogo(tx, itens, restauranteId);
+        if (areaId != null && !await tx.area.findFirst({ where: { id: areaId, restauranteId }, select: { id: true } })) {
+          throw new NotFoundException('Área não encontrada');
+        }
+        if (colaboradores.length && (await tx.usuario.count({ where: { id: { in: colaboradores }, restauranteId } })) !== colaboradores.length) {
+          throw new NotFoundException('Um ou mais colaboradores não pertencem ao restaurante');
+        }
+        const lista = await tx.lista.create({ data: { nome, descricao, areaId, restauranteId } });
+        if (colaboradores.length) await tx.listaColaborador.createMany({
+          data: colaboradores.map((usuarioId) => ({ listaId: lista.id, usuarioId })),
+        });
+        if (itens.length) await tx.listaItemRef.createMany({
+          data: itens.map(({ itemId, quantidadeMinima }) => ({ listaId: lista.id, itemId, quantidadeMinima })),
+        });
+        return lista;
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (error) { return this.conflitoCatalogo(error); }
+  }
+
+  async adicionarCatalogo(listaId: number, itens: ItemSelecionadoCatalogoDto[], restauranteId: number) {
+    if (!itens?.length) throw new BadRequestException('Selecione ao menos um item');
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const lista = await tx.lista.findFirst({ where: { id: listaId, restauranteId, deletado: false }, select: { id: true } });
+        if (!lista) throw new NotFoundException('Lista não encontrada');
+        await this.validarCatalogo(tx, itens, restauranteId);
+        const resultado = await tx.listaItemRef.createMany({
+          data: itens.map(({ itemId, quantidadeMinima }) => ({ listaId, itemId, quantidadeMinima })),
+          skipDuplicates: true,
+        });
+        // Retrying is idempotent: existing references (and quantities) are never overwritten.
+        return { adicionados: resultado.count, duplicados: itens.length - resultado.count };
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    } catch (error) { return this.conflitoCatalogo(error); }
   }
 
   async findAll(restauranteId: number) {
@@ -822,14 +891,24 @@ export class ListasService {
       include: {
         area: { select: { id: true, nome: true } },
         itensRef: {
-          include: { item: true },
+          include: { item: { include: { fornecedor: { select: { id: true, nome: true, restauranteId: true } } } } },
           orderBy: { item: { nome: 'asc' } },
         },
       },
     });
     if (!lista) throw new NotFoundException('Lista não encontrada');
 
-    return lista;
+    return {
+      ...lista,
+      itensRef: lista.itensRef.map((ref) => ({
+        ...ref,
+        item: {
+          ...ref.item,
+          fornecedor: ref.item.fornecedor?.restauranteId === restauranteId
+            ? { id: ref.item.fornecedor.id, nome: ref.item.fornecedor.nome } : null,
+        },
+      })),
+    };
   }
 
   async addItemByNome(

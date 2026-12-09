@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateItemDto } from './dto/create-item.dto';
 import { UpdateItemDto } from './dto/update-item.dto';
+import { FiltroCatalogo, paginarCatalogo, unidadeComparavel } from './catalogo-listas';
 
 @Injectable()
 export class ItemsService {
@@ -58,6 +59,55 @@ export class ItemsService {
       orderBy: { nome: 'asc' },
       take: 20,
     });
+  }
+
+  /**
+   * Keep existing item endpoints compatible. This administrative selector uses
+   * a tenant-scoped projection, then accent-normalized matching and pagination.
+   * No privileged PostgreSQL extension or migration is required.
+   */
+  async catalogoListas(restauranteId: number, filtro: FiltroCatalogo) {
+    const [fornecedores, registros] = await Promise.all([
+      this.prisma.fornecedor.findMany({
+        where: { restauranteId, ativo: true },
+        select: { id: true, nome: true },
+        orderBy: [{ nome: 'asc' }, { id: 'asc' }],
+      }),
+      this.prisma.item.findMany({
+        where: {
+          restauranteId, ativo: true,
+          OR: [{ fornecedorId: null }, { fornecedor: { is: { restauranteId, ativo: true } } }],
+        },
+        select: {
+          id: true, nome: true, unidadeMedida: true, codigoFornecedor: true, precoAtual: true,
+          fornecedor: { select: { id: true, nome: true } },
+        },
+      }),
+    ]);
+    const produtos = registros.map((item) => ({
+      ...item, precoAtual: item.precoAtual === null ? null : Number(item.precoAtual),
+    }));
+    const unidades = [...new Set(produtos.map((item) => unidadeComparavel(item.unidadeMedida)).filter(Boolean))].sort();
+    const resultado = paginarCatalogo(produtos, filtro);
+    const ids = resultado.items.map((item) => item.id);
+    const historicos = ids.length ? await this.prisma.historicoPrecoItem.findMany({
+      where: { restauranteId, itemId: { in: ids } },
+      orderBy: [{ itemId: 'asc' }, { criadoEm: 'desc' }, { id: 'desc' }],
+      distinct: ['itemId'],
+      select: { itemId: true, criadoEm: true, precoNovo: true },
+    }) : [];
+    const datas = new Map(historicos.map((h) => [h.itemId, h]));
+    return {
+      ...resultado, fornecedores, unidades,
+      items: resultado.items.map((item) => {
+        const historico = datas.get(item.id);
+        return {
+          ...item,
+          precoAtualizadoEm: historico && item.precoAtual !== null && Number(historico.precoNovo) === item.precoAtual
+            ? historico.criadoEm : null,
+        };
+      }),
+    };
   }
 
   async getEstatisticas(restauranteId: number) {

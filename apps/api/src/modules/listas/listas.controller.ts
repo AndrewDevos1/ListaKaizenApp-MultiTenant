@@ -31,6 +31,7 @@ import { UpdateGrupoListaDto } from './dto/update-grupo-lista.dto';
 import { VincularListaGrupoDto } from './dto/vincular-lista-grupo.dto';
 import { VincularSublistaDto } from './dto/vincular-sublista.dto';
 import { AtualizarListaPaiDto } from './dto/atualizar-lista-pai.dto';
+import { AdicionarCatalogoListaDto, CriarListaComCatalogoDto } from './dto/catalogo-lista.dto';
 
 @ApiTags('Listas')
 @Controller('v1/listas')
@@ -45,6 +46,13 @@ export class ListasController {
   @ApiOperation({ summary: 'Criar lista' })
   create(@Body() dto: CreateListaDto, @TenantId() restauranteId: number) {
     return this.listasService.create(dto, restauranteId);
+  }
+
+  @Post('com-catalogo')
+  @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
+  @ApiOperation({ summary: 'Criar lista e vincular seleção do catálogo atomicamente' })
+  criarComCatalogo(@Body() dto: CriarListaComCatalogoDto, @TenantId() restauranteId: number) {
+    return this.listasService.criarComCatalogo(dto, restauranteId);
   }
 
   @Get()
@@ -209,6 +217,17 @@ export class ListasController {
       dto.quantidadeMinima || 0,
       restauranteId,
     );
+  }
+
+  @Post(':id/itens-catalogo')
+  @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
+  @ApiOperation({ summary: 'Adicionar itens exatos selecionados do catálogo' })
+  adicionarCatalogo(
+    @Param('id', ParseIntPipe) listaId: number,
+    @Body() dto: AdicionarCatalogoListaDto,
+    @TenantId() restauranteId: number,
+  ) {
+    return this.listasService.adicionarCatalogo(listaId, dto.itens, restauranteId);
   }
 
   @Delete(':id/itens/:itemId')

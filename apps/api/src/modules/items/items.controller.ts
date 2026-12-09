@@ -17,6 +17,7 @@ import { Response } from 'express';
 import { ItemsService } from './items.service';
 import { CreateItemDto } from './dto/create-item.dto';
 import { UpdateItemDto } from './dto/update-item.dto';
+import { parseFiltroCatalogo } from './dto/catalogo-listas-query.dto';
 import { Roles, TenantId } from '../../common/decorators';
 import { RolesGuard, TenantGuard } from '../../common/guards';
 
@@ -48,6 +49,13 @@ export class ItemsController {
   @ApiOperation({ summary: 'Buscar itens' })
   search(@Query('q') query: string, @TenantId() restauranteId: number) {
     return this.itemsService.search(query || '', restauranteId);
+  }
+
+  @Get('catalogo-listas')
+  @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
+  @ApiOperation({ summary: 'Buscar catálogo para selecionar itens nas listas' })
+  catalogoListas(@Query() query: Record<string, unknown>, @TenantId() restauranteId: number) {
+    return this.itemsService.catalogoListas(restauranteId, parseFiltroCatalogo(query));
   }
 
   @Get('exportar-csv')
