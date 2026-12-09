@@ -156,6 +156,8 @@ export default function ListaMaePage() {
     setCatalogMessage('');
     contextoSelecaoRef.current = null;
     contextoListaRef.current = null;
+    setLista(null);
+    setLoading(true);
   }, [contextoCatalogo]);
 
   // Copiar/Mover

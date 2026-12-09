@@ -82,6 +82,7 @@ export default function CatalogoListaSelector({ selecao, onChange, idsIncluidos 
       <Form.Group controlId={uid + '-busca'} className="mb-2">
         <Form.Label>Buscar produto ou código do fornecedor</Form.Label>
         <Form.Control type="search" value={q} maxLength={200} placeholder="Ex.: limão" disabled={disabled}
+          onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }}
           onChange={e => { setQ(e.target.value); setPagina(1); }} />
         <Form.Text>Os resultados não dependem de acentos ou maiúsculas.</Form.Text>
       </Form.Group>
@@ -171,6 +172,7 @@ export default function CatalogoListaSelector({ selecao, onChange, idsIncluidos 
               <Form.Label className="small">Qtd. mínima</Form.Label>
               <Form.Control size="sm" type="text" inputMode="decimal" disabled={disabled} value={s.quantidadeMinima}
                 isInvalid={!quantidadeCatalogoValida(s.quantidadeMinima)}
+                onKeyDown={e => { if (e.key === 'Enter') e.preventDefault(); }}
                 onChange={e => onChange(selecao.map(v => v.item.id === s.item.id ? { ...v, quantidadeMinima: e.target.value } : v))} />
             </Form.Group>
             <Button type="button" className={styles.remover} variant="outline-secondary" size="sm" disabled={disabled}

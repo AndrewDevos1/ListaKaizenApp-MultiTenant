@@ -165,7 +165,11 @@ export class ListasService {
 
   async criarComCatalogo(dto: CriarListaComCatalogoDto, restauranteId: number, usuarioId: number) {
     const { itens, colaboradorIds, nome, descricao, areaId, chaveIdempotencia } = dto;
-    if (!nome.trim() || !Array.isArray(itens) || !Number.isSafeInteger(usuarioId) || usuarioId < 1 ||
+    if (typeof nome !== 'string' || !nome.trim() || !Array.isArray(itens) || itens.length > 200 ||
+      itens.some(item => !item || !Number.isSafeInteger(item.itemId) || item.itemId < 1 ||
+        !Number.isFinite(item.quantidadeMinima) || item.quantidadeMinima < 0) ||
+      !Number.isSafeInteger(usuarioId) || usuarioId < 1 ||
+      typeof chaveIdempotencia !== 'string' ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(chaveIdempotencia)) {
       throw new BadRequestException('Dados da criação da lista inválidos');
     }
