@@ -4,7 +4,9 @@ import { useTenantHref } from '@/lib/useTenantHref';
 
 import { useState, useEffect, FormEvent, useRef } from 'react';
 import { Button, Modal, Form, Alert, Spinner, Dropdown } from 'react-bootstrap';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
+import CatalogoListaSelector from '@/components/CatalogoListaSelector';
+import { SelecaoCatalogo, payloadCatalogo, selecaoCatalogoValida } from '@/lib/catalogo-listas';
 import api, { getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import styles from './Listas.module.css';
@@ -75,6 +77,9 @@ const normalizeText = (t: string) =>
 export default function ListasPage() {
   const tenantHref = useTenantHref();
   const { user } = useAuth();
+  const contextoCatalogo = JSON.stringify([user?.id, user?.role, user?.restauranteId, useSearchParams().get('restauranteId')]);
+  const contextoRef = useRef(contextoCatalogo);
+  contextoRef.current = contextoCatalogo;
   const funcionariosEnabled =
     user?.role === 'SUPER_ADMIN' || user?.modulos?.moduloFuncionarios !== false;
   const router = useRouter();
@@ -93,6 +98,20 @@ export default function ListasPage() {
   const [nome, setNome] = useState('');
   const [descricao, setDescricao] = useState('');
   const [areaIdCriar, setAreaIdCriar] = useState<number | ''>('');
+  const [selecaoCriar, setSelecaoCriar] = useState<SelecaoCatalogo[]>([]);
+  const [etapaCriar, setEtapaCriar] = useState<'info' | 'itens'>('info');
+  const [criando, setCriando] = useState(false);
+  const [erroCriar, setErroCriar] = useState('');
+  const criandoRef = useRef(false);
+  useEffect(() => {
+    setShowModalCriar(false);
+    setNome('');
+    setDescricao('');
+    setAreaIdCriar('');
+    setSelecaoCriar([]);
+    setEtapaCriar('info');
+    setErroCriar('');
+  }, [contextoCatalogo]);
 
   // Modal editar
   const [showModalEditar, setShowModalEditar] = useState(false);
@@ -229,23 +248,41 @@ export default function ListasPage() {
       ? null
       : grupos.find((grupo) => grupo.id === grupoEdicaoId) || null;
 
-  // Criar
+  // Criar: a seleção inicial é gravada na mesma transação que a lista.
+  const fecharCriar = () => {
+    if (criandoRef.current) return;
+    setShowModalCriar(false);
+    setNome('');
+    setDescricao('');
+    setAreaIdCriar('');
+    setSelecaoCriar([]);
+    setEtapaCriar('info');
+    setErroCriar('');
+  };
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
+    if (criandoRef.current || !nome.trim() || !selecaoCatalogoValida(selecaoCriar)) return;
+    const contexto = contextoRef.current;
+    criandoRef.current = true;
+    setCriando(true);
+    setErroCriar('');
     setError('');
     try {
-      await api.post('/v1/listas', {
-        nome,
+      await api.post('/v1/listas/com-catalogo', {
+        nome: nome.trim(),
         descricao: descricao || undefined,
         areaId: areaIdCriar || undefined,
+        itens: payloadCatalogo(selecaoCriar),
       });
-      setShowModalCriar(false);
-      setNome('');
-      setDescricao('');
-      setAreaIdCriar('');
-      fetchListas();
+      if (contextoRef.current !== contexto) return;
+      criandoRef.current = false;
+      fecharCriar();
+      await fetchListas();
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Erro ao criar lista'));
+      if (contextoRef.current === contexto) setErroCriar(getApiErrorMessage(err, 'Não foi possível confirmar a criação. Confira as listas antes de repetir o envio.'));
+    } finally {
+      criandoRef.current = false;
+      setCriando(false);
     }
   };
 
@@ -911,45 +948,51 @@ export default function ListasPage() {
         )}
 
         {/* Modal Criar */}
-        <Modal show={showModalCriar} onHide={() => { setShowModalCriar(false); setNome(''); setDescricao(''); setAreaIdCriar(''); }}>
+        <Modal show={showModalCriar} onHide={fecharCriar} size="xl" scrollable
+          backdrop={criando ? 'static' : true} keyboard={!criando}>
           <Form onSubmit={handleCreate}>
-            <Modal.Header closeButton>
+            <Modal.Header closeButton={!criando}>
               <Modal.Title>Nova Lista</Modal.Title>
             </Modal.Header>
-            <Modal.Body>
-              <Form.Group className="mb-3">
-                <Form.Label>Nome</Form.Label>
-                <Form.Control
-                  value={nome}
-                  onChange={(e) => setNome(e.target.value)}
-                  placeholder="Ex: Lista Semanal"
-                  required
-                />
-              </Form.Group>
-              <Form.Group className="mb-3">
-                <Form.Label>Descrição <span className="text-muted">(opcional)</span></Form.Label>
-                <Form.Control
-                  as="textarea"
-                  rows={2}
-                  value={descricao}
-                  onChange={(e) => setDescricao(e.target.value)}
-                  placeholder="Ex: Lista de itens para reposição semanal"
-                />
-              </Form.Group>
-              <Form.Group>
-                <Form.Label>Área <span className="text-muted">(opcional)</span></Form.Label>
-                <Form.Select value={areaIdCriar} onChange={(e) => setAreaIdCriar(e.target.value ? Number(e.target.value) : '')}>
-                  <option value="">Sem área</option>
-                  {areas.map((a) => <option key={a.id} value={a.id}>{a.nome}</option>)}
-                </Form.Select>
-              </Form.Group>
+            <Modal.Body style={{ maxHeight: '70vh', overflowY: 'auto' }}>
+              {erroCriar && <Alert variant="danger">{erroCriar}</Alert>}
+              <div className="d-flex flex-wrap gap-2 mb-3" role="group" aria-label="Etapas da nova lista">
+                <Button type="button" disabled={criando} variant={etapaCriar === 'info' ? 'primary' : 'outline-secondary'}
+                  onClick={() => setEtapaCriar('info')}>Informações</Button>
+                <Button type="button" disabled={criando} variant={etapaCriar === 'itens' ? 'primary' : 'outline-secondary'}
+                  onClick={() => setEtapaCriar('itens')}>Itens ({selecaoCriar.length})</Button>
+              </div>
+              <div hidden={etapaCriar !== 'info'}>
+                <Form.Group className="mb-3" controlId="nova-lista-nome">
+                  <Form.Label>Nome</Form.Label>
+                  <Form.Control value={nome} onChange={e => setNome(e.target.value)} placeholder="Ex: Lista Semanal"
+                    disabled={criando} required={etapaCriar === 'info'} />
+                </Form.Group>
+                <Form.Group className="mb-3" controlId="nova-lista-descricao">
+                  <Form.Label>Descrição <span className="text-muted">(opcional)</span></Form.Label>
+                  <Form.Control as="textarea" rows={2} value={descricao} onChange={e => setDescricao(e.target.value)}
+                    disabled={criando} placeholder="Ex: Lista de itens para reposição semanal" />
+                </Form.Group>
+                <Form.Group controlId="nova-lista-area">
+                  <Form.Label>Área <span className="text-muted">(opcional)</span></Form.Label>
+                  <Form.Select value={areaIdCriar} disabled={criando} onChange={e => setAreaIdCriar(e.target.value ? Number(e.target.value) : '')}>
+                    <option value="">Sem área</option>
+                    {areas.map(a => <option key={a.id} value={a.id}>{a.nome}</option>)}
+                  </Form.Select>
+                </Form.Group>
+              </div>
+              {showModalCriar && etapaCriar === 'itens' && <>
+                <Alert variant="info">Selecione os itens iniciais ou crie uma lista vazia.</Alert>
+                {!nome.trim() && <Alert variant="warning">Informe o nome da lista na etapa Informações antes de criar.</Alert>}
+                <CatalogoListaSelector key={contextoCatalogo} contexto={contextoCatalogo}
+                  selecao={selecaoCriar} onChange={setSelecaoCriar} disabled={criando} />
+              </>}
             </Modal.Body>
             <Modal.Footer>
-              <Button variant="secondary" onClick={() => { setShowModalCriar(false); setNome(''); setDescricao(''); setAreaIdCriar(''); }}>
-                Cancelar
-              </Button>
-              <Button variant="primary" type="submit">
-                Criar
+              <Button type="button" variant="secondary" disabled={criando} onClick={fecharCriar}>Cancelar</Button>
+              {etapaCriar === 'info' && <Button type="button" variant="outline-primary" disabled={criando} onClick={() => setEtapaCriar('itens')}>Selecionar itens</Button>}
+              <Button variant="primary" type="submit" disabled={criando || !nome.trim() || !selecaoCatalogoValida(selecaoCriar)}>
+                {criando ? <Spinner size="sm" animation="border" /> : 'Criar lista (' + selecaoCriar.length + ' itens)'}
               </Button>
             </Modal.Footer>
           </Form>
