@@ -1,0 +1,85 @@
+name: Homologacao catalogo listas 162
+on:
+  push:
+    branches:
+      - feature/listas-catalogo-unificado
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: catalogo-162-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verificacao:
+    if: github.ref == 'refs/heads/feature/listas-catalogo-unificado'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: kaizen_test
+          POSTGRES_PASSWORD: kaizen_local_only
+          POSTGRES_DB: kaizen_catalogo_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U kaizen_test -d kaizen_catalogo_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      CI: 'true'
+      DATABASE_URL: postgresql://kaizen_test:kaizen_local_only@127.0.0.1:5432/kaizen_catalogo_test
+      TEST_DATABASE_URL: postgresql://kaizen_test:kaizen_local_only@127.0.0.1:5432/kaizen_catalogo_test
+      JWT_SECRET: synthetic-ci-catalogo-162-only
+      INTERVALO_LEMBRETE_ENABLED: 'false'
+      NEXT_PUBLIC_API_URL: /api
+      INTERNAL_API_URL: http://127.0.0.1:3035
+      PORT: '3035'
+      NEXT_TELEMETRY_DISABLED: '1'
+      REQUIRE_DB_INTEGRATION: '1'
+    steps:
+      - name: Checkout do SHA de homologacao
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Node fixado
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.2'
+      - name: npm e instalacao limpa
+        run: |
+          npm install --global npm@11.7.0
+          node --version
+          npm --version
+          npm ci --include=dev
+      - name: Build shared
+        run: npm run build --workspace=shared
+      - name: Migracoes do banco descartavel
+        run: npm exec --workspace=api -- prisma migrate deploy
+      - name: Testes focais API com PostgreSQL
+        run: npm run test --workspace=api -- --runInBand catalogo-listas catalogo-lista
+      - name: Regressao API
+        if: success()
+        run: npm run test --workspace=api -- --runInBand
+      - name: Testes web
+        if: ${{ !cancelled() }}
+        run: npm run test --workspace=web
+      - name: Lint sem modificar fontes
+        if: ${{ !cancelled() }}
+        run: |
+          (cd apps/api && ../../node_modules/.bin/eslint '{src,test}/**/*.ts')
+          npm run lint --workspace=web
+      - name: Build API
+        if: ${{ !cancelled() }}
+        run: npm run build --workspace=api
+      - name: Build Web
+        if: ${{ !cancelled() }}
+        run: npm run build --workspace=web
+      - name: Auditoria dependencias de producao
+        if: ${{ !cancelled() }}
+        run: npm audit --omit=dev --audit-level=high
+      - name: Conferir alteracoes inesperadas
+        if: ${{ !cancelled() }}
+        run: git diff --stat
