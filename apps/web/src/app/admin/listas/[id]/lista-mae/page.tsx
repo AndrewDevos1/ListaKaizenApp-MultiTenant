@@ -147,11 +147,15 @@ export default function ListaMaePage() {
   const [catalogError, setCatalogError] = useState('');
   const [catalogMessage, setCatalogMessage] = useState('');
   const catalogBusy = useRef(false);
+  const contextoSelecaoRef = useRef<string | null>(null);
+  const contextoListaRef = useRef<string | null>(null);
   useEffect(() => {
     setShowCatalog(false);
     setCatalogSelected([]);
     setCatalogError('');
     setCatalogMessage('');
+    contextoSelecaoRef.current = null;
+    contextoListaRef.current = null;
   }, [contextoCatalogo]);
 
   // Copiar/Mover
@@ -184,7 +188,7 @@ export default function ListaMaePage() {
     try {
       setLoading(true);
       const { data } = await api.get(`/v1/listas/${listaId}/lista-mae`);
-      if (contextoRef.current === contexto) setLista(data);
+      if (contextoRef.current === contexto) { contextoListaRef.current = contexto; setLista(data); }
     } catch {
       if (contextoRef.current === contexto) setError('Erro ao carregar lista');
     } finally {
@@ -269,6 +273,7 @@ export default function ListaMaePage() {
   // ── Inline nome edit ──────────────────────────────────────────────────
 
   const startEditNome = (ref: ItemRef) => {
+    if (ref.item.fornecedor) { setError('Edite o nome deste item no catálogo do fornecedor.'); return; }
     setEditingId(ref.id);
     setEditNome(ref.item.nome);
     setTimeout(() => inlineInputRef.current?.focus(), 0);
@@ -416,6 +421,8 @@ export default function ListaMaePage() {
   // ── Buscar no catálogo ──────────────────────────────────────────────────
 
   const abrirCatalogo = () => {
+    if (catalogBusy.current || contextoListaRef.current !== contextoRef.current) return;
+    contextoSelecaoRef.current = contextoRef.current;
     setCatalogSelected([]);
     setCatalogError('');
     setCatalogMessage('');
@@ -423,7 +430,7 @@ export default function ListaMaePage() {
   };
 
   const addFromCatalog = async () => {
-    if (catalogBusy.current || !catalogSelected.length || !selecaoCatalogoValida(catalogSelected)) return;
+    if (catalogBusy.current || contextoSelecaoRef.current !== contextoRef.current || contextoListaRef.current !== contextoRef.current || !catalogSelected.length || !selecaoCatalogoValida(catalogSelected)) return;
     const contexto = contextoRef.current;
     catalogBusy.current = true;
     setAddingCatalog(true);
@@ -551,7 +558,7 @@ export default function ListaMaePage() {
             />
           ) : (
             <div>
-              <span title="Duplo clique para editar">{ref.item.nome}</span>
+              <span title={ref.item.fornecedor ? 'Nome mantido no catálogo do fornecedor' : 'Duplo clique para editar'}>{ref.item.nome}</span>
               <div className="small text-muted">{ref.item.fornecedor?.nome ?? 'Sem fornecedor vinculado'} · {precoCatalogo(ref.item.precoAtual)}{ref.item.precoAtual != null ? ' / ' + ref.item.unidadeMedida : ''}</div>
             </div>
           )}
@@ -960,7 +967,7 @@ export default function ListaMaePage() {
         </Modal.Header>
         <Modal.Body>
           {catalogError && <Alert variant="danger">{catalogError}</Alert>}
-          {showCatalog && <CatalogoListaSelector key={contextoCatalogo} contexto={contextoCatalogo}
+          {showCatalog && contextoSelecaoRef.current === contextoCatalogo && <CatalogoListaSelector key={contextoCatalogo} contexto={contextoCatalogo}
             selecao={catalogSelected} onChange={setCatalogSelected} disabled={addingCatalog}
             idsIncluidos={lista.itensRef.map(ref => ref.itemId)} />}
         </Modal.Body>

@@ -51,8 +51,12 @@ export class ListasController {
   @Post('com-catalogo')
   @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
   @ApiOperation({ summary: 'Criar lista e vincular seleção do catálogo atomicamente' })
-  criarComCatalogo(@Body() dto: CriarListaComCatalogoDto, @TenantId() restauranteId: number) {
-    return this.listasService.criarComCatalogo(dto, restauranteId);
+  criarComCatalogo(
+    @Body() dto: CriarListaComCatalogoDto,
+    @TenantId() restauranteId: number,
+    @CurrentUser('id') usuarioId: number,
+  ) {
+    return this.listasService.criarComCatalogo(dto, restauranteId, usuarioId);
   }
 
   @Get()

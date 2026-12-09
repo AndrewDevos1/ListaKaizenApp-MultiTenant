@@ -6,6 +6,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { Prisma, StatusSubmissao } from '@prisma/client';
+import { createHash } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateListaDto } from './dto/create-lista.dto';
 import { CriarListaComCatalogoDto, ItemSelecionadoCatalogoDto } from './dto/catalogo-lista.dto';
@@ -162,12 +163,37 @@ export class ListasService {
     throw error;
   }
 
-  async criarComCatalogo(dto: CriarListaComCatalogoDto, restauranteId: number) {
-    const { itens, colaboradorIds, nome, descricao, areaId } = dto;
-    if (!nome.trim()) throw new BadRequestException('Nome da lista obrigatório');
-    const colaboradores = [...new Set(colaboradorIds ?? [])];
+  async criarComCatalogo(dto: CriarListaComCatalogoDto, restauranteId: number, usuarioId: number) {
+    const { itens, colaboradorIds, nome, descricao, areaId, chaveIdempotencia } = dto;
+    if (!nome.trim() || !Array.isArray(itens) || !Number.isSafeInteger(usuarioId) || usuarioId < 1 ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(chaveIdempotencia)) {
+      throw new BadRequestException('Dados da criação da lista inválidos');
+    }
+    const colaboradores = [...new Set(colaboradorIds ?? [])].sort((a, b) => a - b);
+    const payloadHash = createHash('sha256').update(JSON.stringify({
+      nome, descricao: descricao ?? null, areaId: areaId ?? null, colaboradores,
+      itens: itens.map(({ itemId, quantidadeMinima }) => ({ itemId, quantidadeMinima })).sort((a, b) => a.itemId - b.itemId),
+    })).digest('hex');
     try {
       return await this.prisma.$transaction(async (tx) => {
+        // Serialize creation retries by tenant, actor and UUID. READ COMMITTED
+        // ensures the lookup after acquiring the lock sees the previous commit.
+        const chaveLock = 'catalogo-lista:' + restauranteId + ':' + usuarioId + ':' + chaveIdempotencia;
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(82::int, hashtext(${chaveLock}))`;
+        const anterior = await tx.appLog.findFirst({
+          where: { restauranteId, usuarioId, acao: 'CRIAR_LISTA_CATALOGO', detalhes: { path: ['chaveIdempotencia'], equals: chaveIdempotencia } },
+          select: { entidadeId: true, detalhes: true },
+        });
+        if (anterior) {
+          if ((anterior.detalhes as Prisma.JsonObject | null)?.payloadHash !== payloadHash) {
+            throw new ConflictException('Esta tentativa já criou uma lista com outros dados. Confira a lista antes de iniciar nova criação.');
+          }
+          const existente = anterior.entidadeId && await tx.lista.findFirst({
+            where: { id: anterior.entidadeId, restauranteId, deletado: false },
+          });
+          if (!existente) throw new ConflictException('Esta tentativa já criou uma lista que não está mais disponível.');
+          return existente;
+        }
         await this.validarCatalogo(tx, itens, restauranteId);
         if (areaId != null && !await tx.area.findFirst({ where: { id: areaId, restauranteId }, select: { id: true } })) {
           throw new NotFoundException('Área não encontrada');
@@ -182,8 +208,13 @@ export class ListasService {
         if (itens.length) await tx.listaItemRef.createMany({
           data: itens.map(({ itemId, quantidadeMinima }) => ({ listaId: lista.id, itemId, quantidadeMinima })),
         });
+        // Audit + retry marker are committed together with the list.
+        await tx.appLog.create({ data: {
+          restauranteId, usuarioId, acao: 'CRIAR_LISTA_CATALOGO', entidade: 'Lista', entidadeId: lista.id,
+          detalhes: { chaveIdempotencia, payloadHash },
+        } });
         return lista;
-      }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+      }, { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted });
     } catch (error) { return this.conflitoCatalogo(error); }
   }
 
@@ -965,6 +996,9 @@ export class ListasService {
 
     // Se o nome mudou, encontra ou cria o item de destino
     if (dto.nome && dto.nome !== itemRef.item.nome) {
+      if (itemRef.item.fornecedorId != null) {
+        throw new BadRequestException('Item vinculado a fornecedor: edite o nome no catálogo do fornecedor, não na lista.');
+      }
       const unidade = dto.unidadeMedida ?? itemRef.item.unidadeMedida;
       let targetItem = await this.prisma.item.findFirst({
         where: { nome: { equals: dto.nome, mode: 'insensitive' }, restauranteId },

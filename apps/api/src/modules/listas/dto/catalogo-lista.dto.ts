@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsInt, IsNumber, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsInt, IsNumber, IsUUID, Min, ValidateNested } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { CreateListaDto } from './create-lista.dto';
 
@@ -25,6 +25,10 @@ export class AdicionarCatalogoListaDto {
 }
 
 export class CriarListaComCatalogoDto extends CreateListaDto {
+  @ApiProperty({ description: 'Chave UUID v4 mantida nas tentativas da mesma criação' })
+  @IsUUID('4')
+  chaveIdempotencia: string;
+
   @ApiProperty({ type: [ItemSelecionadoCatalogoDto] })
   @IsArray()
   @ArrayMaxSize(200)

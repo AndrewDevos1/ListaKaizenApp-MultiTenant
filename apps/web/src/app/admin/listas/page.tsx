@@ -103,6 +103,8 @@ export default function ListasPage() {
   const [criando, setCriando] = useState(false);
   const [erroCriar, setErroCriar] = useState('');
   const criandoRef = useRef(false);
+  const chaveCriacaoRef = useRef<string | null>(null);
+  const contextoCriacaoRef = useRef<string | null>(null);
   useEffect(() => {
     setShowModalCriar(false);
     setNome('');
@@ -111,6 +113,8 @@ export default function ListasPage() {
     setSelecaoCriar([]);
     setEtapaCriar('info');
     setErroCriar('');
+    chaveCriacaoRef.current = null;
+    contextoCriacaoRef.current = null;
   }, [contextoCatalogo]);
 
   // Modal editar
@@ -249,6 +253,12 @@ export default function ListasPage() {
       : grupos.find((grupo) => grupo.id === grupoEdicaoId) || null;
 
   // Criar: a seleção inicial é gravada na mesma transação que a lista.
+  const abrirCriar = () => {
+    if (criandoRef.current) return;
+    contextoCriacaoRef.current = contextoRef.current;
+    chaveCriacaoRef.current = null;
+    setShowModalCriar(true);
+  };
   const fecharCriar = () => {
     if (criandoRef.current) return;
     setShowModalCriar(false);
@@ -258,17 +268,21 @@ export default function ListasPage() {
     setSelecaoCriar([]);
     setEtapaCriar('info');
     setErroCriar('');
+    chaveCriacaoRef.current = null;
+    contextoCriacaoRef.current = null;
   };
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
-    if (criandoRef.current || !nome.trim() || !selecaoCatalogoValida(selecaoCriar)) return;
+    if (criandoRef.current || contextoCriacaoRef.current !== contextoRef.current || !nome.trim() || !selecaoCatalogoValida(selecaoCriar)) return;
     const contexto = contextoRef.current;
     criandoRef.current = true;
     setCriando(true);
     setErroCriar('');
     setError('');
     try {
+      chaveCriacaoRef.current ??= crypto.randomUUID();
       await api.post('/v1/listas/com-catalogo', {
+        chaveIdempotencia: chaveCriacaoRef.current,
         nome: nome.trim(),
         descricao: descricao || undefined,
         areaId: areaIdCriar || undefined,
@@ -738,7 +752,7 @@ export default function ListasPage() {
             <Button variant="outline-primary" onClick={abrirCriarPorCsv}>
               <FaUpload className="me-1" /> Nova por CSV
             </Button>
-            <Button variant="primary" onClick={() => setShowModalCriar(true)}>
+            <Button variant="primary" onClick={abrirCriar}>
               <FaPlus /> Nova Lista
             </Button>
           </div>
@@ -780,7 +794,7 @@ export default function ListasPage() {
         <div className={styles.listsGrid}>
           <div
             className={`${styles.listCard} ${styles.cardCriar}`}
-            onClick={() => setShowModalCriar(true)}
+            onClick={abrirCriar}
           >
             <div className={styles.criarContent}>
               <div className={styles.criarIcon}>
@@ -981,7 +995,7 @@ export default function ListasPage() {
                   </Form.Select>
                 </Form.Group>
               </div>
-              {showModalCriar && etapaCriar === 'itens' && <>
+              {showModalCriar && contextoCriacaoRef.current === contextoCatalogo && etapaCriar === 'itens' && <>
                 <Alert variant="info">Selecione os itens iniciais ou crie uma lista vazia.</Alert>
                 {!nome.trim() && <Alert variant="warning">Informe o nome da lista na etapa Informações antes de criar.</Alert>}
                 <CatalogoListaSelector key={contextoCatalogo} contexto={contextoCatalogo}
