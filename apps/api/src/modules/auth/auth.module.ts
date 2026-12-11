@@ -6,6 +6,7 @@ import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { ConvitesModule } from '../convites/convites.module';
+import { EmailModule } from '../email/email.module';
 import { RolesGuard } from '../../common/guards';
 import { SuperAdminTenantGuard } from '../almoxarifado/super-admin-tenant.guard';
 
@@ -22,6 +23,7 @@ import { SuperAdminTenantGuard } from '../almoxarifado/super-admin-tenant.guard'
       }),
     }),
     ConvitesModule,
+    EmailModule,
   ],
   controllers: [AuthController],
   providers: [AuthService, JwtStrategy, RolesGuard, SuperAdminTenantGuard],

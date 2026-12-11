@@ -1,4 +1,4 @@
-import { Controller, Post, Get, Put, Delete, Body, UseGuards, BadRequestException, ForbiddenException, HttpCode } from '@nestjs/common';
+import { Controller, Post, Get, Put, Delete, Body, Req, UseGuards, BadRequestException, ForbiddenException, HttpCode, Header } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { UserRole } from '@prisma/client';
@@ -28,6 +28,44 @@ export class AuthController {
   @ApiOperation({ summary: 'Login' })
   login(@Body() dto: LoginDto) {
     return this.authService.login(dto);
+  }
+
+  @Post('forgot-password')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  forgotPassword(@Body() body: { email: string }, @Req() request: { ip: string }) {
+    return this.authService.forgotPassword(body?.email, request.ip);
+  }
+
+  @Post('reset-password')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @Header('Referrer-Policy', 'no-referrer')
+  resetPassword(@Body() body: { token: string; newPassword: string }) {
+    return this.authService.resetPassword(body?.token, body?.newPassword);
+  }
+
+  @Post('email/change')
+  @UseGuards(AuthGuard('jwt'))
+  @Header('Cache-Control', 'no-store')
+  requestEmailChange(@CurrentUser() user: any, @Body() body: { email: string; senhaAtual: string }) {
+    return this.authService.requestEmailChange(user.id, body?.email, body?.senhaAtual, user.impersonating);
+  }
+
+  @Post('email/request-verification')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  requestVerification(@Body() body: { email: string }, @Req() request: { ip: string }) {
+    return this.authService.requestVerification(body?.email, request.ip);
+  }
+
+  // Unverified accounts cannot obtain a JWT; use public request-verification.
+
+  @Post('email/verify')
+  @Header('Cache-Control', 'no-store')
+  @Header('Referrer-Policy', 'no-referrer')
+  verifyEmail(@Body() body: { token: string }) {
+    return this.authService.verifyEmail(body?.token);
   }
 
   @Post('impersonation/start')
@@ -70,10 +108,10 @@ export class AuthController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Atualizar perfil do usuário logado' })
   updateProfile(
-    @CurrentUser('id') userId: number,
+    @CurrentUser() user: any,
     @Body() dto: UpdateProfileDto,
   ) {
-    return this.authService.updateProfile(userId, dto);
+    return this.authService.updateProfile(user.id, dto, user.impersonating);
   }
 
   @Put('avatar')
@@ -100,10 +138,10 @@ export class AuthController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Trocar senha' })
   changePassword(
-    @CurrentUser('id') userId: number,
+    @CurrentUser() user: any,
     @Body() dto: ChangePasswordDto,
   ) {
-    return this.authService.changePassword(userId, dto);
+    return this.authService.changePassword(user.id, dto, user.impersonating);
   }
 
   @Get('navbar-layout')

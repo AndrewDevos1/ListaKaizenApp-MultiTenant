@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ConflictException } from '@nestjs/common';
+import { Injectable, NotFoundException, ConflictException, BadRequestException } from '@nestjs/common';
 import { Prisma, UserRole } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import { randomBytes } from 'crypto';
@@ -84,11 +84,11 @@ export class UsuariosService {
   }
 
   async update(id: number, restauranteId: number, dto: UpdateUsuarioDto) {
+    if (dto.email !== undefined) throw new BadRequestException('Alteração direta de e-mail indisponível');
     await this.findUsuarioOrFail(id, restauranteId);
 
     const data: any = {};
     if (dto.nome !== undefined) data.nome = dto.nome;
-    if (dto.email !== undefined) data.email = dto.email;
     if (dto.username !== undefined) data.username = dto.username;
     if (dto.role !== undefined) data.role = dto.role;
 
@@ -162,10 +162,22 @@ export class UsuariosService {
     });
   }
 
+  private async rotatePassword(id: number, hashed: string) {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.usuario.update({ where: { id }, data: { senha: hashed, credentialVersion: { increment: 1 } } });
+      const now = new Date();
+      await tx.credentialToken.updateMany({ where: { userId: id, consumedAt: null }, data: { consumedAt: now } });
+      await tx.impersonationSession.updateMany({
+        where: { OR: [{ operatorId: id }, { targetUserId: id }], endedAt: null, revokedAt: null },
+        data: { revokedAt: now },
+      });
+    });
+  }
+
   async alterarSenha(id: number, restauranteId: number, dto: AlterarSenhaDto) {
     await this.findUsuarioOrFail(id, restauranteId);
     const hashed = await bcrypt.hash(dto.novaSenha, 10);
-    await this.prisma.usuario.update({ where: { id }, data: { senha: hashed } });
+    await this.rotatePassword(id, hashed);
     return { message: 'Senha alterada com sucesso' };
   }
 
@@ -173,7 +185,7 @@ export class UsuariosService {
     await this.findUsuarioOrFail(id, restauranteId);
     const novaSenha = randomBytes(24).toString('base64url');
     const hashed = await bcrypt.hash(novaSenha, 10);
-    await this.prisma.usuario.update({ where: { id }, data: { senha: hashed } });
+    await this.rotatePassword(id, hashed);
     return { novaSenha };
   }
 

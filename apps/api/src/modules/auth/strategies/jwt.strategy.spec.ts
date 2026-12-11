@@ -41,6 +41,24 @@ describe('impersonation target revalidation', () => {
     await expect(strategy.validate(payload)).rejects.toBeInstanceOf(UnauthorizedException);
   });
 
+  it('rejects stale and legacy JWTs after credential rotation', async () => {
+    target.credentialVersion = 2;
+    await expect(strategy.validate({ ...payload, credentialVersion: 1 })).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(strategy.validate(payload)).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(strategy.validate({ ...payload, credentialVersion: 2, operatorCredentialVersion: 1 })).rejects.toBeInstanceOf(UnauthorizedException);
+    operator.credentialVersion = 2;
+    await expect(strategy.validate({ ...payload, credentialVersion: 2, operatorCredentialVersion: 1 })).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(strategy.validate({ ...payload, credentialVersion: 2, operatorCredentialVersion: 2 })).resolves.toMatchObject({ impersonating: true });
+  });
+
+  it('rejects existing JWT for unverified new account; preserves legacy', async () => {
+    target.emailVerificationRequired = true;
+    target.emailVerifiedAt = null;
+    await expect(strategy.validate(payload)).rejects.toBeInstanceOf(UnauthorizedException);
+    target.emailVerificationRequired = false;
+    await expect(strategy.validate(payload)).resolves.toMatchObject({ id: 2 });
+  });
+
   it('preserves ordinary SUPER_ADMIN without tenant', async () => {
     Object.assign(target, { role: 'SUPER_ADMIN', restauranteId: null });
     await expect(strategy.validate({ ...payload, impersonationSessionId: undefined, operatorId: undefined })).resolves.toMatchObject({ role: 'SUPER_ADMIN', impersonating: false });

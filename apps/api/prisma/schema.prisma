@@ -1,5 +1,6 @@
 generator client {
   provider = "prisma-client-js"
+  engineType = "binary"
 }
 
 datasource db {
@@ -193,12 +194,60 @@ model Restaurante {
   @@map("restaurantes")
 }
 
+model CredentialToken {
+  id Int @id @default(autoincrement())
+  userId Int @map("user_id")
+  user Usuario @relation(fields: [userId], references: [id], onDelete: Cascade)
+  digest String @unique
+  purpose String
+  email String
+  credentialVersion Int @map("credential_version")
+  expiresAt DateTime @map("expires_at")
+  consumedAt DateTime? @map("consumed_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  outbox AuthEmailOutbox?
+  @@index([userId, purpose])
+  @@map("credential_tokens")
+}
+
+model AuthEmailOutbox {
+  id Int @id @default(autoincrement())
+  tokenId Int @unique @map("token_id")
+  token CredentialToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+  userId Int @map("user_id")
+  user Usuario @relation(fields: [userId], references: [id], onDelete: Cascade)
+  ciphertext String
+  address String
+  subject String
+  path String
+  origin String
+  deliveredAt DateTime? @map("delivered_at")
+  failedAt DateTime? @map("failed_at")
+  attempts Int @default(0)
+  nextAttemptAt DateTime? @map("next_attempt_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  @@index([userId, id])
+  @@map("auth_email_outbox")
+}
+
+model AuthRateLimit {
+  key String @id
+  count Int @default(0)
+  windowStart DateTime @map("window_start")
+  @@map("auth_rate_limits")
+}
+
 model Usuario {
   id            Int      @id @default(autoincrement())
   nome          String
   email         String   @unique
   username      String?  @unique
   senha         String
+  credentialVersion Int @default(0) @map("credential_version")
+  emailVerifiedAt DateTime? @map("email_verified_at")
+  emailVerificationRequired Boolean @default(false) @map("email_verification_required")
+  credentialTokens CredentialToken[]
+  authEmailOutbox AuthEmailOutbox[]
   role          UserRole @default(COLLABORATOR)
   aprovado      Boolean  @default(false)
   ativo         Boolean  @default(true)

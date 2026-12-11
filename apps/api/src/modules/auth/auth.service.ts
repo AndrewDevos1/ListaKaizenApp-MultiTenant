@@ -5,10 +5,14 @@ import {
   BadRequestException,
   ForbiddenException,
   NotFoundException,
+  Logger,
 } from '@nestjs/common';
 import { Prisma, UserRole } from '@prisma/client';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
+import { randomBytes, createHash } from 'crypto';
+import { EmailService } from '../email/email.service';
+import { AuthEmailOutboxService } from '../email/auth-email-outbox.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
@@ -30,6 +34,8 @@ export class AuthService {
   constructor(
     private prisma: PrismaService,
     private jwtService: JwtService,
+    private emailService?: EmailService,
+    private outbox?: AuthEmailOutboxService,
   ) {}
 
   private createDefaultNavbarLayoutMap(): NavbarLayoutMap {
@@ -141,10 +147,16 @@ export class AuthService {
   }
 
   async register(dto: RegisterDto) {
+    this.validatePassword(dto.senha);
     const senha = await bcrypt.hash(dto.senha, 10);
+    const origin = this.origin();
+    try { this.emailService?.assertConfigured?.(); } catch { throw new BadRequestException('Envio de credenciais indisponível'); }
+    if (!this.outbox) throw new BadRequestException('Envio de credenciais indisponível');
+    const token = randomBytes(32).toString('hex');
+    const ciphertext = this.outbox.encrypt(token);
 
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      const result = await this.prisma.$transaction(async (tx) => {
         let convite: { restauranteId: number | null; role: UserRole } | null = null;
         let conviteFornecedor: { id: number; fornecedorId: number; restauranteId: number } | null = null;
         if (dto.conviteFornecedorToken) {
@@ -188,6 +200,7 @@ export class AuthService {
             email: dto.email,
             username: dto.username,
             senha,
+            emailVerificationRequired: true,
             restauranteId: conviteFornecedor?.restauranteId ?? convite?.restauranteId ?? null,
             ...(conviteFornecedor ? { role: UserRole.SUPPLIER, aprovado: false } : convite ? { role: convite.role, aprovado: true } : {}),
           },
@@ -196,6 +209,15 @@ export class AuthService {
           const acesso = await tx.fornecedorAcesso.create({ data: { usuarioId: user.id, fornecedorId: conviteFornecedor.fornecedorId, conviteId: conviteFornecedor.id, restauranteId: conviteFornecedor.restauranteId } });
           await tx.appLog.create({ data: { acao: 'FORNECEDOR_CONVITE_CONSUMIDO', entidade: 'FornecedorAcesso', entidadeId: acesso.id, restauranteId: conviteFornecedor.restauranteId, usuarioId: user.id, detalhes: { fornecedorId: conviteFornecedor.fornecedorId, conviteId: conviteFornecedor.id } } });
         }
+        const candidate = await tx.credentialToken.create({ data: {
+          userId: user.id, purpose: 'EMAIL_VERIFY', email: user.email,
+          credentialVersion: user.credentialVersion, digest: this.digest(token),
+          expiresAt: new Date(Date.now() + 24 * 60 * 60_000),
+        } });
+        await tx.authEmailOutbox.create({ data: {
+          tokenId: candidate.id, userId: user.id, ciphertext, address: user.email,
+          subject: 'Confirme seu e-mail', path: '/verify-email', origin,
+        } });
 
         return {
           message: convite
@@ -204,6 +226,9 @@ export class AuthService {
           user: { id: user.id, nome: user.nome, email: user.email },
         };
       });
+      // Delivery starts only after commit; the durable outbox survives process death.
+      void this.outbox.drain();
+      return result;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         throw new BadRequestException('Cadastro requer convite válido');
@@ -238,12 +263,14 @@ export class AuthService {
     if (!passwordValid) {
       throw new UnauthorizedException('Credenciais inválidas');
     }
+    if (user.emailVerificationRequired && !user.emailVerifiedAt) throw new UnauthorizedException('Confirme seu e-mail antes de entrar');
 
     const payload = {
       sub: user.id,
       email: user.email,
       role: user.role,
       restauranteId: user.restauranteId,
+      credentialVersion: user.credentialVersion,
     };
 
     return {
@@ -269,10 +296,10 @@ export class AuthService {
     };
   }
 
-  private authResponse(user: { id: number; nome: string; email: string; role: UserRole; restauranteId: number | null; avatarUrl: string | null }, extras: Record<string, unknown> = {}) {
+  private authResponse(user: { id: number; nome: string; email: string; role: UserRole; restauranteId: number | null; avatarUrl: string | null; credentialVersion: number }, extras: Record<string, unknown> = {}) {
     return {
       accessToken: this.jwtService.sign(
-        { sub: user.id, email: user.email, role: user.role, restauranteId: user.restauranteId, ...extras },
+        { sub: user.id, email: user.email, role: user.role, restauranteId: user.restauranteId, credentialVersion: user.credentialVersion, ...extras },
         extras.impersonationSessionId ? { expiresIn: '15m' } : undefined,
       ),
       user: { id: user.id, nome: user.nome, email: user.email, role: user.role, restauranteId: user.restauranteId, avatarUrl: user.avatarUrl, impersonating: Boolean(extras.impersonationSessionId) },
@@ -287,11 +314,11 @@ export class AuthService {
         tx.usuario.findFirst({ where: { id: targetUserId, restauranteId, ativo: true, aprovado: true } }),
       ]);
       if (!operator || operator.role !== UserRole.SUPER_ADMIN || !operator.ativo || !operator.aprovado) throw new ForbiddenException('Apenas SUPER_ADMIN ativo pode personificar');
-      if (!target || (target.role !== UserRole.ADMIN && target.role !== UserRole.COLLABORATOR)) throw new NotFoundException('Usuário alvo não encontrado');
+      if (!target || (target.role !== UserRole.ADMIN && target.role !== UserRole.COLLABORATOR) || (target.emailVerificationRequired && !target.emailVerifiedAt)) throw new NotFoundException('Usuário alvo não encontrado');
       const expiresAt = new Date(Date.now() + 15 * 60_000);
       const session = await tx.impersonationSession.create({ data: { operatorId, targetUserId, restauranteId, expiresAt } });
       await tx.appLog.create({ data: { acao: 'IMPERSONATION_STARTED', entidade: 'ImpersonationSession', entidadeId: session.id, restauranteId, usuarioId: operatorId, detalhes: { targetUserId } } });
-      return this.authResponse(target, { impersonationSessionId: session.id, operatorId });
+      return this.authResponse(target, { impersonationSessionId: session.id, operatorId, operatorCredentialVersion: operator.credentialVersion });
     });
   }
 
@@ -328,7 +355,7 @@ export class AuthService {
     if (!user) {
       throw new UnauthorizedException('Usuário não encontrado');
     }
-    if (!user.ativo || !user.aprovado) throw new UnauthorizedException('Usuário sem acesso');
+    if (!user.ativo || !user.aprovado || (user.emailVerificationRequired && !user.emailVerifiedAt)) throw new UnauthorizedException('Usuário sem acesso');
     if (user.role === UserRole.SUPPLIER && (!user.restauranteId || !await this.prisma.fornecedorAcesso.findFirst({ where: { usuarioId: user.id, restauranteId: user.restauranteId, status: 'APROVADO', fornecedor: { ativo: true, restauranteId: user.restauranteId } }, select: { id: true } }))) {
       throw new UnauthorizedException('Acesso de fornecedor inválido');
     }
@@ -337,6 +364,8 @@ export class AuthService {
       id: user.id,
       nome: user.nome,
       email: user.email,
+      emailVerifiedAt: user.emailVerifiedAt ?? null,
+      emailVerificationRequired: user.emailVerificationRequired,
       username: user.username,
       role: user.role,
       aprovado: user.aprovado,
@@ -356,15 +385,172 @@ export class AuthService {
     };
   }
 
-  async updateProfile(userId: number, dto: UpdateProfileDto) {
+  private origin(): string {
+    const raw = process.env.AUTH_PUBLIC_ORIGIN;
+    if (!raw) throw new BadRequestException('Envio de credenciais indisponível');
+    try {
+      const url = new URL(raw);
+      if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash) throw Error();
+      return url.origin;
+    } catch {
+      throw new BadRequestException('Envio de credenciais indisponível');
+    }
+  }
+
+  private digest(token: string): string {
+    return createHash('sha256').update(token).digest('hex');
+  }
+
+  private validatePassword(password: string): void {
+    if (typeof password !== 'string' || password.length < 6 || Buffer.byteLength(password, 'utf8') > 72) {
+      throw new BadRequestException('Senha deve ter pelo menos 6 caracteres e até 72 bytes');
+    }
+  }
+
+  // Persistent counters are updated atomically; each key gets a rolling window.
+  private async allow(key: string, maximum: number, durationMs: number): Promise<boolean> {
+    const now = new Date();
+    const cutoff = new Date(now.getTime() - durationMs);
+    if (key === 'forgot:global' || key === 'verify-request:global') {
+      // Retain one full day of windows; avoid unbounded storage for arbitrary IPs/addresses.
+      try { await this.prisma.$executeRaw`DELETE FROM "auth_rate_limits" WHERE "window_start" < ${cutoff}`; } catch { /* Cleanup failure must not prevent rate limiting or issuance. */ }
+    }
+    const rows = await this.prisma.$queryRaw<{ count: number }[]>`
+      INSERT INTO "auth_rate_limits" ("key", "count", "window_start") VALUES (${key}, 1, ${now})
+      ON CONFLICT ("key") DO UPDATE SET
+        "count" = CASE WHEN "auth_rate_limits"."window_start" < ${cutoff} THEN 1 ELSE "auth_rate_limits"."count" + 1 END,
+        "window_start" = CASE WHEN "auth_rate_limits"."window_start" < ${cutoff} THEN ${now} ELSE "auth_rate_limits"."window_start" END
+      RETURNING "count"`;
+    return rows[0].count <= maximum;
+  }
+
+  private async issueToken(user: { id: number; email: string; credentialVersion: number }, purpose: string, address: string, path: string, subject: string, detachedDelivery = false, pendingOnly = false): Promise<void> {
+    const origin = this.origin();
+    try { this.emailService?.assertConfigured?.(); } catch { throw new BadRequestException('Envio de credenciais indisponível'); }
+    if (!this.outbox) throw new BadRequestException('Envio de credenciais indisponível');
+    const token = randomBytes(32).toString('hex');
+    const ciphertext = this.outbox.encrypt(token);
+    await this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "usuarios" WHERE "id" = ${user.id} FOR UPDATE`;
+      const current = await tx.usuario.findUnique({ where: { id: user.id } });
+      if (!current?.ativo || current.email !== user.email || current.credentialVersion !== user.credentialVersion || (pendingOnly && (!current.emailVerificationRequired || current.emailVerifiedAt))) throw new BadRequestException('Solicitação expirada');
+      const candidate = await tx.credentialToken.create({ data: { userId: user.id, purpose, email: address, credentialVersion: user.credentialVersion,
+        digest: this.digest(token), expiresAt: new Date(Date.now() + (purpose === 'RESET' ? 30 : 60 * 24) * 60_000) } });
+      await tx.authEmailOutbox.create({ data: { tokenId: candidate.id, userId: user.id, ciphertext, address, subject, path, origin } });
+    });
+    // The committed row survives process death; polling resumes on restart.
+    if (detachedDelivery) { void this.outbox.drain(); return; }
+    await this.outbox.drain();
+  }
+
+  async forgotPassword(email: string, ip: string) {
+    const started = Date.now();
+    const response = { message: 'Se a conta existir, enviaremos instruções.' };
+    if (typeof email !== 'string' || email.length > 254 || typeof ip !== 'string') return response;
+    const key = this.digest(email.trim().toLowerCase());
+    try {
+      const ipAllowed = await this.allow(`forgot:ip:${this.digest(ip)}`, 10, 60 * 60_000);
+      if (ipAllowed && await this.allow(`forgot:address:${key}`, 3, 60 * 60_000)) {
+        const user = await this.prisma.usuario.findUnique({ where: { email } });
+        if (user?.ativo && user.aprovado && await this.allow('forgot:global', 80, 24 * 60 * 60_000)) {
+          await this.issueToken(user, 'RESET', user.email, '/reset-password', 'Redefinição de senha', true);
+        }
+      }
+    } catch { Logger.warn('Password recovery issuance failed', AuthService.name); }
+    // Reduce timing differences without delaying every request more than the provider timeout.
+    const elapsed = Date.now() - started;
+    if (elapsed < 350) await new Promise(resolve => setTimeout(resolve, 350 - elapsed));
+    return response;
+  }
+
+  async requestVerification(email: string, ip: string) {
+    const started = Date.now();
+    const response = { message: 'Se a confirmação estiver pendente, enviaremos instruções.' };
+    try {
+      if (typeof email === 'string' && email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && typeof ip === 'string') {
+        if (await this.allow(`verify-request:ip:${this.digest(ip)}`, 10, 60 * 60_000) &&
+            await this.allow(`verify-request:address:${this.digest(email)}`, 3, 60 * 60_000)) {
+          const user = await this.prisma.usuario.findUnique({ where: { email } });
+          if (user?.ativo && user.emailVerificationRequired && !user.emailVerifiedAt &&
+              await this.allow('verify-request:global', 80, 24 * 60 * 60_000)) {
+            await this.issueToken(user, 'EMAIL_VERIFY', user.email, '/verify-email', 'Confirme seu e-mail', true, true);
+          }
+        }
+      }
+    } catch { Logger.warn('Verification issuance failed', AuthService.name); }
+    const elapsed = Date.now() - started;
+    if (elapsed < 350) await new Promise(resolve => setTimeout(resolve, 350 - elapsed));
+    return response;
+  }
+
+  async requestEmailChange(userId: number, email: string, password: string, impersonating = false) {
+    if (impersonating) throw new ForbiddenException('Credenciais indisponíveis durante personificação');
+    if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new BadRequestException('E-mail inválido');
+    if (!await this.allow(`email-reauth:${userId}`, 10, 60 * 60_000)) throw new UnauthorizedException('Credenciais inválidas');
+    const user = await this.prisma.usuario.findUnique({ where: { id: userId } });
+    if (!user?.ativo || !user.aprovado || !await bcrypt.compare(password || '', user.senha)) throw new UnauthorizedException('Credenciais inválidas');
+    if (email === user.email || await this.prisma.usuario.findUnique({ where: { email } })) throw new BadRequestException('E-mail indisponível');
+    if (!await this.allow(`email-change:${userId}`, 3, 60 * 60_000)) throw new BadRequestException('Tente novamente mais tarde');
+    await this.issueToken(user, 'EMAIL_CHANGE', email, '/verify-email', 'Confirme seu novo e-mail');
+    return { message: 'Verifique o novo e-mail para confirmar a alteração' };
+  }
+
+  // Public requestVerification is the resend path for unverified accounts.
+
+  async verifyEmail(token: string) {
+    if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) throw new BadRequestException('Token inválido ou expirado');
+    const record = await this.prisma.credentialToken.findUnique({ where: { digest: this.digest(token) } });
+    if (!record || !['EMAIL_VERIFY', 'EMAIL_CHANGE'].includes(record.purpose) || record.consumedAt || record.expiresAt <= new Date()) throw new BadRequestException('Token inválido ou expirado');
+    let previous: string | null;
+    try {
+      previous = await this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "usuarios" WHERE "id" = ${record.userId} FOR UPDATE`;
+      const consumed = await tx.credentialToken.updateMany({ where: { id: record.id, consumedAt: null, expiresAt: { gt: new Date() } }, data: { consumedAt: new Date() } });
+      if (consumed.count !== 1) throw new BadRequestException('Token inválido ou expirado');
+      const user = await tx.usuario.findUnique({ where: { id: record.userId } });
+      if (!user?.ativo || (record.purpose === 'EMAIL_CHANGE' && !user.aprovado) || user.credentialVersion !== record.credentialVersion ||
+        (record.purpose === 'EMAIL_VERIFY' && user.email !== record.email)) throw new BadRequestException('Token inválido ou expirado');
+      const changed = await tx.usuario.updateMany({ where: { id: user.id, email: user.email, ativo: true, credentialVersion: record.credentialVersion },
+        data: { ...(record.purpose === 'EMAIL_CHANGE' ? { email: record.email, credentialVersion: { increment: 1 } } : {}), emailVerifiedAt: new Date() } });
+      if (changed.count !== 1) throw new BadRequestException('Token inválido ou expirado');
+      await tx.credentialToken.updateMany({ where: { userId: user.id, consumedAt: null }, data: { consumedAt: new Date() } });
+      if (record.purpose === 'EMAIL_CHANGE') await tx.impersonationSession.updateMany({ where: { OR: [{ operatorId: user.id }, { targetUserId: user.id }], revokedAt: null }, data: { revokedAt: new Date() } });
+      return record.purpose === 'EMAIL_CHANGE' ? user.email : null;
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') throw new BadRequestException('Token inválido ou expirado');
+      throw error;
+    }
+    if (previous) try { await this.emailService?.send(previous, 'E-mail alterado', '<p>Seu endereço de e-mail foi alterado. Se não foi você, contate o suporte.</p>'); } catch { /* committed change stays valid */ }
+    return { message: 'E-mail confirmado com sucesso' };
+  }
+
+  async resetPassword(token: string, password: string) {
+    this.validatePassword(password);
+    if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) throw new BadRequestException('Token inválido ou expirado');
+    const record = await this.prisma.credentialToken.findUnique({ where: { digest: this.digest(token) } });
+    if (!record || record.purpose !== 'RESET' || record.consumedAt || record.expiresAt <= new Date()) throw new BadRequestException('Token inválido ou expirado');
+    const hash = await bcrypt.hash(password, 10);
+    const changed = await this.prisma.$transaction(async tx => {
+      await tx.$queryRaw`SELECT "id" FROM "usuarios" WHERE "id" = ${record.userId} FOR UPDATE`;
+      const consumed = await tx.credentialToken.updateMany({ where: { id: record.id, consumedAt: null, expiresAt: { gt: new Date() } }, data: { consumedAt: new Date() } });
+      if (consumed.count !== 1) throw new BadRequestException('Token inválido ou expirado');
+      const updated = await tx.usuario.updateMany({ where: { id: record.userId, email: record.email, ativo: true, aprovado: true, credentialVersion: record.credentialVersion },
+        data: { senha: hash, credentialVersion: { increment: 1 } } });
+      if (updated.count !== 1) throw new BadRequestException('Token inválido ou expirado');
+      await tx.credentialToken.updateMany({ where: { userId: record.userId, consumedAt: null }, data: { consumedAt: new Date() } });
+      await tx.impersonationSession.updateMany({ where: { OR: [{ operatorId: record.userId }, { targetUserId: record.userId }], revokedAt: null }, data: { revokedAt: new Date() } });
+      return true;
+    });
+    return changed ? { message: 'Senha redefinida com sucesso' } : undefined;
+  }
+
+  async updateProfile(userId: number, dto: UpdateProfileDto, impersonating = false) {
     const user = await this.prisma.usuario.findUnique({ where: { id: userId } });
     if (!user) throw new UnauthorizedException('Usuário não encontrado');
 
-    // Check email uniqueness if changed
-    if (dto.email !== user.email) {
-      const existing = await this.prisma.usuario.findUnique({ where: { email: dto.email } });
-      if (existing) throw new ConflictException('Email já cadastrado');
-    }
+    if (impersonating) throw new ForbiddenException('Credenciais indisponíveis durante personificação');
+    if (dto.email !== user.email) throw new BadRequestException('Use confirmação para alterar e-mail');
 
     // Check username uniqueness if changed
     if (dto.username && dto.username !== user.username) {
@@ -374,7 +560,7 @@ export class AuthService {
 
     const updated = await this.prisma.usuario.update({
       where: { id: userId },
-      data: { nome: dto.nome, email: dto.email, username: dto.username ?? null },
+      data: { nome: dto.nome, username: dto.username ?? null },
     });
 
     return {
@@ -401,7 +587,9 @@ export class AuthService {
     });
   }
 
-  async changePassword(userId: number, dto: ChangePasswordDto) {
+  async changePassword(userId: number, dto: ChangePasswordDto, impersonating = false) {
+    if (impersonating) throw new ForbiddenException('Credenciais indisponíveis durante personificação');
+    this.validatePassword(dto.novaSenha);
     const user = await this.prisma.usuario.findUnique({
       where: { id: userId },
     });
@@ -417,11 +605,14 @@ export class AuthService {
 
     const hashedPassword = await bcrypt.hash(dto.novaSenha, 10);
 
-    await this.prisma.usuario.update({
-      where: { id: userId },
-      data: { senha: hashedPassword },
+    await this.prisma.$transaction(async tx => {
+      const updated = await tx.usuario.updateMany({ where: { id: userId, credentialVersion: user.credentialVersion, ativo: true, aprovado: true },
+        data: { senha: hashedPassword, credentialVersion: { increment: 1 } } });
+      if (updated.count !== 1) throw new UnauthorizedException('Credenciais alteradas');
+      await tx.credentialToken.updateMany({ where: { userId, consumedAt: null }, data: { consumedAt: new Date() } });
+      await tx.impersonationSession.updateMany({ where: { OR: [{ operatorId: userId }, { targetUserId: userId }], revokedAt: null }, data: { revokedAt: new Date() } });
     });
-
+    try { await this.emailService?.send(user.email, 'Senha alterada', '<p>Sua senha foi alterada. Se não foi você, contate o suporte.</p>'); } catch { /* alert failure must not roll back credentials */ }
     return { message: 'Senha alterada com sucesso' };
   }
 }

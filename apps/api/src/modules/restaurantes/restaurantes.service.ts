@@ -146,6 +146,18 @@ export class RestaurantesService {
     });
   }
 
+  private async rotateUsuarioPassword(usuarioId: number, senhaHash: string) {
+    await this.prisma.$transaction(async (tx) => {
+      await tx.usuario.update({ where: { id: usuarioId }, data: { senha: senhaHash, credentialVersion: { increment: 1 } } });
+      const now = new Date();
+      await tx.credentialToken.updateMany({ where: { userId: usuarioId, consumedAt: null }, data: { consumedAt: now } });
+      await tx.impersonationSession.updateMany({
+        where: { OR: [{ operatorId: usuarioId }, { targetUserId: usuarioId }], endedAt: null, revokedAt: null },
+        data: { revokedAt: now },
+      });
+    });
+  }
+
   async alterarSenhaUsuario(
     restauranteId: number,
     usuarioId: number,
@@ -165,10 +177,7 @@ export class RestaurantesService {
     }
 
     const senhaHash = await bcrypt.hash(novaSenha, 10);
-    await this.prisma.usuario.update({
-      where: { id: usuarioId },
-      data: { senha: senhaHash },
-    });
+    await this.rotateUsuarioPassword(usuarioId, senhaHash);
 
     return { message: 'Senha alterada com sucesso' };
   }
@@ -189,10 +198,7 @@ export class RestaurantesService {
 
     const novaSenha = randomBytes(24).toString('base64url');
     const senhaHash = await bcrypt.hash(novaSenha, 10);
-    await this.prisma.usuario.update({
-      where: { id: usuarioId },
-      data: { senha: senhaHash },
-    });
+    await this.rotateUsuarioPassword(usuarioId, senhaHash);
 
     return { novaSenha };
   }
