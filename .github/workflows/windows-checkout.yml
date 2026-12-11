@@ -1,0 +1,41 @@
+name: Windows checkout
+on:
+  pull_request:
+  push:
+    branches: [main, fix/windows-compatibility]
+permissions:
+  contents: read
+jobs:
+  windows-checkout:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Windows paths and clean checkout
+        shell: pwsh
+        run: |
+          @'
+          const { execFileSync } = require('node:child_process');
+          const files = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024 }).split('\0').filter(Boolean);
+          const seen = new Map();
+          const errors = new Set();
+          for (const file of files) {
+            const parts = file.split('/');
+            for (let i = 0; i < parts.length; i++) {
+              const part = parts[i];
+              if (/[<>:"\\|?*\x00-\x1f]|[ .]$/.test(part) || /^(con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³]|conin\$|conout\$)(?:\.|$)/i.test(part)) {
+                errors.add('Invalid Windows path: ' + file);
+              }
+              const prefix = parts.slice(0, i + 1).join('/');
+              const key = prefix.toLowerCase();
+              if (seen.has(key) && seen.get(key) !== prefix) errors.add('Case collision: ' + seen.get(key) + ' / ' + prefix);
+              else seen.set(key, prefix);
+            }
+          }
+          if (errors.size) { console.error([...errors].join('\n')); process.exit(1); }
+          console.log('Validated ' + files.length + ' tracked files');
+          '@ | node -
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $status = git status --porcelain
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ($status) { throw "Checkout not clean: $status" }
