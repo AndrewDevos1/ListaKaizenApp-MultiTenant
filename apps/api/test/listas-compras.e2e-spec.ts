@@ -238,24 +238,30 @@ describeDb('E2E Listas de Compras (API + PostgreSQL descartável)', () => {
       expect(await prisma.submissao.count({ where: { listaId } })).toBe(0);
       return { http: '404/404', efeito: 'quantidadeAtual=0 e 0 submissões' };
     });
-    await rep.step('L2 colaborador', 'tudo acima do mínimo => 422 e nenhuma submissão', async () => {
-      const e = await put(col1, `/collaborator/listas/${listaId}/estoque`, { itens: [{ itemRefId: refIds.tomate, quantidadeAtual: 50 }, { itemRefId: refIds.cebola, quantidadeAtual: 50 }, { itemRefId: refIds.alface, quantidadeAtual: 50 }] });
+    await rep.step('L2 colaborador', 'contagem sem compra conclui sem pedidos e preserva a lista de compras', async () => {
+      const semCompra = await post(adm1, '/listas', { nome: 'Contagem sem compra E2E', colaboradorIds: [col1Id] });
+      expect(semCompra.status).toBe(201);
+      const ref = await post(adm1, `/listas/${semCompra.body.id}/itens`, { itemId: itemIds.tomate, quantidadeMinima: 10 });
+      expect(ref.status).toBe(201);
+      const e = await put(col1, `/collaborator/listas/${semCompra.body.id}/estoque`, { itens: [{ itemRefId: ref.body.id, quantidadeAtual: 50 }] });
       expect(e.status).toBe(200);
-      const s = await post(col1, `/collaborator/listas/${listaId}/submeter`);
-      expect(s.status).toBe(422);
+      const s = await post(col1, `/collaborator/listas/${semCompra.body.id}/submeter`);
+      expect(s.status).toBe(201);
+      expect(s.body.status).toBe(StatusSubmissao.CONCLUIDO_SEM_COMPRA);
+      expect(await prisma.pedido.count({ where: { submissaoId: s.body.id } })).toBe(0);
       expect(await prisma.submissao.count({ where: { listaId } })).toBe(0);
-      return { http: '200/422', efeito: '0 submissões, 0 pedidos' };
+      return { http: '200/201', efeito: 'contagem sem compra concluída sem pedidos; lista principal intacta' };
     });
     await rep.step('L2 colaborador', 'estoque com refs de outra lista => 404 e nada gravado; quantidade negativa => 400', async () => {
       const outra = await prisma.lista.create({ data: { nome: 'Outra lista L1', restauranteId: L1.id } });
       const refOutra = await prisma.listaItemRef.create({ data: { listaId: outra.id, itemId: itemIds.tomate, quantidadeMinima: 1 } });
       const e = await put(col1, `/collaborator/listas/${listaId}/estoque`, { itens: [{ itemRefId: refIds.tomate, quantidadeAtual: 7 }, { itemRefId: refOutra.id, quantidadeAtual: 9 }] });
       expect(e.status).toBe(404);
-      expect((await prisma.listaItemRef.findUnique({ where: { id: refIds.tomate } }))?.quantidadeAtual).toBe(50);
+      expect((await prisma.listaItemRef.findUnique({ where: { id: refIds.tomate } }))?.quantidadeAtual).toBe(0);
       expect((await prisma.listaItemRef.findUnique({ where: { id: refOutra.id } }))?.quantidadeAtual).toBe(0);
       const neg = await put(col1, `/collaborator/listas/${listaId}/estoque`, { itens: [{ itemRefId: refIds.tomate, quantidadeAtual: -5 }] });
       expect(neg.status).toBe(400);
-      expect((await prisma.listaItemRef.findUnique({ where: { id: refIds.tomate } }))?.quantidadeAtual).toBe(50);
+      expect((await prisma.listaItemRef.findUnique({ where: { id: refIds.tomate } }))?.quantidadeAtual).toBe(0);
       return { http: '404/400', efeito: 'nenhuma quantidade alterada nas duas tentativas inválidas' };
     });
     await rep.step('L2 colaborador', 'preenche tomate=4, cebola=5 (= mínimo), alface=2 e submete => pedidos 6 e 12', async () => {
@@ -490,14 +496,14 @@ describeDb('E2E Listas de Compras (API + PostgreSQL descartável)', () => {
       const sem = await get(sup, '/listas');
       const l1 = await get(sup, `/listas?restauranteId=${L1.id}`);
       const l2 = await get(sup, `/listas?restauranteId=${L2.id}`);
-      expect(sem.status).toBe(400);
+      expect(sem.status).toBe(403);
       expect(l1.status).toBe(200);
       expect(l1.body.every((x: any) => x.restauranteId === L1.id)).toBe(true);
       expect(l1.body.map((x: any) => x.id)).toContain(listaId);
       expect(l2.body.map((x: any) => x.id)).not.toContain(listaId);
       const subs = await get(sup, `/admin/submissoes?restauranteId=${L2.id}`);
       expect(subs.body.map((x: any) => x.id)).not.toContain(submissaoId);
-      return { http: '400/200/200/200', efeito: 'sem tenant => 400; com tenant => só dados dele' };
+      return { http: '403/200/200/200', efeito: 'sem tenant => 403 no guard; com tenant => só dados dele' };
     });
     await rep.step('L5 governança', 'flag moduloFuncionarios desligada bloqueia as listas admin e gera AppLog; dados preservados', async () => {
       const antes = await prisma.lista.count({ where: { restauranteId: L2.id } });

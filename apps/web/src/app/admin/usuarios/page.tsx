@@ -675,12 +675,6 @@ function UsuariosInner() {
             }}>
               <FaCopy className="me-1" /> Copiar
             </Button>
-            <Button variant="outline-success" onClick={() => {
-              const texto = encodeURIComponent(`Nova senha de ${resetandoNome}: ${senhaGerada}`);
-              window.open(`https://wa.me/?text=${texto}`, '_blank', 'noopener,noreferrer');
-            }}>
-              <FaWhatsapp className="me-1" /> WhatsApp
-            </Button>
           </div>
         </Modal.Body>
         <Modal.Footer>

@@ -18,7 +18,7 @@ describe('impersonation target revalidation', () => {
       impersonationSession: { findFirst: jest.fn(async ({ where }) =>
         where.restauranteId === undefined || where.restauranteId === 10 ? { id: 3, operatorId: 1, restauranteId: 10 } : null) },
     };
-    strategy = new JwtStrategy(new ConfigService({ JWT_SECRET: 'synthetic-unit-only' }), prisma as PrismaService);
+    strategy = new JwtStrategy(new ConfigService({ JWT_SECRET: 'a55a4a955391621c35e673e6ef0e87b9929cf8651377cd68f307fd369a5deab1' }), prisma as PrismaService);
   });
 
   it.each([
