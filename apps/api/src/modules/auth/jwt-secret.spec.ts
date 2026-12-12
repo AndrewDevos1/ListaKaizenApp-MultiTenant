@@ -21,6 +21,13 @@ describe('JWT_SECRET na inicialização', () => {
       await expect(compile(value)).rejects.toThrow(/JWT_SECRET/);
     });
 
+  it('aceita segredo sintético forte fora do formato hexadecimal sem mudar a assinatura', async () => {
+    const configured = 'synthetic_Long-Secret+For.JWT_Compatibility.2026!';
+    const module = await compile(configured);
+    const token = module.get(JwtService).sign({ sub: 2 });
+    expect(module.get(JwtService).verify(token)).toMatchObject({ sub: 2 });
+  });
+
   it('assina e autentica um token com a mesma chave sintética', async () => {
     const module = await compile(secret);
     const token = module.get(JwtService).sign({ sub: 2, email: 'teste@example.invalid', role: 'COLLABORATOR', restauranteId: 1, credentialVersion: 0 });
