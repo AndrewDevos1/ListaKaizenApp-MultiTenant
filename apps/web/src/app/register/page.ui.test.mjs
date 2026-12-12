@@ -18,7 +18,7 @@ test('cadastro público envia apenas dados do restaurante e exige confirmação 
 
 test('cadastro confirma verificação e reenvia sem revelar existência da conta', () => {
   assert.match(page, /Confira seu e-mail para verificar a conta/);
-  assert.match(page, /requestVerification\(email\.trim\(\)\)/);
+  assert.match(page, /requestVerification\(email\.trim\(\)\.toLowerCase\(\)\)/);
   assert.match(page, /Se houver uma conta elegível/);
   assert.match(page, /href="\/login"/);
   assert.doesNotMatch(page, /getApiErrorMessage/);

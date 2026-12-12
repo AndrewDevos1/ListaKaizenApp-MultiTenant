@@ -43,7 +43,7 @@ export default function RegisterPage() {
   const handleResend = async () => {
     setResending(true);
     try {
-      const response = await requestVerification(email.trim());
+      const response = await requestVerification(email.trim().toLowerCase());
       if (!response.ok) throw new Error('Falha no reenvio');
     } catch {
       setError('Não foi possível solicitar o reenvio. Tente novamente.');
