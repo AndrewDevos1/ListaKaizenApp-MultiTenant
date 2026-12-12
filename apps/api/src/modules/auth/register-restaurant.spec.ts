@@ -1,0 +1,71 @@
+import { BadRequestException, ValidationPipe } from '@nestjs/common';
+import { UserRole } from '@prisma/client';
+import { AuthService } from './auth.service';
+import { RegisterRestaurantDto } from './dto/register-restaurant.dto';
+
+const input = { nome: '  Ana Silva ', email: ' ANA@example.invalid ', senha: 'password123', restauranteNome: '  Casa A  ', cnpj: '04.252.011/0001-10' };
+const origin = process.env.AUTH_PUBLIC_ORIGIN;
+beforeAll(() => { process.env.AUTH_PUBLIC_ORIGIN = 'https://example.invalid'; });
+afterAll(() => { if (origin === undefined) delete process.env.AUTH_PUBLIC_ORIGIN; else process.env.AUTH_PUBLIC_ORIGIN = origin; });
+
+function setup() {
+  const tx = {
+    restaurante: { create: jest.fn().mockResolvedValue({ id: 71 }) },
+    usuario: { create: jest.fn().mockResolvedValue({ id: 91, credentialVersion: 0 }) },
+    credentialToken: { create: jest.fn().mockResolvedValue({ id: 12 }) },
+    authEmailOutbox: { create: jest.fn() },
+  };
+  const prisma = {
+    $queryRaw: jest.fn().mockResolvedValue([{ count: 1 }]),
+    $executeRaw: jest.fn(),
+    usuario: { findFirst: jest.fn().mockResolvedValue(null) },
+    restaurante: { findUnique: jest.fn().mockResolvedValue(null) },
+    $transaction: jest.fn(async callback => callback(tx)),
+  };
+  const outbox = { encrypt: jest.fn().mockReturnValue('ciphertext'), drain: jest.fn().mockResolvedValue(undefined) };
+  return { tx, prisma, outbox, service: new AuthService(prisma as any, {} as any, { assertConfigured: jest.fn() } as any, outbox as any) };
+}
+
+it('rejects privileged properties at the public boundary', async () => {
+  const pipe = new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true });
+  await expect(pipe.transform({ ...input, email: 'ana@example.invalid', role: 'SUPER_ADMIN' }, { type: 'body', metatype: RegisterRestaurantDto }))
+    .rejects.toBeInstanceOf(BadRequestException);
+});
+
+it('creates only a local ADMIN and queues verification atomically', async () => {
+  const { tx, prisma, outbox, service } = setup();
+  await expect(service.registerRestaurant(input, '192.0.2.1')).resolves.toHaveProperty('message');
+  expect(tx.restaurante.create).toHaveBeenCalledWith({ data: { nome: 'Casa A', cnpj: '04252011000110' } });
+  expect(tx.usuario.create).toHaveBeenCalledWith({ data: expect.objectContaining({ nome: 'Ana Silva', email: 'ana@example.invalid', role: UserRole.ADMIN, restauranteId: 71, emailVerificationRequired: true }) });
+  expect(tx.authEmailOutbox.create).toHaveBeenCalledWith({ data: expect.objectContaining({ userId: 91, tokenId: 12, address: 'ana@example.invalid' }) });
+  expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  expect(outbox.drain).toHaveBeenCalledTimes(1);
+});
+
+it('does not hash, create or send when the origin exceeds quota', async () => {
+  const { prisma, tx, outbox, service } = setup();
+  prisma.$queryRaw.mockResolvedValue([{ count: 6 }]);
+  await expect(service.registerRestaurant(input, '192.0.2.1')).rejects.toBeInstanceOf(BadRequestException);
+  expect(prisma.$transaction).not.toHaveBeenCalled();
+  expect(tx.usuario.create).not.toHaveBeenCalled();
+  expect(outbox.drain).not.toHaveBeenCalled();
+});
+
+it('keeps duplicate account neutral and never attaches to an existing tenant', async () => {
+  const { prisma, service } = setup();
+  prisma.usuario.findFirst.mockResolvedValue({ id: 3 });
+  const response = await service.registerRestaurant(input, '192.0.2.1');
+  prisma.usuario.findFirst.mockResolvedValue(null);
+  const created = await service.registerRestaurant(input, '192.0.2.1');
+  expect(response).toEqual(created);
+  expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+});
+
+it('rejects invalid CNPJ and rolls back on outbox failure', async () => {
+  const { tx, prisma, outbox, service } = setup();
+  await expect(service.registerRestaurant({ ...input, cnpj: '00000000000000' }, '192.0.2.1')).rejects.toBeInstanceOf(BadRequestException);
+  expect(prisma.$transaction).not.toHaveBeenCalled();
+  tx.authEmailOutbox.create.mockRejectedValue(new Error('outbox unavailable'));
+  await expect(service.registerRestaurant(input, '192.0.2.1')).rejects.toThrow('outbox unavailable');
+  expect(outbox.drain).not.toHaveBeenCalled();
+});

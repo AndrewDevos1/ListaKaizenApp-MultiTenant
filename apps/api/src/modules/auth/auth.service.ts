@@ -15,6 +15,7 @@ import { EmailService } from '../email/email.service';
 import { AuthEmailOutboxService } from '../email/auth-email-outbox.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RegisterDto } from './dto/register.dto';
+import { RegisterRestaurantDto } from './dto/register-restaurant.dto';
 import { LoginDto } from './dto/login.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
@@ -235,6 +236,67 @@ export class AuthService {
       }
       throw error;
     }
+  }
+
+  async registerRestaurant(dto: RegisterRestaurantDto, ip: string) {
+    const response = { message: 'Se o cadastro puder ser concluído, enviaremos um link de confirmação por e-mail. Confira também a caixa de spam.' };
+    const nome = dto.nome.trim();
+    const email = dto.email.trim().toLowerCase();
+    const restauranteNome = dto.restauranteNome.trim();
+    const cnpj = dto.cnpj?.replace(/\D/g, '') || null;
+    if (nome.length < 2 || restauranteNome.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new BadRequestException('Confira os dados do cadastro');
+    this.validatePassword(dto.senha);
+    if (cnpj && !this.validCnpj(cnpj)) throw new BadRequestException('CNPJ inválido');
+    // Express request.ip comes from the socket while trust proxy is disabled; never read forwarded headers here.
+    if (typeof ip !== 'string' || !ip ||
+        !await this.allow(`restaurant:ip:${this.digest(ip)}`, 5, 60 * 60_000) ||
+        !await this.allow('restaurant:global', 80, 24 * 60 * 60_000)) {
+      throw new BadRequestException('Muitas tentativas. Tente novamente mais tarde');
+    }
+    if (!await this.allow(`restaurant:address:${this.digest(email)}`, 3, 24 * 60 * 60_000)) return response;
+    if (await this.prisma.usuario.findFirst({ where: { email: { equals: email, mode: 'insensitive' } } }) ||
+        (cnpj && await this.prisma.restaurante.findUnique({ where: { cnpj } }))) return response;
+
+    const origin = this.origin();
+    try { this.emailService?.assertConfigured?.(); } catch { throw new BadRequestException('Envio de credenciais indisponível'); }
+    if (!this.outbox) throw new BadRequestException('Envio de credenciais indisponível');
+    const senha = await bcrypt.hash(dto.senha, 10);
+    const token = randomBytes(32).toString('hex');
+    const ciphertext = this.outbox.encrypt(token);
+    try {
+      await this.prisma.$transaction(async tx => {
+        const restaurante = await tx.restaurante.create({ data: { nome: restauranteNome, cnpj } });
+        const user = await tx.usuario.create({ data: {
+          nome, email, senha, role: UserRole.ADMIN, aprovado: true,
+          emailVerificationRequired: true, restauranteId: restaurante.id,
+        } });
+        const candidate = await tx.credentialToken.create({ data: {
+          userId: user.id, purpose: 'EMAIL_VERIFY', email,
+          credentialVersion: user.credentialVersion, digest: this.digest(token),
+          expiresAt: new Date(Date.now() + 24 * 60 * 60_000),
+        } });
+        await tx.authEmailOutbox.create({ data: {
+          tokenId: candidate.id, userId: user.id, ciphertext, address: email,
+          subject: 'Confirme seu e-mail', path: '/verify-email', origin,
+        } });
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return response;
+      throw error;
+    }
+    void this.outbox.drain();
+    return response;
+  }
+
+  private validCnpj(cnpj: string): boolean {
+    if (!/^\d{14}$/.test(cnpj) || /^(\d)\1+$/.test(cnpj)) return false;
+    const digit = (length: number) => {
+      let sum = 0;
+      for (let i = 0; i < length; i++) sum += Number(cnpj[i]) * (length === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2][i] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2][i]);
+      const remainder = sum % 11;
+      return remainder < 2 ? 0 : 11 - remainder;
+    };
+    return digit(12) === Number(cnpj[12]) && digit(13) === Number(cnpj[13]);
   }
 
   async login(dto: LoginDto) {
