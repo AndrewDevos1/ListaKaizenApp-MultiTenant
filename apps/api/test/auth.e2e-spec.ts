@@ -5,6 +5,8 @@ import * as bcrypt from 'bcrypt';
 import * as request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { AuthService } from '../src/modules/auth/auth.service';
+import { EmailService } from '../src/modules/email/email.service';
+import { AuthEmailOutboxService } from '../src/modules/email/auth-email-outbox.service';
 import { createSchemaName, prepareIsolatedDatabase, truncateAllTables } from './helpers/e2e-db';
 
 jest.setTimeout(120000);
@@ -15,6 +17,7 @@ describe('Auth and password reset (e2e)', () => {
   let prisma: PrismaClient;
   const schema = process.env.E2E_DB_SCHEMA || createSchemaName('e2e_auth');
   const senha = 'SenhaInicial#84';
+  const inbox: { to: string; html: string }[] = [];
   let restauranteA: number;
   let restauranteB: number;
   let adminAToken: string;
@@ -26,6 +29,18 @@ describe('Auth and password reset (e2e)', () => {
 
   const login = (email: string, password = senha) => request(app.getHttpServer())
     .post('/api/v1/auth/login').send({ email, senha: password });
+  const verifyRegisteredEmail = async (email: string) => {
+    const outbox = app.get(AuthEmailOutboxService);
+    for (let attempt = 0; attempt < 50 && !inbox.some(mail => mail.to === email); attempt++) {
+      await outbox.drain();
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    const html = [...inbox].reverse().find(mail => mail.to === email)?.html;
+    expect(html).toBeDefined();
+    const token = html!.match(/[?&]token=([a-f0-9]{64})/)?.[1];
+    expect(token).toBeDefined();
+    await request(app.getHttpServer()).post('/api/v1/auth/email/verify').send({ token }).expect(201);
+  };
 
   beforeAll(async () => {
     if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL não configurada para testes E2E');
@@ -33,7 +48,10 @@ describe('Auth and password reset (e2e)', () => {
     prisma = new PrismaClient();
     await prisma.$connect();
     await truncateAllTables(prisma);
-    const moduleFixture: TestingModule = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    const moduleFixture: TestingModule = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(EmailService)
+      .useValue({ send: jest.fn(async (to: string, _subject: string, html: string) => { inbox.push({ to, html }); }) })
+      .compile();
     authService = moduleFixture.get(AuthService);
     app = moduleFixture.createNestApplication();
     app.setGlobalPrefix('api');
@@ -102,17 +120,19 @@ describe('Auth and password reset (e2e)', () => {
       restauranteId: restauranteA,
     });
     await expect(prisma.conviteToken.findUniqueOrThrow({ where: { id: convite.id } })).resolves.toMatchObject({ usado: true });
+    await login(convite.email!).expect(401);
+    await verifyRegisteredEmail(convite.email!);
     await login(convite.email!).expect(201);
   });
 
-  it('mantém registro sem convite pendente, sem role ou tenant do payload', async () => {
+  it('rejeita registro sem convite sem criar conta ou privilégios do payload', async () => {
+    const email = 'sem.convite@e2e.local';
     await request(app.getHttpServer()).post('/api/v1/auth/register').send({
-      nome: 'Pendente novo', email: 'sem.convite@e2e.local', username: 'sem_convite', senha,
+      nome: 'Pendente novo', email, username: 'sem_convite', senha,
       restauranteId: restauranteB, role: UserRole.SUPER_ADMIN,
-    }).expect(201);
-    await expect(prisma.usuario.findUniqueOrThrow({ where: { email: 'sem.convite@e2e.local' } }))
-      .resolves.toMatchObject({ aprovado: false, role: UserRole.COLLABORATOR, restauranteId: null });
-    await login('sem.convite@e2e.local').expect(401);
+    }).expect(400);
+    await expect(prisma.usuario.findUnique({ where: { email } })).resolves.toBeNull();
+    await login(email).expect(401);
   });
 
   it('impede ADMIN de emitir SUPER_ADMIN sem criar token e permite SUPER_ADMIN selecionar tenant', async () => {
@@ -161,7 +181,15 @@ describe('Auth and password reset (e2e)', () => {
     ]);
     expect(responses.filter((response) => response.status === 201)).toHaveLength(1);
     expect(responses.filter((response) => [400, 409].includes(response.status))).toHaveLength(1);
+    const vencedor = responses[0].status === 201 ? 'corrida-1@e2e.local' : 'corrida-2@e2e.local';
+    const perdedor = responses[0].status === 201 ? 'corrida-2@e2e.local' : 'corrida-1@e2e.local';
     await expect(prisma.usuario.count({ where: { email: { in: ['corrida-1@e2e.local', 'corrida-2@e2e.local'] } } })).resolves.toBe(1);
+    await expect(prisma.usuario.findUnique({ where: { email: perdedor } })).resolves.toBeNull();
+    await expect(prisma.usuario.findUniqueOrThrow({ where: { email: vencedor } })).resolves.toMatchObject({ role: UserRole.COLLABORATOR, restauranteId: restauranteA });
+    await expect(prisma.conviteToken.findUniqueOrThrow({ where: { id: convite.id } })).resolves.toMatchObject({ usado: true });
+    await login(vencedor).expect(401);
+    await verifyRegisteredEmail(vencedor);
+    await login(vencedor).expect(201);
   });
 
   it('isola emissão e revogação de convites entre tenants', async () => {
