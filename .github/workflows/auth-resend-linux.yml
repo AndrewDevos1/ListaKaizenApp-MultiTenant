@@ -29,6 +29,6 @@ jobs:
         run: |
           browser=("$HOME"/.cache/ms-playwright/chromium-*/chrome-linux64/chrome)
           test -x "${browser[0]}"
-          CFT_BROWSER_EXECUTABLE="${browser[0]}" npm run test
+          TURBO_ENV_MODE=loose CFT_BROWSER_EXECUTABLE="${browser[0]}" npm run test
       - run: npm run lint
       - run: npm run build
