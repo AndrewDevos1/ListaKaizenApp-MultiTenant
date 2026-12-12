@@ -64,9 +64,10 @@ describe('public restaurant onboarding (disposable Docker database)', () => {
   it('confirms two independent ADMIN accounts and denies cross-tenant scope', async () => {
     const a = email('restaurant-a');
     const b = email('restaurant-b');
-    await register(a, 'Restaurante A').expect(200);
+    await register(a.toUpperCase(), 'Restaurante A').expect(200);
     await register(b, 'Restaurante B').expect(200);
     await login(a).expect(401);
+    await request(app.getHttpServer()).post('/api/v1/auth/email/request-verification').send({ email: a.toUpperCase() }).expect(200);
     for (const address of [a, b]) {
       const user = await db.usuario.findUniqueOrThrow({ where: { email: address } });
       expect(user).toMatchObject({ role: 'ADMIN', aprovado: true, emailVerificationRequired: true, emailVerifiedAt: null });
