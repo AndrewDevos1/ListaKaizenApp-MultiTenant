@@ -213,9 +213,9 @@ model CredentialToken {
 model AuthEmailOutbox {
   id Int @id @default(autoincrement())
   tokenId Int @unique @map("token_id")
-  token CredentialToken @relation(fields: [tokenId], references: [id], onDelete: Cascade)
+  token CredentialToken @relation(fields: [tokenId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "auth_email_outbox_token_id_fkey")
   userId Int @map("user_id")
-  user Usuario @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user Usuario @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "auth_email_outbox_user_id_fkey")
   ciphertext String
   address String
   subject String
@@ -226,7 +226,7 @@ model AuthEmailOutbox {
   attempts Int @default(0)
   nextAttemptAt DateTime? @map("next_attempt_at")
   createdAt DateTime @default(now()) @map("created_at")
-  @@index([userId, id])
+  @@index([userId, id], map: "auth_email_outbox_user_idx")
   @@map("auth_email_outbox")
 }
 
