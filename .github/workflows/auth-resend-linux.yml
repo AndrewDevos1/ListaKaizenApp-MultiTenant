@@ -1,0 +1,28 @@
+name: Auth Resend Linux gates
+on:
+  pull_request:
+    paths:
+      - 'apps/api/**'
+      - 'apps/web/**'
+      - 'packages/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/auth-resend-linux.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  auth-resend-linux:
+    if: github.head_ref == 'feature/auth-resend-recuperacao' || (github.event_name == 'workflow_dispatch' && github.ref_name == 'feature/auth-resend-recuperacao')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.2'
+          cache: npm
+      - run: npm ci
+      - run: npm run test
+      - run: npm run lint
+      - run: npm run build
