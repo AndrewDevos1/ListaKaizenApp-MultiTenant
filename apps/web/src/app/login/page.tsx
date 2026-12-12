@@ -153,6 +153,7 @@ export default function LoginPage() {
         </form>
 
         <div className={styles.formLink}>
+          <p className={styles.formLinkText}><Link href="/forgot-password">Esqueci minha senha</Link></p>
           <p className={styles.formLinkText}>
             Não tem conta? <Link href="/register">Registre-se</Link>
           </p>

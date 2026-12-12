@@ -10,7 +10,7 @@ import { SuperAdminTenantGuard } from '../almoxarifado/super-admin-tenant.guard'
 
 describe('AuthController navbar layout', () => {
   let app: INestApplication;
-  const authService = { saveNavbarLayout: jest.fn() };
+  const authService = { saveNavbarLayout: jest.fn(), forgotPassword: jest.fn(), requestVerification: jest.fn(), resetPassword: jest.fn() };
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
@@ -34,6 +34,32 @@ describe('AuthController navbar layout', () => {
   });
 
   afterAll(async () => app.close());
+
+  it('forwards reset body newPassword without caching or referrer disclosure', async () => {
+    authService.resetPassword.mockResolvedValue({ message: 'ok' });
+    await request(app.getHttpServer()).post('/v1/auth/reset-password')
+      .send({ token: 'synthetic', newPassword: 'newpassword' })
+      .expect(200).expect('Cache-Control', 'no-store').expect('Referrer-Policy', 'no-referrer');
+    expect(authService.resetPassword).toHaveBeenCalledWith('synthetic', 'newpassword');
+  });
+
+  it('forwards forgot identity with generic body and no-store', async () => {
+    authService.forgotPassword.mockResolvedValue({ message: 'generic' });
+    await request(app.getHttpServer()).post('/v1/auth/forgot-password')
+      .send({ email: 'unknown@test.local' }).expect(200).expect('Cache-Control', 'no-store');
+    expect(authService.forgotPassword).toHaveBeenCalledWith('unknown@test.local', expect.any(String));
+  });
+
+  it('does not expose authenticated resend; public verification remains available', async () => {
+    await request(app.getHttpServer()).post('/v1/auth/email/resend-verification').send({ email: 'pending@test.local' }).expect(404);
+  });
+
+  it('accepts verification request without a bearer token and disables caching', async () => {
+    authService.requestVerification.mockResolvedValue({ message: 'generic' });
+    await request(app.getHttpServer()).post('/v1/auth/email/request-verification')
+      .send({ email: 'pending@test.local' }).expect(200).expect('Cache-Control', 'no-store');
+    expect(authService.requestVerification).toHaveBeenCalledWith('pending@test.local', expect.any(String));
+  });
 
   it('rejects SUPPLIER navbar layout mutations', async () => {
     await request(app.getHttpServer())

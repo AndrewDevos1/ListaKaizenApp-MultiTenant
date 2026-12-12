@@ -106,7 +106,7 @@ function UsuariosInner() {
   const [showEditar, setShowEditar] = useState(false);
   const [editando, setEditando] = useState<Usuario | null>(null);
   const [editNome, setEditNome] = useState('');
-  const [editEmail, setEditEmail] = useState('');
+
   const [editUsername, setEditUsername] = useState('');
   const [editRole, setEditRole] = useState<Role>('COLLABORATOR');
   const [savingEditar, setSavingEditar] = useState(false);
@@ -259,7 +259,7 @@ function UsuariosInner() {
   const abrirEditar = (u: Usuario) => {
     setEditando(u);
     setEditNome(u.nome);
-    setEditEmail(u.email);
+
     setEditUsername(u.username || '');
     setEditRole(u.role);
     setShowEditar(true);
@@ -272,7 +272,7 @@ function UsuariosInner() {
     try {
       const body: Record<string, string> = {};
       if (editNome !== editando.nome) body.nome = editNome;
-      if (editEmail !== editando.email) body.email = editEmail;
+
       if (editUsername !== (editando.username || '')) body.username = editUsername;
       if (editRole !== editando.role) body.role = editRole;
 
@@ -581,7 +581,8 @@ function UsuariosInner() {
               </Form.Group>
               <Form.Group className="mb-3">
                 <Form.Label>E-mail</Form.Label>
-                <Form.Control type="email" value={editEmail} onChange={(e) => setEditEmail(e.target.value)} disabled={savingEditar} />
+                <Form.Control type="email" value={editando.email} readOnly aria-describedby="admin-email-change-note" />
+                <Form.Text id="admin-email-change-note">O usuário deve confirmar a alteração no próprio perfil.</Form.Text>
               </Form.Group>
               <Form.Group className="mb-3">
                 <Form.Label>Username</Form.Label>
