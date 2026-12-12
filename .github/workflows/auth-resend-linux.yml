@@ -23,6 +23,12 @@ jobs:
           node-version: '22.22.2'
           cache: npm
       - run: npm ci
-      - run: npm run test
+      - run: npx --no-install playwright-core install --with-deps chromium
+      - name: Full regression
+        shell: bash
+        run: |
+          browser=("$HOME"/.cache/ms-playwright/chromium-*/chrome-linux64/chrome)
+          test -x "${browser[0]}"
+          CFT_BROWSER_EXECUTABLE="${browser[0]}" npm run test
       - run: npm run lint
       - run: npm run build
