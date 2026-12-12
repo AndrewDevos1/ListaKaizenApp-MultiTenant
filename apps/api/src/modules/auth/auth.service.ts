@@ -249,13 +249,15 @@ export class AuthService {
     if (cnpj && !this.validCnpj(cnpj)) throw new BadRequestException('CNPJ inválido');
     // Express request.ip comes from the socket while trust proxy is disabled; never read forwarded headers here.
     if (typeof ip !== 'string' || !ip ||
-        !await this.allow(`restaurant:ip:${this.digest(ip)}`, 5, 60 * 60_000) ||
-        !await this.allow('restaurant:global', 80, 24 * 60 * 60_000)) {
+        !await this.allow(`restaurant:ip:${this.digest(ip)}`, 100, 60 * 60_000)) {
       throw new BadRequestException('Muitas tentativas. Tente novamente mais tarde');
     }
     if (!await this.allow(`restaurant:address:${this.digest(email)}`, 3, 24 * 60 * 60_000)) return response;
     if (await this.prisma.usuario.findFirst({ where: { email: { equals: email, mode: 'insensitive' } } }) ||
         (cnpj && await this.prisma.restaurante.findUnique({ where: { cnpj } }))) return response;
+    if (!await this.allow('restaurant:global', 80, 24 * 60 * 60_000)) {
+      throw new BadRequestException('Muitas tentativas. Tente novamente mais tarde');
+    }
 
     const origin = this.origin();
     try { this.emailService?.assertConfigured?.(); } catch { throw new BadRequestException('Envio de credenciais indisponível'); }
@@ -264,7 +266,10 @@ export class AuthService {
     const token = randomBytes(32).toString('hex');
     const ciphertext = this.outbox.encrypt(token);
     try {
-      await this.prisma.$transaction(async tx => {
+      const created = await this.prisma.$transaction(async tx => {
+        // Serialize case-insensitive signups even when legacy email rows use mixed case.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${email}, 0))`;
+        if (await tx.usuario.findFirst({ where: { email: { equals: email, mode: 'insensitive' } } })) return false;
         const restaurante = await tx.restaurante.create({ data: { nome: restauranteNome, cnpj } });
         const user = await tx.usuario.create({ data: {
           nome, email, senha, role: UserRole.ADMIN, aprovado: true,
@@ -279,7 +284,9 @@ export class AuthService {
           tokenId: candidate.id, userId: user.id, ciphertext, address: email,
           subject: 'Confirme seu e-mail', path: '/verify-email', origin,
         } });
+        return true;
       });
+      if (!created) return response;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return response;
       throw error;
@@ -473,7 +480,7 @@ export class AuthService {
   private async allow(key: string, maximum: number, durationMs: number): Promise<boolean> {
     const now = new Date();
     const cutoff = new Date(now.getTime() - durationMs);
-    if (key === 'forgot:global' || key === 'verify-request:global') {
+    if (key === 'forgot:global' || key === 'verify-request:global' || key === 'restaurant:global') {
       // Retain one full day of windows; avoid unbounded storage for arbitrary IPs/addresses.
       try { await this.prisma.$executeRaw`DELETE FROM "auth_rate_limits" WHERE "window_start" < ${cutoff}`; } catch { /* Cleanup failure must not prevent rate limiting or issuance. */ }
     }

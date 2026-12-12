@@ -43,13 +43,15 @@ export default function RegisterPage() {
   const handleResend = async () => {
     setResending(true);
     try {
-      await requestVerification(email.trim());
+      const response = await requestVerification(email.trim());
+      if (!response.ok) throw new Error('Falha no reenvio');
     } catch {
-      // Resposta neutra também para falhas de rede; não revela existência da conta.
+      setError('Não foi possível solicitar o reenvio. Tente novamente.');
+      return;
     } finally {
-      setResent(true);
       setResending(false);
     }
+    setResent(true);
   };
 
   return (

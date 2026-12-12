@@ -10,8 +10,9 @@ afterAll(() => { if (origin === undefined) delete process.env.AUTH_PUBLIC_ORIGIN
 
 function setup() {
   const tx = {
+    $executeRaw: jest.fn(),
     restaurante: { create: jest.fn().mockResolvedValue({ id: 71 }) },
-    usuario: { create: jest.fn().mockResolvedValue({ id: 91, credentialVersion: 0 }) },
+    usuario: { findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 91, credentialVersion: 0 }) },
     credentialToken: { create: jest.fn().mockResolvedValue({ id: 12 }) },
     authEmailOutbox: { create: jest.fn() },
   };
@@ -44,7 +45,7 @@ it('creates only a local ADMIN and queues verification atomically', async () => 
 
 it('does not hash, create or send when the origin exceeds quota', async () => {
   const { prisma, tx, outbox, service } = setup();
-  prisma.$queryRaw.mockResolvedValue([{ count: 6 }]);
+  prisma.$queryRaw.mockResolvedValue([{ count: 101 }]);
   await expect(service.registerRestaurant(input, '192.0.2.1')).rejects.toBeInstanceOf(BadRequestException);
   expect(prisma.$transaction).not.toHaveBeenCalled();
   expect(tx.usuario.create).not.toHaveBeenCalled();
