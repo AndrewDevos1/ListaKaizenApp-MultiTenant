@@ -5,6 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
+import { jwtSecret } from './jwt-secret';
 import { ConvitesModule } from '../convites/convites.module';
 import { EmailModule } from '../email/email.module';
 import { RolesGuard } from '../../common/guards';
@@ -16,7 +17,7 @@ import { SuperAdminTenantGuard } from '../almoxarifado/super-admin-tenant.guard'
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
-        secret: config.get<string>('JWT_SECRET', 'dev-secret-change-me'),
+        secret: jwtSecret(config),
         signOptions: {
           expiresIn: config.get('JWT_EXPIRATION', '7d') as any,
         },
