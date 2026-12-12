@@ -537,9 +537,11 @@ export class AuthService {
     const response = { message: 'Se a confirmação estiver pendente, enviaremos instruções.' };
     try {
       if (typeof email === 'string' && email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && typeof ip === 'string') {
+        const normalizedEmail = email.trim().toLowerCase();
         if (await this.allow(`verify-request:ip:${this.digest(ip)}`, 10, 60 * 60_000) &&
-            await this.allow(`verify-request:address:${this.digest(email)}`, 3, 60 * 60_000)) {
-          const user = await this.prisma.usuario.findUnique({ where: { email } });
+            await this.allow(`verify-request:address:${this.digest(normalizedEmail)}`, 3, 60 * 60_000)) {
+          const user = await this.prisma.usuario.findUnique({ where: { email: normalizedEmail } }) ??
+            (email !== normalizedEmail ? await this.prisma.usuario.findUnique({ where: { email } }) : null);
           if (user?.ativo && user.emailVerificationRequired && !user.emailVerifiedAt &&
               await this.allow('verify-request:global', 80, 24 * 60 * 60_000)) {
             await this.issueToken(user, 'EMAIL_VERIFY', user.email, '/verify-email', 'Confirme seu e-mail', true, true);
