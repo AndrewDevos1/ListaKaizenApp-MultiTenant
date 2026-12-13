@@ -7,8 +7,8 @@ import ToastContainer from '@/components/ToastContainer';
 import SwRegister from '@/components/SwRegister';
 
 export const metadata: Metadata = {
-  title: 'Kaizen Lists',
-  description: 'Sistema de gestão de estoque multi-tenant',
+  title: 'Gestão Kaizen | Organização para restaurantes',
+  description: 'Listas de compras, solicitações e rotinas da equipe em um só lugar. Organize o dia a dia do seu restaurante com o Gestão Kaizen.',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

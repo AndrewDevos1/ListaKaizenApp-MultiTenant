@@ -67,8 +67,8 @@ export default function LoginPage() {
     <div className={styles.loginWrapper}>
       <div className={styles.glassContainer}>
         <div className={styles.cardHeader}>
-          <h1 className={styles.cardTitle}>Kaizen Lists</h1>
-          <p className={styles.cardSubtitle}>Sistema de Gestão de Estoque</p>
+          <h1 className={styles.cardTitle}>Gestão Kaizen</h1>
+          <p className={styles.cardSubtitle}>Organização para o seu restaurante</p>
         </div>
 
         {error && <div className={styles.errorMessage}>{error}</div>}
@@ -157,6 +157,7 @@ export default function LoginPage() {
           <p className={styles.formLinkText}>
             Não tem conta? <Link href="/register">Registre-se</Link>
           </p>
+          <p className={styles.formLinkText}><Link href="/">Voltar ao início</Link></p>
         </div>
       </div>
     </div>
