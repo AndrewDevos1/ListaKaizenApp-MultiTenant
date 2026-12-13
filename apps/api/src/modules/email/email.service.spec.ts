@@ -71,6 +71,22 @@ test('outbox skips locked users before choosing the oldest pending job per user'
   expect(sender.send).toHaveBeenCalledTimes(1);
 });
 
+test('public restaurant confirmation uses a button and retains the verification URL', async () => {
+  const { service, tx, sender } = outboxHarness(new EmailDeliveryError(false));
+  tx.authEmailOutbox.findUniqueOrThrow.mockResolvedValue({ ...job(), subject: 'Confirme seu e-mail no Gestão Kaizen' });
+  await service.drain();
+  expect(sender.send).toHaveBeenCalledTimes(1);
+  const [address, subject, html] = sender.send.mock.calls[0];
+  expect(address).toBe('test@example.org');
+  expect(subject).toBe('Confirme seu e-mail no Gestão Kaizen');
+  expect(html).toContain('Gestão Kaizen');
+  expect(html).toContain('Confirmar meu e-mail');
+  expect(html).toContain('Abrir confirmação no navegador');
+  expect(html).toContain('Se você não solicitou este cadastro');
+  expect(html).toContain('href="https://example.org/verify?token=synthetic-token"');
+  expect(html).not.toContain('>https://example.org/verify?token=');
+});
+
 test('outbox permanently rejects provider failure, clearing encrypted token', async () => {
   const { service, update, sender } = outboxHarness(new EmailDeliveryError(false));
   await service.drain();

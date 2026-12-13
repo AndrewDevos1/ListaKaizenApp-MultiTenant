@@ -285,7 +285,7 @@ export class AuthService {
         } });
         await tx.authEmailOutbox.create({ data: {
           tokenId: candidate.id, userId: user.id, ciphertext, address: email,
-          subject: 'Confirme seu e-mail', path: '/verify-email', origin,
+          subject: 'Confirme seu e-mail no Gestão Kaizen', path: '/verify-email', origin,
         } });
         return true;
       });
