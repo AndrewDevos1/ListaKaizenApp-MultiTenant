@@ -43,6 +43,17 @@ describe('AuthService', () => {
     expect(prisma.usuario.update).not.toHaveBeenCalled();
   });
 
+  it('does not allow profile username to shadow another account email', async () => {
+    const prisma = { usuario: {
+      findUnique: jest.fn().mockResolvedValue({ id: 2, email: 'own@example.invalid', username: null }),
+      findFirst: jest.fn().mockResolvedValue({ id: 3, email: 'owner@example.invalid' }),
+      update: jest.fn(),
+    } } as any;
+    await expect(new AuthService(prisma, {} as any).updateProfile(2, { nome: 'A', email: 'own@example.invalid', username: 'OWNER@example.invalid' }))
+      .rejects.toThrow('Username já em uso');
+    expect(prisma.usuario.update).not.toHaveBeenCalled();
+  });
+
   it('rejects impersonated password changes and rotates credentials atomically', async () => {
     const tx = { usuario: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) }, credentialToken: { updateMany: jest.fn() }, impersonationSession: { updateMany: jest.fn() } };
     const prisma = { usuario: { findUnique: jest.fn().mockResolvedValue({ id: 2, email: 'a@test.local', senha: await require('bcrypt').hash('oldpassword', 4), credentialVersion: 3 }) }, $transaction: jest.fn(async cb => cb(tx)) } as any;

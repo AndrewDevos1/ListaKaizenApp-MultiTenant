@@ -625,7 +625,10 @@ export class AuthService {
 
     // Check username uniqueness if changed
     if (dto.username && dto.username !== user.username) {
-      const existing = await this.prisma.usuario.findUnique({ where: { username: dto.username } });
+      const existing = await this.prisma.usuario.findFirst({ where: { id: { not: userId }, OR: [
+        { username: { equals: dto.username, mode: 'insensitive' } },
+        { email: { equals: dto.username, mode: 'insensitive' } },
+      ] } });
       if (existing) throw new ConflictException('Username já em uso');
     }
 
