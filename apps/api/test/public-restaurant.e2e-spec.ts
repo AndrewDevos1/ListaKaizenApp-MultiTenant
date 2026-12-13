@@ -135,6 +135,18 @@ describe('public restaurant onboarding (disposable Docker database)', () => {
     expect(await db.restaurante.count()).toBe(before);
   });
 
+  it('does not create an unusable account when its email matches an existing username', async () => {
+    const address = email('username-collision');
+    await db.usuario.create({ data: {
+      nome: 'Existing account', email: email('existing'), username: address.toUpperCase(),
+      senha: await bcrypt.hash('SyntheticPassword#91', 10), role: 'COLLABORATOR', aprovado: true,
+    } });
+    const response = await register(address, 'Username collision').expect(200);
+    expect(response.body).not.toHaveProperty('user');
+    expect(await db.usuario.findUnique({ where: { email: address } })).toBeNull();
+    expect(await db.restaurante.count({ where: { nome: 'Username collision' } })).toBe(0);
+  });
+
   it('rejects privileged input; duplicate does not create another restaurant', async () => {
     const address = email('duplicate');
     await register(address, 'Original').expect(200);

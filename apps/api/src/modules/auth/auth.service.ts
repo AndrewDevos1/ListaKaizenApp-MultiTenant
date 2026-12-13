@@ -253,7 +253,7 @@ export class AuthService {
       throw new BadRequestException('Muitas tentativas. Tente novamente mais tarde');
     }
     if (!await this.allow(`restaurant:address:${this.digest(email)}`, 3, 24 * 60 * 60_000)) return response;
-    if (await this.prisma.usuario.findFirst({ where: { email: { equals: email, mode: 'insensitive' } } }) ||
+    if (await this.prisma.usuario.findFirst({ where: { OR: [{ email: { equals: email, mode: 'insensitive' } }, { username: { equals: email, mode: 'insensitive' } }] } }) ||
         (cnpj && await this.prisma.restaurante.findUnique({ where: { cnpj } }))) return response;
     if (!await this.allow('restaurant:global', 80, 24 * 60 * 60_000)) {
       throw new BadRequestException('Muitas tentativas. Tente novamente mais tarde');
@@ -269,7 +269,7 @@ export class AuthService {
       const created = await this.prisma.$transaction(async tx => {
         // Serialize case-insensitive signups even when legacy email rows use mixed case.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${email}, 0))`;
-        if (await tx.usuario.findFirst({ where: { email: { equals: email, mode: 'insensitive' } } })) return false;
+        if (await tx.usuario.findFirst({ where: { OR: [{ email: { equals: email, mode: 'insensitive' } }, { username: { equals: email, mode: 'insensitive' } }] } })) return false;
         const restaurante = await tx.restaurante.create({ data: { nome: restauranteNome, cnpj } });
         const user = await tx.usuario.create({ data: {
           nome, email, senha, role: UserRole.ADMIN, aprovado: true,
