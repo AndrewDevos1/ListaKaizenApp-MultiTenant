@@ -229,6 +229,7 @@ describe('AuthService', () => {
       const response = await service.requestVerification(user.email, '192.0.2.1');
       expect(response).toEqual({ message: 'Se a confirmação estiver pendente, enviaremos instruções.' });
       expect(queue.drain).toHaveBeenCalledTimes(1);
+      expect(tx.authEmailOutbox.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ subject: 'Confirme seu e-mail no Gestão Kaizen' }) }));
       expect(prisma.$queryRaw.mock.calls.map((call: unknown[]) => call[1])).toEqual([
           'verify-request:ip:' + require('crypto').createHash('sha256').update('192.0.2.1').digest('hex'),
           'verify-request:address:' + require('crypto').createHash('sha256').update(user.email).digest('hex'),
@@ -239,6 +240,19 @@ describe('AuthService', () => {
         await expect(service.requestVerification(user.email, '192.0.2.1')).resolves.toEqual(response);
       }
       expect(queue.drain).toHaveBeenCalledTimes(1);
+    } finally { if (previous === undefined) delete process.env.AUTH_PUBLIC_ORIGIN; else process.env.AUTH_PUBLIC_ORIGIN = previous; }
+  });
+
+  it('queues branded verification resend without consulting prior outbox', async () => {
+    const previous = process.env.AUTH_PUBLIC_ORIGIN;
+    process.env.AUTH_PUBLIC_ORIGIN = 'https://example.test';
+    const user = { id: 4, email: 'owner@example.invalid', ativo: true, emailVerificationRequired: true, emailVerifiedAt: null, credentialVersion: 0 };
+    const tx = { $queryRaw: jest.fn(), usuario: { findUnique: jest.fn().mockResolvedValue(user) }, credentialToken: { create: jest.fn().mockResolvedValue({ id: 12 }) }, authEmailOutbox: { create: jest.fn() } };
+    const prisma = { $queryRaw: jest.fn().mockResolvedValue([{ count: 1 }]), usuario: { findUnique: jest.fn().mockResolvedValue(user) }, $transaction: jest.fn(async cb => cb(tx)) } as any;
+    try {
+      await new AuthService(prisma, {} as any, {} as any, outbox() as any).requestVerification(user.email, '192.0.2.1');
+      // Classification survives deletion or expiry of the first outbox row.
+      expect(tx.authEmailOutbox.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ subject: 'Confirme seu e-mail no Gestão Kaizen', origin: 'https://example.test', path: '/verify-email' }) }));
     } finally { if (previous === undefined) delete process.env.AUTH_PUBLIC_ORIGIN; else process.env.AUTH_PUBLIC_ORIGIN = previous; }
   });
 

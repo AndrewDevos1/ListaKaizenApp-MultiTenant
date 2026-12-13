@@ -76,10 +76,10 @@ export class AuthEmailOutboxService implements OnModuleInit, OnModuleDestroy {
           const raw = this.decrypt(job.ciphertext);
           const url = `${job.origin}${job.path}?token=${encodeURIComponent(raw)}`;
           try {
-            const registration = token.purpose === 'EMAIL_VERIFY' && job.subject === 'Confirme seu e-mail no Gestão Kaizen';
-            const subject = registration ? 'Confirme seu e-mail no Gestão Kaizen' : job.subject;
-            const html = registration
-              ? `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#172033;line-height:1.5"><h1 style="font-size:24px">Gestão Kaizen</h1><p>Seu cadastro no Gestão Kaizen está quase pronto. Confirme seu e-mail para continuar.</p><p><a href="${url}" style="display:inline-block;background:#153e75;color:#fff;padding:14px 20px;border-radius:6px;text-decoration:none;font-weight:bold">Confirmar meu e-mail</a></p><p><a href="${url}">Abrir confirmação no navegador</a></p><p>Se o link expirar, solicite outro na página de cadastro.</p><p>Se você não solicitou este cadastro, pode ignorar esta mensagem.</p></div>`
+            const verification = token.purpose === 'EMAIL_VERIFY';
+            const subject = verification ? 'Confirme seu e-mail no Gestão Kaizen' : job.subject;
+            const html = verification
+              ? `<div style="font-family:Arial,sans-serif;max-width:560px;margin:auto;color:#172033;line-height:1.5"><h1 style="font-size:24px">Gestão Kaizen</h1><p>Confirme seu e-mail para continuar no Gestão Kaizen.</p><p><a href="${url}" style="display:inline-block;background:#153e75;color:#fff;padding:14px 20px;border-radius:6px;text-decoration:none;font-weight:bold">Confirmar meu e-mail</a></p><p><a href="${url}">Abrir confirmação no navegador</a></p><p>Se o link expirar, solicite outro link de confirmação.</p><p>Se você não reconhece esta solicitação, pode ignorar esta mensagem.</p></div>`
               : `<p>Use este link para confirmar sua solicitação:</p><p><a href="${url}">${url}</a></p>`;
             await this.email.send(job.address, subject, html, `credential-${job.id}`);
           } catch (failure) {

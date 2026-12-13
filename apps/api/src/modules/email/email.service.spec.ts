@@ -71,20 +71,27 @@ test('outbox skips locked users before choosing the oldest pending job per user'
   expect(sender.send).toHaveBeenCalledTimes(1);
 });
 
-test('public restaurant confirmation uses a button and retains the verification URL', async () => {
+test.each(['Confirme seu e-mail no Gestão Kaizen', 'Confirme seu e-mail'])('EMAIL_VERIFY uses one button template regardless of old subject: %s', async oldSubject => {
   const { service, tx, sender } = outboxHarness(new EmailDeliveryError(false));
-  tx.authEmailOutbox.findUniqueOrThrow.mockResolvedValue({ ...job(), subject: 'Confirme seu e-mail no Gestão Kaizen' });
+  tx.authEmailOutbox.findUniqueOrThrow.mockResolvedValue({ ...job(), subject: oldSubject });
   await service.drain();
   expect(sender.send).toHaveBeenCalledTimes(1);
   const [address, subject, html] = sender.send.mock.calls[0];
   expect(address).toBe('test@example.org');
   expect(subject).toBe('Confirme seu e-mail no Gestão Kaizen');
-  expect(html).toContain('Gestão Kaizen');
+  expect(html).toContain('Confirme seu e-mail para continuar no Gestão Kaizen.');
   expect(html).toContain('Confirmar meu e-mail');
   expect(html).toContain('Abrir confirmação no navegador');
-  expect(html).toContain('Se você não solicitou este cadastro');
   expect(html).toContain('href="https://example.org/verify?token=synthetic-token"');
   expect(html).not.toContain('>https://example.org/verify?token=');
+});
+
+test.each(['RESET', 'EMAIL_CHANGE'])('%s preserves its subject and generic link', async purpose => {
+  const { service, tx, sender } = outboxHarness(new EmailDeliveryError(false));
+  tx.authEmailOutbox.findUniqueOrThrow.mockResolvedValue({ ...job(), subject: 'Other purpose', token: { ...job().token, purpose } });
+  await service.drain();
+  expect(sender.send).toHaveBeenCalledWith('test@example.org', 'Other purpose', expect.stringContaining('>https://example.org/verify?token=synthetic-token</a>'), 'credential-1');
+  expect(sender.send.mock.calls[0][2]).not.toContain('Confirmar meu e-mail');
 });
 
 test('outbox permanently rejects provider failure, clearing encrypted token', async () => {

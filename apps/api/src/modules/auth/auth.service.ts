@@ -222,7 +222,7 @@ export class AuthService {
         } });
         await tx.authEmailOutbox.create({ data: {
           tokenId: candidate.id, userId: user.id, ciphertext, address: user.email,
-          subject: 'Confirme seu e-mail', path: '/verify-email', origin,
+          subject: 'Confirme seu e-mail no Gestão Kaizen', path: '/verify-email', origin,
         } });
 
         return {
@@ -538,7 +538,7 @@ export class AuthService {
             (email !== normalizedEmail ? await this.prisma.usuario.findUnique({ where: { email } }) : null);
           if (user?.ativo && user.emailVerificationRequired && !user.emailVerifiedAt &&
               await this.allow('verify-request:global', 80, 24 * 60 * 60_000)) {
-            await this.issueToken(user, 'EMAIL_VERIFY', user.email, '/verify-email', 'Confirme seu e-mail', true, true);
+            await this.issueToken(user, 'EMAIL_VERIFY', user.email, '/verify-email', 'Confirme seu e-mail no Gestão Kaizen', true, true);
           }
         }
       }
