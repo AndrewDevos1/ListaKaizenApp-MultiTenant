@@ -26,7 +26,7 @@ describe('public restaurant onboarding (disposable Docker database)', () => {
 
   beforeAll(async () => {
     const url = new URL(process.env.DATABASE_URL || 'postgresql://invalid/');
-    if (url.hostname !== '127.0.0.1' || url.port !== '55491' || url.pathname !== '/kaizen_onboarding_test' || url.username !== 'postgres') {
+    if (!['127.0.0.1', 'host.docker.internal'].includes(url.hostname) || url.port !== '55491' || url.pathname !== '/kaizen_onboarding_test' || url.username !== 'postgres') {
       throw new Error('Only the disposable onboarding database on 127.0.0.1:55491 is allowed');
     }
     rawUrl = url.toString();
@@ -81,7 +81,10 @@ describe('public restaurant onboarding (disposable Docker database)', () => {
       expect(token).toBeTruthy();
       await request(app.getHttpServer()).post('/api/v1/auth/email/verify').send({ token }).expect(201);
     }
-    const [authA, authB] = await Promise.all([login(a).expect(201), login(b).expect(201)]);
+    const beforeRecovery = await db.authEmailOutbox.count();
+    await request(app.getHttpServer()).post('/api/v1/auth/forgot-password').send({ email: a.toUpperCase() }).expect(200);
+    expect(await db.authEmailOutbox.count()).toBe(beforeRecovery + 1);
+    const [authA, authB] = await Promise.all([login(a.toUpperCase()).expect(201), login(b).expect(201)]);
     expect(authA.body.user.restauranteId).not.toBe(authB.body.user.restauranteId);
     expect(authA.body.user.role).toBe('ADMIN');
     expect(authB.body.user.role).toBe('ADMIN');
@@ -99,6 +102,27 @@ describe('public restaurant onboarding (disposable Docker database)', () => {
     for (const tenant of [authA, authB]) {
       expect(list.body).toEqual(expect.arrayContaining([expect.objectContaining({ id: tenant.body.user.restauranteId, adminPrincipalEmail: tenant.body.user.email })]));
     }
+  });
+
+  it('preserves exact usernames and rejects ambiguous identifiers', async () => {
+    const address = email('legacy-identifier');
+    const password = await bcrypt.hash('SyntheticPassword#91', 10);
+    const legacy = await db.usuario.create({ data: { nome: 'Legacy', email: address.toUpperCase(), username: 'Legacy_Exact', senha: password, aprovado: true } });
+    await login('Legacy_Exact').expect(201);
+    await login('legacy_exact').expect(401);
+    await login(address.toLowerCase()).expect(201);
+    const other = await db.usuario.create({ data: { nome: 'Collision', email: email('collision'), username: address.toLowerCase(), senha: password, aprovado: true } });
+    await login(address.toLowerCase()).expect(401);
+    const before = await db.authEmailOutbox.count();
+    await request(app.getHttpServer()).post('/api/v1/auth/forgot-password').send({ email: address.toLowerCase() }).expect(200);
+    expect(await db.authEmailOutbox.count()).toBe(before); // Ambiguous login identifier: no recovery token.
+    await db.usuario.update({ where: { id: other.id }, data: { username: null } });
+    const duplicate = await db.usuario.create({ data: { nome: 'Legacy duplicate', email: address.toLowerCase(), senha: password, aprovado: true } });
+    await login(address).expect(401);
+    const pending = await db.authEmailOutbox.count();
+    await request(app.getHttpServer()).post('/api/v1/auth/forgot-password').send({ email: address }).expect(200);
+    expect(await db.authEmailOutbox.count()).toBe(pending);
+    expect(legacy.id).not.toBe(duplicate.id);
   });
 
   it('serializes concurrent mixed-case registration and rolls back on outbox failure', async () => {

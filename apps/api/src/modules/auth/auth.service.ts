@@ -302,7 +302,7 @@ export class AuthService {
 
   async login(dto: LoginDto) {
     const users = await this.prisma.usuario.findMany({
-      where: { OR: [{ email: dto.email }, { username: dto.email }] },
+      where: { OR: [{ email: { equals: dto.email, mode: 'insensitive' } }, { username: dto.email }] },
       take: 2,
     });
     if (users.length !== 1) {
@@ -514,7 +514,8 @@ export class AuthService {
     try {
       const ipAllowed = await this.allow(`forgot:ip:${this.digest(ip)}`, 10, 60 * 60_000);
       if (ipAllowed && await this.allow(`forgot:address:${key}`, 3, 60 * 60_000)) {
-        const user = await this.prisma.usuario.findUnique({ where: { email } });
+        const users = await this.prisma.usuario.findMany({ where: { OR: [{ email: { equals: email, mode: 'insensitive' } }, { username: email }] }, take: 2 });
+        const user = users.length === 1 && users[0].email.toLowerCase() === email.toLowerCase() ? users[0] : null;
         if (user?.ativo && user.aprovado && await this.allow('forgot:global', 80, 24 * 60 * 60_000)) {
           await this.issueToken(user, 'RESET', user.email, '/reset-password', 'Redefinição de senha', true);
         }
