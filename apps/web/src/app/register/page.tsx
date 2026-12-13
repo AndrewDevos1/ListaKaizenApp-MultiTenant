@@ -57,7 +57,7 @@ export default function RegisterPage() {
     <Container className="d-flex justify-content-center align-items-center py-4" style={{ minHeight: '100vh' }}>
       <Card style={{ width: '100%', maxWidth: '480px' }}>
         <Card.Body className="p-4">
-          <h1 className="h2 text-center mb-4">Kaizen Lists</h1>
+          <h1 className="h2 text-center mb-4">Gestão Kaizen</h1>
           <h2 className="h5 text-center text-muted mb-4">Cadastrar restaurante</h2>
           {error && <Alert variant="danger" role="alert">{error}</Alert>}
           {registered ? (
@@ -96,6 +96,7 @@ export default function RegisterPage() {
             </Form>
           )}
           <p className="text-center mt-3 mb-0">Já tem conta? <Link href="/login">Fazer login</Link></p>
+          <p className="text-center mt-2 mb-0"><Link href="/">Voltar ao início</Link></p>
         </Card.Body>
       </Card>
     </Container>
