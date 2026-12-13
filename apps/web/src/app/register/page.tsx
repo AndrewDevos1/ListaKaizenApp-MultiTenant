@@ -12,6 +12,11 @@ export default function RegisterPage() {
   const [senha, setSenha] = useState('');
   const [confirmarSenha, setConfirmarSenha] = useState('');
   const [restauranteNome, setRestauranteNome] = useState('');
+  const [telefone, setTelefone] = useState('');
+  const [username, setUsername] = useState('');
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const legalApproved = process.env.NEXT_PUBLIC_LEGAL_APPROVED === 'true';
   const [error, setError] = useState('');
   const [registered, setRegistered] = useState(false);
   const [resent, setResent] = useState(false);
@@ -21,13 +26,14 @@ export default function RegisterPage() {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
+    if (!legalApproved || !acceptedTerms) return;
     if (senha !== confirmarSenha) {
       setError('As senhas não coincidem.');
       return;
     }
     setLoading(true);
     try {
-      const response = await registerRestaurant({ nome: nome.trim(), email: email.trim(), senha, restauranteNome: restauranteNome.trim() });
+      const response = await registerRestaurant({ nome: nome.trim(), email: email.trim().toLowerCase(), senha, restauranteNome: restauranteNome.trim(), telefone: telefone.trim(), ...(username.trim() ? { username: username.trim() } : {}), acceptedTerms: true, termsVersion: '2026-12-13-draft-1', privacyVersion: '2026-12-13-draft-1' });
       if (!response.ok) throw new Error('Falha no cadastro');
       setRegistered(true);
       setSenha('');
@@ -54,11 +60,12 @@ export default function RegisterPage() {
   };
 
   return (
-    <Container className="d-flex justify-content-center align-items-center py-4" style={{ minHeight: '100vh' }}>
-      <Card style={{ width: '100%', maxWidth: '480px' }}>
+    <Container className="d-flex justify-content-center align-items-center py-4" style={{ minHeight: '100vh', background: 'linear-gradient(145deg, #f4f9ff, #e6f1ff)' }}>
+      <Card className="border-0 shadow-sm" style={{ width: '100%', maxWidth: '480px', borderRadius: 20 }}>
         <Card.Body className="p-4">
           <h1 className="h2 text-center mb-4">Gestão Kaizen</h1>
           <h2 className="h5 text-center text-muted mb-4">Cadastrar restaurante</h2>
+          {!legalApproved && <Alert variant="warning" role="status">Cadastro temporariamente indisponível: termos e política de privacidade aguardam aprovação jurídica.</Alert>}
           {error && <Alert variant="danger" role="alert">{error}</Alert>}
           {registered ? (
             <>
@@ -80,7 +87,8 @@ export default function RegisterPage() {
               </Form.Group>
               <Form.Group className="mb-3" controlId="senha">
                 <Form.Label>Senha</Form.Label>
-                <Form.Control type="password" autoComplete="new-password" value={senha} onChange={(e) => setSenha(e.target.value)} minLength={6} required />
+                <Form.Control type={showPassword ? 'text' : 'password'} autoComplete="new-password" value={senha} onChange={(e) => setSenha(e.target.value)} minLength={8} required />
+                <Button variant="link" type="button" onClick={() => setShowPassword(!showPassword)} aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}>{showPassword ? 'Ocultar senha' : 'Mostrar senha'}</Button>
               </Form.Group>
               <Form.Group className="mb-3" controlId="confirmarSenha">
                 <Form.Label>Confirmar senha</Form.Label>
@@ -90,7 +98,17 @@ export default function RegisterPage() {
                 <Form.Label>Nome do restaurante</Form.Label>
                 <Form.Control type="text" value={restauranteNome} onChange={(e) => setRestauranteNome(e.target.value)} required />
               </Form.Group>
-              <Button variant="primary" type="submit" className="w-100" disabled={loading}>
+              <Form.Group className="mb-3" controlId="telefone">
+                <Form.Label>Telefone</Form.Label>
+                <Form.Control type="tel" autoComplete="tel" value={telefone} onChange={(e) => setTelefone(e.target.value)} required />
+              </Form.Group>
+              <Form.Group className="mb-3" controlId="username">
+                <Form.Label>Nome de usuário (opcional)</Form.Label>
+                <Form.Control value={username} onChange={(e) => setUsername(e.target.value)} autoComplete="username" />
+              </Form.Group>
+              <Form.Check className="mb-3" id="acceptedTerms" type="checkbox" checked={acceptedTerms} onChange={(e) => setAcceptedTerms(e.target.checked)} disabled={!legalApproved} label="Aceito os Termos de Uso e declaro ciência da Política de Privacidade" required />
+              <p><Link href="/terms">Termos de uso</Link> · <Link href="/privacy">Política de privacidade</Link></p>
+              <Button variant="primary" type="submit" className="w-100" disabled={loading || !legalApproved || !acceptedTerms}>
                 {loading ? <Spinner size="sm" animation="border" /> : 'Cadastrar restaurante'}
               </Button>
             </Form>

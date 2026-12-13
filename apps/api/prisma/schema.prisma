@@ -135,6 +135,18 @@ model Restaurante {
   moduloCatalogoFornecedor Boolean  @default(false) @map("modulo_catalogo_fornecedor")
   criadoEm                 DateTime @default(now()) @map("criado_em")
 
+  ownerUserId              Int?     @map("owner_user_id")
+  owner                    Usuario? @relation("RestaurantOwner", fields: [ownerUserId, id], references: [id, restauranteId], onDelete: NoAction, onUpdate: NoAction)
+  tipoEstabelecimento      String?  @map("tipo_estabelecimento") @db.VarChar(120)
+  quantidadeFuncionarios   Int?     @map("quantidade_funcionarios")
+  cep                      String?  @db.VarChar(8)
+  rua                      String?  @db.VarChar(200)
+  numero                   String?  @db.VarChar(30)
+  complemento              String?  @db.VarChar(120)
+  bairro                   String?  @db.VarChar(120)
+  cidade                   String?  @db.VarChar(120)
+  uf                       String?  @db.VarChar(2)
+
   // ponytail: ponto starts opt-in; enable per tenant during rollout.
 
   usuarios                            Usuario[]
@@ -245,6 +257,12 @@ model Usuario {
   senha         String
   credentialVersion Int @default(0) @map("credential_version")
   emailVerifiedAt DateTime? @map("email_verified_at")
+  telefone String? @db.VarChar(14)
+  termsVersion String? @map("terms_version")
+  privacyVersion String? @map("privacy_version")
+  acceptedTermsAt DateTime? @map("accepted_terms_at")
+  ownedRestaurants Restaurante[] @relation("RestaurantOwner")
+  @@unique([id, restauranteId])
   emailVerificationRequired Boolean @default(false) @map("email_verification_required")
   credentialTokens CredentialToken[]
   authEmailOutbox AuthEmailOutbox[]

@@ -17,6 +17,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { RestaurantesService } from './restaurantes.service';
 import { CreateRestauranteDto } from './dto/create-restaurante.dto';
 import { UpdateRestauranteDto } from './dto/update-restaurante.dto';
+import { UpdateRestaurantProfileDto } from './dto/update-restaurant-profile.dto';
 import { UpdateRestauranteModulosDto } from './dto/update-restaurante-modulos.dto';
 import { CurrentUser, Roles } from '../../common/decorators';
 import { RolesGuard } from '../../common/guards';
@@ -40,6 +41,22 @@ export class RestaurantesController {
   @ApiOperation({ summary: 'Listar restaurantes (SUPER_ADMIN)' })
   findAll() {
     return this.restaurantesService.findAll();
+  }
+
+  @Get('profile')
+  @Roles('ADMIN' as any)
+  getProfile(@CurrentUser('restauranteId') restauranteId: number | null, @CurrentUser('impersonating') impersonating = false) {
+    if (impersonating) throw new ForbiddenException('Perfil indisponível durante personificação');
+    if (!restauranteId) throw new ForbiddenException('Restaurante obrigatório');
+    return this.restaurantesService.getProfile(restauranteId);
+  }
+
+  @Put('profile')
+  @Roles('ADMIN' as any)
+  updateProfile(@CurrentUser('restauranteId') restauranteId: number | null, @Body() dto: UpdateRestaurantProfileDto, @CurrentUser('impersonating') impersonating = false) {
+    if (impersonating) throw new ForbiddenException('Perfil indisponível durante personificação');
+    if (!restauranteId) throw new ForbiddenException('Restaurante obrigatório');
+    return this.restaurantesService.updateProfile(restauranteId, dto);
   }
 
   @Get('stats/global')

@@ -4,7 +4,7 @@ import { useState, FormEvent, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { useAuth } from '@/contexts/AuthContext';
-import { getApiErrorMessage } from '@/lib/api';
+import api, { getApiErrorMessage } from '@/lib/api';
 import styles from './Login.module.css';
 import { FaSpinner, FaEye, FaEyeSlash } from 'react-icons/fa';
 
@@ -55,6 +55,19 @@ export default function LoginPage() {
       const roleReturnUrl = user.role === 'SUPPLIER'
         ? (safeReturnUrl?.startsWith('/supplier') ? safeReturnUrl : null)
         : (safeReturnUrl?.startsWith('/supplier') ? null : safeReturnUrl);
+      // Login bem-sucedido confirma a conta; perfil opcional só aparece uma vez por navegador.
+      const onboardingKey = `restaurant-onboarding:${user.id}`;
+      if (user.role === 'ADMIN' && !roleReturnUrl && !localStorage.getItem(onboardingKey)) {
+        try {
+          const { data } = await api.get<{ tipoEstabelecimento?: string | null; quantidadeFuncionarios?: number | null }>('/restaurantes/profile');
+          if (!data.tipoEstabelecimento && data.quantidadeFuncionarios == null) {
+            localStorage.setItem(onboardingKey, 'shown');
+            router.push('/admin/restaurante-perfil?onboarding=1');
+            return;
+          }
+          localStorage.setItem(onboardingKey, 'complete');
+        } catch { /* Perfil opcional não deve bloquear o login. */ }
+      }
       router.push(roleReturnUrl ?? (user.role === 'SUPPLIER' ? '/supplier' : '/'));
     } catch (err) {
       setError(getApiErrorMessage(err, 'Erro ao fazer login'));

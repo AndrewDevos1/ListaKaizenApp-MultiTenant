@@ -6,6 +6,7 @@ import { gzipSync, gunzipSync } from 'zlib';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateRestauranteDto } from './dto/create-restaurante.dto';
 import { UpdateRestauranteDto } from './dto/update-restaurante.dto';
+import { UpdateRestaurantProfileDto } from './dto/update-restaurant-profile.dto';
 import { UpdateRestauranteModulosDto } from './dto/update-restaurante-modulos.dto';
 
 export interface ResumoRestore {
@@ -36,9 +37,27 @@ export class RestaurantesService {
     return this.prisma.restaurante.create({ data: dto });
   }
 
+  private readonly profileSelect = {
+    id: true, nome: true, tipoEstabelecimento: true, quantidadeFuncionarios: true,
+    cep: true, rua: true, numero: true, complemento: true, bairro: true, cidade: true, uf: true,
+  } as const;
+
+  async getProfile(restauranteId: number) {
+    const profile = await this.prisma.restaurante.findUnique({ where: { id: restauranteId }, select: this.profileSelect });
+    if (!profile) throw new NotFoundException('Restaurante não encontrado');
+    return profile;
+  }
+
+  async updateProfile(restauranteId: number, dto: UpdateRestaurantProfileDto) {
+    const data = Object.fromEntries(Object.entries(dto).filter(([, value]) => value !== undefined));
+    const result = await this.prisma.restaurante.updateMany({ where: { id: restauranteId }, data });
+    if (!result.count) throw new NotFoundException('Restaurante não encontrado');
+    return this.getProfile(restauranteId);
+  }
+
   async findAll() {
     const restaurantes = await this.prisma.restaurante.findMany({
-      include: { _count: { select: { usuarios: true } } },
+      include: { _count: { select: { usuarios: true } }, owner: { select: { id: true, nome: true, email: true, telefone: true, emailVerifiedAt: true } } },
       orderBy: { nome: 'asc' },
     });
 
@@ -70,6 +89,11 @@ export class RestaurantesService {
 
     return restaurantes.map((restaurante) => ({
       ...restaurante,
+      ownerSource: restaurante.owner ? 'CADASTRO_ORIGINAL' : null,
+      ownerNome: restaurante.owner?.nome ?? null,
+      ownerEmail: restaurante.owner?.email ?? null,
+      ownerTelefone: restaurante.owner?.telefone ?? null,
+      ownerEmailVerifiedAt: restaurante.owner?.emailVerifiedAt ?? null,
       adminPrincipalEmail: adminByRestaurante.get(restaurante.id)?.email ?? null,
       adminPrincipalNome: adminByRestaurante.get(restaurante.id)?.nome ?? null,
       adminPrincipalId: adminByRestaurante.get(restaurante.id)?.id ?? null,
@@ -81,6 +105,7 @@ export class RestaurantesService {
       where: { id },
       include: {
         _count: { select: { usuarios: true, items: true, listas: true } },
+        owner: { select: { id: true, nome: true, email: true, telefone: true, emailVerifiedAt: true } },
       },
     });
     if (!restaurante) {

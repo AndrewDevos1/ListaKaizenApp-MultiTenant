@@ -1,0 +1,29 @@
+# Termos de Uso — minuta interna
+
+**ID:** `2026-12-13-draft-1` · **Estado:** não aprovado; não publicar nem solicitar aceite desta minuta.
+
+> Antes de publicar: identificar o prestador e seu canal funcional, confirmar as condições operacionais e comerciais e obter aprovação do proprietário com revisão jurídica. Ver [pendências e bloqueios](facts-and-release-gate.md). Este texto não é versão vigente.
+
+## 1. Serviço e acesso
+
+Gestão Kaizen é uma aplicação para gestão de restaurantes. O responsável pelo estabelecimento pode abrir uma conta pública, informar dados de acesso e confirmar o e-mail antes de entrar. O cadastro por convite e as permissões dos usuários do restaurante seguem caminhos próprios. Quem administra o restaurante gerencia acessos e os dados inseridos por sua equipe, respeitando as permissões da aplicação e a legislação aplicável. A conta de um restaurante não autoriza acesso a dados de outro.
+
+No cadastro público são solicitados nome do responsável, nome do restaurante, e-mail, telefone de contato com DDD/código do país e senha; o nome de usuário é opcional. O telefone é usado para suporte/atendimento e acompanhamento da conta, não para marketing obrigatório. A indicação de número não comprova titularidade nem a existência de conta WhatsApp. A confirmação de senha na interface não integra o registro persistido. Após a confirmação do e-mail, o perfil complementar do restaurante pode ser preenchido parcialmente, adiado e editado depois; não condiciona o acesso ao painel.
+
+## 2. Compromissos de uso
+
+O responsável deve fornecer dados de cadastro corretos, manter suas credenciais em sigilo e administrar os acessos que concede à equipe. Cada usuário deve usar apenas sua própria conta e respeitar as permissões concedidas. O restaurante deve ter fundamento para inserir dados de colaboradores, documentos e atestados e informar seus titulares quando necessário; não deve inserir conteúdo alheio à finalidade do serviço. Dados de saúde em atestados exigem cuidado especial: não devem ser tratados como simples dados cadastrais. O prestador deve limitar o acesso operacional e o suporte ao necessário, conforme as responsabilidades definidas na Política de Privacidade e os ajustes jurídicos pendentes.
+
+## 3. Beta e mudanças
+
+O uso durante o beta é gratuito; isto **não** promete gratuidade permanente. Não há, nesta minuta, preço, período garantido, plano pago, cobrança automática ou regra de migração comercial. Qualquer proposta futura de cobrança ou alteração material das condições deve ser comunicada e submetida à decisão apropriada antes de produzir efeitos, com a versão aplicável identificada. Não pressupor continuidade ou suspensão automática por mero fim do beta sem política aprovada.
+
+## 4. Privacidade, suporte e encerramento
+
+A [minuta da Política de Privacidade](privacy-draft.md) descreve categorias de dados, finalidades, possíveis papéis de controlador/operador e direitos. O aceite destes Termos e a ciência da Política são distintos de consentimento para finalidades específicas; não autorizam marketing, tratamento indiscriminado de dados sensíveis nem transferências internacionais por si só. O registro de aceite deve guardar a versão exata dos dois textos e a data/hora de servidor, vinculado à conta e ao restaurante, conforme implementação aprovada. Solicitações sobre dados e encerramento devem usar o canal a ser validado antes da publicação; retenção, exportação e exclusão dependem de regras operacionais e obrigações legais a confirmar. Não há prazo contratual de resposta ou descarte definido nesta minuta.
+
+## 5. Pendências obrigatórias
+
+Identidade do prestador, contato, escopo do suporte, regras de suspensão/encerramento, direitos sobre conteúdo, responsabilidade, mudanças comerciais e versão final: confirmar com proprietário e orientação jurídica em [facts-and-release-gate.md](facts-and-release-gate.md). Não publicar texto com pendências.
+
+**Referência normativa para revisão:** [LGPD — Lei 13.709/2018, arts. 6, 7, 9, 11, 18, 33, 39 e 46, conforme aplicáveis](https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709compilado.htm). A referência não atesta conformidade do produto.

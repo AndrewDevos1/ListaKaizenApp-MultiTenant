@@ -14,6 +14,109 @@ describe('Password DTO byte limit', () => {
   });
 });
 
+describe('UsuariosService.criar identifiers', () => {
+  const dto = { nome: 'Teste', email: 'Admin@Example.test', username: 'Staff', senha: 'segredo forte' };
+
+  it.each([
+    ['email em username', 'admin@example.TEST'],
+    ['username em email', 'STAFF'],
+    ['username em username', 'staff'],
+  ])('rejeita %s sem criar conta', async (_, existingIdentifier) => {
+    const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(0),
+      usuario: { findFirst: jest.fn().mockResolvedValue({ email: existingIdentifier }), create: jest.fn() },
+    };
+    const prisma = { usuario: { findUnique: jest.fn().mockResolvedValue(null) }, $transaction: jest.fn((fn: (transaction: any) => Promise<unknown>) => fn(tx)) };
+    const service = new UsuariosService(prisma as any);
+    await expect(service.criar(3, dto, operator)).rejects.toThrow('já cadastrado');
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(2);
+    expect(tx.usuario.findFirst).toHaveBeenCalledWith({ where: { OR: [
+      { email: { equals: dto.email, mode: 'insensitive' } },
+      { username: { equals: dto.email, mode: 'insensitive' } },
+      { email: { equals: dto.username, mode: 'insensitive' } },
+      { username: { equals: dto.username, mode: 'insensitive' } },
+    ] } });
+    expect(tx.usuario.create).not.toHaveBeenCalled();
+  });
+
+  it('reserva identificadores normalizados em ordem estável antes de consultar e criar', async () => {
+    const events: string[] = [];
+    const tx = {
+      $executeRaw: jest.fn(async (strings: TemplateStringsArray, identifier: string) => {
+        expect(strings.join('?')).toContain('pg_advisory_xact_lock(hashtextextended(?, 0))');
+        events.push(`lock:${identifier}`);
+      }),
+      usuario: {
+        findFirst: jest.fn(async () => { events.push('lookup'); return null; }),
+        create: jest.fn(async ({ data }: any) => { events.push('create'); return data; }),
+      },
+    };
+    const service = new UsuariosService({ usuario: { findUnique: jest.fn().mockResolvedValue(null) }, $transaction: (fn: (transaction: any) => Promise<unknown>) => fn(tx) } as any);
+    const result = await service.criar(3, dto, operator);
+    expect(events).toEqual(['lock:admin@example.test', 'lock:staff', 'lookup', 'create']);
+    expect(result).toMatchObject({ email: dto.email, username: dto.username, role: 'COLLABORATOR', restauranteId: 3 });
+  });
+});
+
+describe('UsuariosService.update username', () => {
+  const target = { id: 7, restauranteId: 3, role: 'COLLABORATOR', username: 'Legado' };
+  const setup = (existing: unknown = null, count = 1) => {
+    const events: string[] = [];
+    const tx = {
+      $executeRaw: jest.fn(async (strings: TemplateStringsArray, identifier: string) => {
+        expect(strings.join('?')).toContain('pg_advisory_xact_lock(hashtextextended(?, 0))');
+        events.push(`lock:${identifier}`);
+      }),
+      usuario: {
+        findFirst: jest.fn(async (args: any) => {
+          events.push('lookup');
+          return args.where.OR ? existing : target;
+        }),
+        updateMany: jest.fn(async () => { events.push('write'); return { count }; }),
+      },
+    };
+    const prisma = {
+      usuario: { findFirst: jest.fn().mockResolvedValue(target), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      $transaction: jest.fn((fn: (client: any) => Promise<unknown>) => fn(tx)),
+    };
+    return { service: new UsuariosService(prisma as any), prisma, tx, events };
+  };
+
+  it.each(['email', 'username'] as const)('rejeita colisão global com %s antes de gravar', async (field) => {
+    const { service, tx, events } = setup({ id: 8, [field]: 'STAFF' });
+    await expect(service.update(7, 3, { username: 'Staff' }, operator)).rejects.toThrow('Identificador já cadastrado');
+    expect(tx.usuario.findFirst).toHaveBeenCalledWith({ where: { id: { not: 7 }, OR: [
+      { email: { equals: 'Staff', mode: 'insensitive' } },
+      { username: { equals: 'Staff', mode: 'insensitive' } },
+    ] } });
+    expect(events).toEqual(['lock:staff', 'lookup']);
+    expect(tx.usuario.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('reserva username normalizado e preserva valor exato legado no guardedUpdate transacional', async () => {
+    const { service, prisma, tx, events } = setup();
+    await service.update(7, 3, { username: 'Staff', nome: 'Novo' }, operator);
+    expect(events).toEqual(['lock:staff', 'lookup', 'write', 'lookup']);
+    expect(tx.usuario.updateMany).toHaveBeenCalledWith({ where: { id: 7, restauranteId: 3, role: 'COLLABORATOR' }, data: { username: 'Staff', nome: 'Novo' } });
+    expect(prisma.usuario.updateMany).not.toHaveBeenCalled();
+    expect(tx.usuario.findFirst).toHaveBeenLastCalledWith(expect.objectContaining({ where: { id: 7, restauranteId: 3, role: 'COLLABORATOR' } }));
+  });
+
+  it('mantém predicado guardedUpdate quando role muda entre leitura e gravação', async () => {
+    const { service, tx } = setup(null, 0);
+    await expect(service.update(7, 3, { username: 'Staff' }, operator)).rejects.toThrow('Usuário alterado');
+    expect(tx.usuario.updateMany).toHaveBeenCalledWith({ where: { id: 7, restauranteId: 3, role: 'COLLABORATOR' }, data: { username: 'Staff' } });
+  });
+
+  it('não usa locks para atualização sem username', async () => {
+    const { service, prisma } = setup();
+    prisma.usuario.findFirst.mockResolvedValueOnce(target).mockResolvedValueOnce(target);
+    await service.update(7, 3, { nome: 'Novo' }, operator);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(prisma.usuario.updateMany).toHaveBeenCalledWith({ where: { id: 7, restauranteId: 3, role: 'COLLABORATOR' }, data: { nome: 'Novo' } });
+  });
+});
+
 describe('UsuariosService.deletar', () => {
   const usuario = { id: 7, restauranteId: 3, role: 'COLLABORATOR' };
 

@@ -35,6 +35,13 @@ describe('RestaurantesService.findAll', () => {
     await expect(service.findAll()).rejects.toThrow('database unavailable');
   });
 
+  it('does not label orphan restaurants as legacy without evidence', async () => {
+    const { prisma, service } = makeService();
+    prisma.restaurante.findMany.mockResolvedValue([{ id: 7, nome: 'Novo', owner: null, _count: { usuarios: 0 } }]);
+    prisma.usuario.findMany.mockResolvedValue([]);
+    expect((await service.findAll())[0].ownerSource).toBeNull();
+  });
+
   it('propagates an admin lookup failure instead of returning partial data', async () => {
     const { prisma, service } = makeService();
     prisma.restaurante.findMany.mockResolvedValue([{ id: 7, nome: 'Sintético', _count: { usuarios: 1 } }]);
