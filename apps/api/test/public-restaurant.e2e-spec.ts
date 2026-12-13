@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PrismaClient } from '@prisma/client';
+import * as bcrypt from 'bcrypt';
 import * as request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { EmailService } from '../src/modules/email/email.service';
@@ -91,6 +92,12 @@ describe('public restaurant onboarding (disposable Docker database)', () => {
       await request(app.getHttpServer()).get(`/api/restaurantes/${foreignId}/usuarios`).set('Authorization', `Bearer ${auth.body.accessToken}`).expect(403);
     }
     expect(await db.restaurante.count({ where: { id: { in: [authA.body.user.restauranteId, authB.body.user.restauranteId] } } })).toBe(2);
+    const operator = await db.usuario.create({ data: { nome: 'Operador Sintético', email: email('operator'), senha: await bcrypt.hash('SyntheticPassword#91', 10), role: 'SUPER_ADMIN', aprovado: true } });
+    const operatorLogin = await login(operator.email).expect(201);
+    const list = await request(app.getHttpServer()).get('/api/restaurantes').set('Authorization', `Bearer ${operatorLogin.body.accessToken}`).expect(200);
+    for (const tenant of [authA, authB]) {
+      expect(list.body).toEqual(expect.arrayContaining([expect.objectContaining({ id: tenant.body.user.restauranteId, adminPrincipalEmail: tenant.body.user.email })]));
+    }
   });
 
   it('serializes concurrent mixed-case registration and rolls back on outbox failure', async () => {
@@ -109,6 +116,23 @@ describe('public restaurant onboarding (disposable Docker database)', () => {
       await db.$executeRawUnsafe(`DROP TRIGGER reject_registration_outbox ON auth_email_outbox`);
       await db.$executeRawUnsafe(`DROP FUNCTION reject_registration_outbox()`);
     }
+  });
+
+  it('ignores spoofed forwarded IP and blocks abuse before account creation', async () => {
+    await db.restaurante.create({ data: { nome: 'Existing', cnpj: '04252011000110' } });
+    const before = await db.restaurante.count();
+    for (let n = 0; n < 100; n++) {
+      const response = await request(app.getHttpServer()).post('/api/v1/auth/register-restaurant')
+        .set('X-Forwarded-For', `198.51.100.${n % 250 + 1}`)
+        .send({ nome: 'Abuse', email: email('abuse'), senha: 'SyntheticPassword#91', restauranteNome: 'No creation', cnpj: '04252011000110' });
+      expect(response.status).toBe(200);
+    }
+    const blocked = await request(app.getHttpServer()).post('/api/v1/auth/register-restaurant')
+      .set('X-Forwarded-For', '203.0.113.47')
+      .send({ nome: 'Blocked', email: email('blocked'), senha: 'SyntheticPassword#91', restauranteNome: 'Blocked' });
+    expect(blocked.status).toBe(400);
+    expect(blocked.body.message).toBe('Muitas tentativas. Tente novamente mais tarde');
+    expect(await db.restaurante.count()).toBe(before);
   });
 
   it('rejects privileged input; duplicate does not create another restaurant', async () => {
