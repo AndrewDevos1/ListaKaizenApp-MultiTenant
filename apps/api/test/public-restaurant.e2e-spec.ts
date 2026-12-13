@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import { JwtService } from '@nestjs/jwt';
 import { PrismaClient } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
 import * as request from 'supertest';
@@ -119,12 +120,13 @@ describe('public restaurant onboarding (disposable Docker database)', () => {
   });
 
   it('ignores spoofed forwarded IP and blocks abuse before account creation', async () => {
-    await db.restaurante.create({ data: { nome: 'Existing', cnpj: '04252011000110' } });
+    const address = email('abuse-existing');
+    await db.usuario.create({ data: { nome: 'Existing', email: address, senha: await bcrypt.hash('SyntheticPassword#91', 10), role: 'COLLABORATOR', aprovado: true } });
     const before = await db.restaurante.count();
     for (let n = 0; n < 100; n++) {
       const response = await request(app.getHttpServer()).post('/api/v1/auth/register-restaurant')
         .set('X-Forwarded-For', `198.51.100.${n % 250 + 1}`)
-        .send({ nome: 'Abuse', email: email('abuse'), senha: 'SyntheticPassword#91', restauranteNome: 'No creation', cnpj: '04252011000110' });
+        .send({ nome: 'Abuse', email: address, senha: 'SyntheticPassword#91', restauranteNome: 'No creation' });
       expect(response.status).toBe(200);
     }
     const blocked = await request(app.getHttpServer()).post('/api/v1/auth/register-restaurant')
@@ -133,6 +135,34 @@ describe('public restaurant onboarding (disposable Docker database)', () => {
     expect(blocked.status).toBe(400);
     expect(blocked.body.message).toBe('Muitas tentativas. Tente novamente mais tarde');
     expect(await db.restaurante.count()).toBe(before);
+  });
+
+  it('serializes invited registration against profile username changes', async () => {
+    const identifier = email('invited-race');
+    const profileEmail = email('existing-profile');
+    const profile = await db.usuario.create({ data: {
+      nome: 'Existing profile', email: profileEmail, senha: await bcrypt.hash('SyntheticPassword#91', 10), aprovado: true,
+    } });
+    const invitation = await db.conviteToken.create({ data: { token: randomUUID(), email: identifier, expiresAt: new Date(Date.now() + 3600000) } });
+    const jwt = app.get(JwtService).sign({ sub: profile.id, email: profile.email, role: profile.role,
+      restauranteId: profile.restauranteId, credentialVersion: profile.credentialVersion });
+    const [registration, update] = await Promise.all([
+      request(app.getHttpServer()).post('/api/v1/auth/register').send({ nome: 'Invited', email: identifier, senha: 'SyntheticPassword#91', conviteToken: invitation.token }),
+      request(app.getHttpServer()).put('/api/v1/auth/profile').set('Authorization', `Bearer ${jwt}`)
+        .send({ nome: profile.nome, email: profileEmail, username: identifier }),
+    ]);
+    const matches = await db.usuario.findMany({ where: { OR: [{ email: identifier }, { username: identifier }] } });
+    expect(matches).toHaveLength(1);
+    expect([registration.status, update.status]).toEqual(registration.status === 201 ? [201, 409] : [400, 200]);
+    const currentInvitation = await db.conviteToken.findUniqueOrThrow({ where: { id: invitation.id } });
+    expect(currentInvitation.usado).toBe(registration.status === 201);
+    if (registration.status === 201) {
+      expect(matches[0].email).toBe(identifier);
+      await login(identifier).expect(401); // Email confirmation remains mandatory.
+    } else {
+      expect(matches[0].username).toBe(identifier);
+      expect(await db.usuario.findUnique({ where: { email: identifier } })).toBeNull();
+    }
   });
 
   it('does not create an unusable account when its email matches an existing username', async () => {

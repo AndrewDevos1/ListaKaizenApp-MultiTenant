@@ -305,7 +305,7 @@ describe('AuthService', () => {
 
   it('confirms new email only after atomic claim; revokes sessions; alerts old address', async () => {
     const token = 'b'.repeat(64);
-    const tx = { $queryRaw: jest.fn(), credentialToken: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) }, usuario: { findUnique: jest.fn().mockResolvedValue({ id: 2, email: 'old@test.local', credentialVersion: 1, ativo: true, aprovado: true }), updateMany: jest.fn().mockResolvedValue({ count: 1 }) }, impersonationSession: { updateMany: jest.fn() } };
+    const tx = { $queryRaw: jest.fn(), $executeRaw: jest.fn(), credentialToken: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) }, usuario: { findFirst: jest.fn().mockResolvedValue(null), findUnique: jest.fn().mockResolvedValue({ id: 2, email: 'old@test.local', credentialVersion: 1, ativo: true, aprovado: true }), updateMany: jest.fn().mockResolvedValue({ count: 1 }) }, impersonationSession: { updateMany: jest.fn() } };
     const prisma = { credentialToken: { findUnique: jest.fn().mockResolvedValue({ id: 1, userId: 2, email: 'new@test.local', purpose: 'EMAIL_CHANGE', credentialVersion: 1, consumedAt: null, expiresAt: new Date(Date.now() + 60000) }) }, $transaction: jest.fn(async callback => callback(tx)) } as any;
     const email = { send: jest.fn() };
     await expect(new AuthService(prisma, {} as any, email as any).verifyEmail(token)).resolves.toHaveProperty('message');
@@ -373,7 +373,7 @@ describe('AuthService', () => {
   });
 
   it('issues verification for newly registered accounts after invite commit', async () => {
-    const tx = { $queryRaw: jest.fn(), conviteToken: { findUnique: jest.fn().mockResolvedValue({ id: 1, restauranteId: 2, role: 'COLLABORATOR', email: null, usado: false, expiresAt: new Date(Date.now() + 60000) }), updateMany: jest.fn().mockResolvedValue({ count: 1 }) }, usuario: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 3, nome: 'Ana', email: 'ana@test.local', credentialVersion: 0 }) }, credentialToken: { updateMany: jest.fn(), create: jest.fn().mockResolvedValue({ id: 12 }) }, authEmailOutbox: { create: jest.fn() } };
+    const tx = { $queryRaw: jest.fn(), $executeRaw: jest.fn(), conviteToken: { findUnique: jest.fn().mockResolvedValue({ id: 1, restauranteId: 2, role: 'COLLABORATOR', email: null, usado: false, expiresAt: new Date(Date.now() + 60000) }), updateMany: jest.fn().mockResolvedValue({ count: 1 }) }, usuario: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 3, nome: 'Ana', email: 'ana@test.local', credentialVersion: 0 }) }, credentialToken: { updateMany: jest.fn(), create: jest.fn().mockResolvedValue({ id: 12 }) }, authEmailOutbox: { create: jest.fn() } };
     tx.usuario.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValue({ id: 3, email: 'ana@test.local', credentialVersion: 0, ativo: true, aprovado: true });
     const prisma = { $transaction: jest.fn(async callback => callback(tx)), usuario: { findUnique: jest.fn().mockResolvedValue({ id: 3, email: 'ana@test.local', ativo: true, aprovado: true, emailVerifiedAt: null, credentialVersion: 0 }) }, $queryRaw: jest.fn().mockResolvedValue([{ count: 1 }]) } as any;
     const queue = outbox();
@@ -409,11 +409,13 @@ describe('AuthService', () => {
 
   it('consumes an email-free invite once and binds its tenant and role', async () => {
     const tx = {
+      $executeRaw: jest.fn(),
       conviteToken: {
         findUnique: jest.fn().mockResolvedValue({ id: 9, restauranteId: 3, role: 'COLLABORATOR', email: null, usado: false, expiresAt: new Date(Date.now() + 60_000) }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       usuario: {
+        findFirst: jest.fn().mockResolvedValue(null),
         findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockResolvedValue({ id: 5, nome: 'Ana', email: 'ana@synthetic.test', credentialVersion: 0 }),
       },

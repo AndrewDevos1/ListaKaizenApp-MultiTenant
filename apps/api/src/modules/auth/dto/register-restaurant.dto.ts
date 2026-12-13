@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
-import { IsEmail, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsString, MaxLength, MinLength } from 'class-validator';
 
 export class RegisterRestaurantDto {
   @ApiProperty()
@@ -28,11 +28,4 @@ export class RegisterRestaurantDto {
   @MinLength(2)
   @MaxLength(120)
   restauranteNome: string;
-
-  @ApiProperty({ required: false })
-  @Transform(({ value }) => typeof value === 'string' ? value.trim() || undefined : value)
-  @IsOptional()
-  @IsString()
-  @Matches(/^(?:\d{14}|\d{2}\.\d{3}\.\d{3}\/\d{4}-\d{2})$/)
-  cnpj?: string;
 }

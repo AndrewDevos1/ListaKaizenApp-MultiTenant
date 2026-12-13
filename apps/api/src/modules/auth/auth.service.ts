@@ -189,11 +189,16 @@ export class AuthService {
           throw new BadRequestException('Cadastro requer convite válido');
         }
 
-        const existing = await tx.usuario.findUnique({ where: { email: dto.email } });
-        if (existing) throw new BadRequestException('Cadastro requer convite válido');
-        if (dto.username && await tx.usuario.findUnique({ where: { username: dto.username } })) {
-          throw new BadRequestException('Cadastro requer convite válido');
+        // Share the identifier lock with public registration and profile username changes.
+        for (const identifier of [...new Set([dto.email.toLowerCase(), dto.username?.toLowerCase()].filter((value): value is string => Boolean(value)))].sort()) {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${identifier}, 0))`;
         }
+        const identifiers = [dto.email, dto.username].filter((value): value is string => Boolean(value));
+        const existing = await tx.usuario.findFirst({ where: { OR: identifiers.flatMap(identifier => [
+          { email: { equals: identifier, mode: 'insensitive' as const } },
+          { username: { equals: identifier, mode: 'insensitive' as const } },
+        ]) } });
+        if (existing) throw new BadRequestException('Cadastro requer convite válido');
 
         const user = await tx.usuario.create({
           data: {
@@ -243,18 +248,16 @@ export class AuthService {
     const nome = dto.nome.trim();
     const email = dto.email.trim().toLowerCase();
     const restauranteNome = dto.restauranteNome.trim();
-    const cnpj = dto.cnpj?.replace(/\D/g, '') || null;
     if (nome.length < 2 || restauranteNome.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new BadRequestException('Confira os dados do cadastro');
     this.validatePassword(dto.senha);
-    if (cnpj && !this.validCnpj(cnpj)) throw new BadRequestException('CNPJ inválido');
-    // Express request.ip comes from the socket while trust proxy is disabled; never read forwarded headers here.
+    // ponytail: Railway's socket peer is a shared proxy, not the visitor. Keep shared IP,
+    // address and global quotas until an authenticated ingress can supply a per-visitor IP.
     if (typeof ip !== 'string' || !ip ||
         !await this.allow(`restaurant:ip:${this.digest(ip)}`, 100, 60 * 60_000)) {
       throw new BadRequestException('Muitas tentativas. Tente novamente mais tarde');
     }
     if (!await this.allow(`restaurant:address:${this.digest(email)}`, 3, 24 * 60 * 60_000)) return response;
-    if (await this.prisma.usuario.findFirst({ where: { OR: [{ email: { equals: email, mode: 'insensitive' } }, { username: { equals: email, mode: 'insensitive' } }] } }) ||
-        (cnpj && await this.prisma.restaurante.findUnique({ where: { cnpj } }))) return response;
+    if (await this.prisma.usuario.findFirst({ where: { OR: [{ email: { equals: email, mode: 'insensitive' } }, { username: { equals: email, mode: 'insensitive' } }] } })) return response;
     if (!await this.allow('restaurant:global', 80, 24 * 60 * 60_000)) {
       throw new BadRequestException('Muitas tentativas. Tente novamente mais tarde');
     }
@@ -270,7 +273,7 @@ export class AuthService {
         // Serialize case-insensitive signups even when legacy email rows use mixed case.
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${email}, 0))`;
         if (await tx.usuario.findFirst({ where: { OR: [{ email: { equals: email, mode: 'insensitive' } }, { username: { equals: email, mode: 'insensitive' } }] } })) return false;
-        const restaurante = await tx.restaurante.create({ data: { nome: restauranteNome, cnpj } });
+        const restaurante = await tx.restaurante.create({ data: { nome: restauranteNome } });
         const user = await tx.usuario.create({ data: {
           nome, email, senha, role: UserRole.ADMIN, aprovado: true,
           emailVerificationRequired: true, restauranteId: restaurante.id,
@@ -295,16 +298,7 @@ export class AuthService {
     return response;
   }
 
-  private validCnpj(cnpj: string): boolean {
-    if (!/^\d{14}$/.test(cnpj) || /^(\d)\1+$/.test(cnpj)) return false;
-    const digit = (length: number) => {
-      let sum = 0;
-      for (let i = 0; i < length; i++) sum += Number(cnpj[i]) * (length === 12 ? [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2][i] : [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2][i]);
-      const remainder = sum % 11;
-      return remainder < 2 ? 0 : 11 - remainder;
-    };
-    return digit(12) === Number(cnpj[12]) && digit(13) === Number(cnpj[13]);
-  }
+  // Public registration does not collect a CNPJ.
 
   async login(dto: LoginDto) {
     const users = await this.prisma.usuario.findMany({
@@ -575,6 +569,14 @@ export class AuthService {
     let previous: string | null;
     try {
       previous = await this.prisma.$transaction(async tx => {
+      if (record.purpose === 'EMAIL_CHANGE') {
+        const identifier = record.email.toLowerCase();
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${identifier}, 0))`;
+        if (await tx.usuario.findFirst({ where: { id: { not: record.userId }, OR: [
+          { email: { equals: identifier, mode: 'insensitive' } },
+          { username: { equals: identifier, mode: 'insensitive' } },
+        ] } })) throw new BadRequestException('Token inválido ou expirado');
+      }
       await tx.$queryRaw`SELECT "id" FROM "usuarios" WHERE "id" = ${record.userId} FOR UPDATE`;
       const consumed = await tx.credentialToken.updateMany({ where: { id: record.id, consumedAt: null, expiresAt: { gt: new Date() } }, data: { consumedAt: new Date() } });
       if (consumed.count !== 1) throw new BadRequestException('Token inválido ou expirado');

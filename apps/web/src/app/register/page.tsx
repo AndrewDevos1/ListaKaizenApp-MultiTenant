@@ -12,7 +12,6 @@ export default function RegisterPage() {
   const [senha, setSenha] = useState('');
   const [confirmarSenha, setConfirmarSenha] = useState('');
   const [restauranteNome, setRestauranteNome] = useState('');
-  const [cnpj, setCnpj] = useState('');
   const [error, setError] = useState('');
   const [registered, setRegistered] = useState(false);
   const [resent, setResent] = useState(false);
@@ -28,7 +27,7 @@ export default function RegisterPage() {
     }
     setLoading(true);
     try {
-      const response = await registerRestaurant({ nome: nome.trim(), email: email.trim(), senha, restauranteNome: restauranteNome.trim(), ...(cnpj.trim() ? { cnpj: cnpj.trim() } : {}) });
+      const response = await registerRestaurant({ nome: nome.trim(), email: email.trim(), senha, restauranteNome: restauranteNome.trim() });
       if (!response.ok) throw new Error('Falha no cadastro');
       setRegistered(true);
       setSenha('');
@@ -90,10 +89,6 @@ export default function RegisterPage() {
               <Form.Group className="mb-3" controlId="restauranteNome">
                 <Form.Label>Nome do restaurante</Form.Label>
                 <Form.Control type="text" value={restauranteNome} onChange={(e) => setRestauranteNome(e.target.value)} required />
-              </Form.Group>
-              <Form.Group className="mb-3" controlId="cnpj">
-                <Form.Label>CNPJ (opcional)</Form.Label>
-                <Form.Control type="text" inputMode="numeric" value={cnpj} onChange={(e) => setCnpj(e.target.value)} />
               </Form.Group>
               <Button variant="primary" type="submit" className="w-100" disabled={loading}>
                 {loading ? <Spinner size="sm" animation="border" /> : 'Cadastrar restaurante'}
