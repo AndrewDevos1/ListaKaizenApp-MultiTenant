@@ -22,7 +22,7 @@ it.each(['RESEND_API_KEY', 'RESEND_FROM'])('does not consume invite or create ac
 it('keeps recovery response neutral and does not issue tokens without mail configuration', async () => {
   const email = new EmailService({ get: () => undefined } as unknown as ConfigService);
   const user = { id: 2, email: 'a@test.local', credentialVersion: 0, ativo: true, aprovado: true };
-  const prisma = { $executeRaw: jest.fn(), $queryRaw: jest.fn().mockResolvedValue([{ count: 1 }]), usuario: { findUnique: jest.fn().mockResolvedValue(user) }, $transaction: jest.fn() } as any;
+  const prisma = { $executeRaw: jest.fn(), $queryRaw: jest.fn().mockResolvedValue([{ count: 1 }]), usuario: { findMany: jest.fn().mockResolvedValue([user]) }, $transaction: jest.fn() } as any;
   const previous = process.env.AUTH_PUBLIC_ORIGIN;
   process.env.AUTH_PUBLIC_ORIGIN = 'https://synthetic.example.invalid';
   try {
@@ -43,6 +43,19 @@ describe('AuthService', () => {
     expect(prisma.usuario.update).not.toHaveBeenCalled();
   });
 
+  it('does not allow profile username to shadow another account email', async () => {
+    const tx = { $executeRaw: jest.fn(), usuario: {
+      findFirst: jest.fn().mockResolvedValue({ id: 3, email: 'owner@example.invalid' }), update: jest.fn(),
+    } };
+    const prisma = { usuario: {
+      findUnique: jest.fn().mockResolvedValue({ id: 2, email: 'own@example.invalid', username: null }),
+    }, $transaction: jest.fn(async callback => callback(tx)) } as any;
+    await expect(new AuthService(prisma, {} as any).updateProfile(2, { nome: 'A', email: 'own@example.invalid', username: 'OWNER@example.invalid' }))
+      .rejects.toThrow('Username já em uso');
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(tx.usuario.update).not.toHaveBeenCalled();
+  });
+
   it('rejects impersonated password changes and rotates credentials atomically', async () => {
     const tx = { usuario: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) }, credentialToken: { updateMany: jest.fn() }, impersonationSession: { updateMany: jest.fn() } };
     const prisma = { usuario: { findUnique: jest.fn().mockResolvedValue({ id: 2, email: 'a@test.local', senha: await require('bcrypt').hash('oldpassword', 4), credentialVersion: 3 }) }, $transaction: jest.fn(async cb => cb(tx)) } as any;
@@ -53,6 +66,16 @@ describe('AuthService', () => {
     expect(tx.usuario.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ id: 2, credentialVersion: 3 }), data: expect.objectContaining({ credentialVersion: { increment: 1 } }) }));
     expect(tx.credentialToken.updateMany).toHaveBeenCalled();
     expect(tx.impersonationSession.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ OR: [{ operatorId: 2 }, { targetUserId: 2 }] }) }));
+  });
+
+  it('rejects login when an exact username conflicts with a case-insensitive email', async () => {
+    const prisma = { usuario: { findMany: jest.fn().mockResolvedValue([{ id: 1 }, { id: 2 }]) } } as any;
+    await expect(new AuthService(prisma, {} as any).login({ email: 'Ana@example.invalid', senha: 'synthetic' }))
+      .rejects.toThrow('Credenciais inválidas');
+    expect(prisma.usuario.findMany).toHaveBeenCalledWith({
+      where: { OR: [{ email: { equals: 'Ana@example.invalid', mode: 'insensitive' } }, { username: 'Ana@example.invalid' }] },
+      take: 2,
+    });
   });
 
   it('blocks login for newly registered unverified users, not legacy accounts', async () => {
@@ -82,8 +105,16 @@ describe('AuthService', () => {
     } finally { if (previous === undefined) delete process.env.AUTH_PUBLIC_ORIGIN; else process.env.AUTH_PUBLIC_ORIGIN = previous; }
   });
 
+  it('does not issue recovery for ambiguous case-insensitive emails', async () => {
+    const prisma = { $queryRaw: jest.fn().mockResolvedValue([{ count: 1 }]), $executeRaw: jest.fn(), usuario: { findMany: jest.fn().mockResolvedValue([{ id: 2 }, { id: 3 }]) }, $transaction: jest.fn() } as any;
+    const response = await new AuthService(prisma, {} as any).forgotPassword('Ana@example.invalid', '192.0.2.1');
+    expect(response).toEqual({ message: 'Se a conta existir, enviaremos instruções.' });
+    expect(prisma.usuario.findMany).toHaveBeenCalledWith({ where: { OR: [{ email: { equals: 'Ana@example.invalid', mode: 'insensitive' } }, { username: 'Ana@example.invalid' }] }, take: 2 });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('returns generic recovery response without sending to unknown accounts', async () => {
-    const prisma = { $queryRaw: jest.fn().mockResolvedValue([{ count: 1 }]), usuario: { findUnique: jest.fn().mockResolvedValue(null) } } as any;
+    const prisma = { $queryRaw: jest.fn().mockResolvedValue([{ count: 1 }]), usuario: { findMany: jest.fn().mockResolvedValue([]) } } as any;
     const email = { send: jest.fn() };
     const service = new AuthService(prisma, {} as any, email as any);
     await expect(service.forgotPassword('unknown@test.local', '192.0.2.1')).resolves.toEqual({ message: 'Se a conta existir, enviaremos instruções.' });
@@ -95,7 +126,7 @@ describe('AuthService', () => {
     process.env.AUTH_PUBLIC_ORIGIN = 'https://example.test';
     const drain = jest.fn(() => new Promise<void>(() => {}));
     const tx = { $queryRaw: jest.fn(), usuario: { findUnique: jest.fn().mockResolvedValue({ id: 2, email: 'a@test.local', ativo: true, aprovado: true, credentialVersion: 0 }) }, credentialToken: { create: jest.fn().mockResolvedValue({ id: 12 }) }, authEmailOutbox: { create: jest.fn() } };
-    const prisma = { $executeRaw: jest.fn().mockResolvedValue(0), $queryRaw: jest.fn().mockResolvedValue([{ count: 1 }]), usuario: { findUnique: jest.fn().mockResolvedValue({ id: 2, email: 'a@test.local', ativo: true, aprovado: true, credentialVersion: 0 }) }, $transaction: jest.fn(async cb => cb(tx)) } as any;
+    const prisma = { $executeRaw: jest.fn().mockResolvedValue(0), $queryRaw: jest.fn().mockResolvedValue([{ count: 1 }]), usuario: { findMany: jest.fn().mockResolvedValue([{ id: 2, email: 'a@test.local', ativo: true, aprovado: true, credentialVersion: 0 }]) }, $transaction: jest.fn(async cb => cb(tx)) } as any;
     try {
       await expect(Promise.race([new AuthService(prisma, {} as any, {} as any, outbox(drain) as any).forgotPassword('a@test.local', '192.0.2.1'), new Promise(resolve => setTimeout(() => resolve('timed out'), 900))]))
         .resolves.toEqual({ message: 'Se a conta existir, enviaremos instruções.' });
@@ -160,7 +191,7 @@ describe('AuthService', () => {
   it('spends global quota only after address quota and account eligibility', async () => {
     const user = { id: 2, email: 'a@test.local', ativo: true, aprovado: true, credentialVersion: 0 };
     for (const [method, eligible] of [['forgotPassword', user], ['forgotPassword', null], ['requestVerification', { ...user, emailVerificationRequired: true, emailVerifiedAt: null }], ['requestVerification', { ...user, emailVerificationRequired: false, emailVerifiedAt: null }]] as const) {
-      const prisma = { $queryRaw: jest.fn().mockResolvedValue([{ count: 1 }]), $executeRaw: jest.fn(), usuario: { findUnique: jest.fn().mockResolvedValue(eligible) }, $transaction: jest.fn().mockRejectedValue(new Error('stop after quotas')) } as any;
+      const prisma = { $queryRaw: jest.fn().mockResolvedValue([{ count: 1 }]), $executeRaw: jest.fn(), usuario: { findUnique: jest.fn().mockResolvedValue(eligible), findMany: jest.fn().mockResolvedValue(eligible ? [eligible] : []) }, $transaction: jest.fn().mockRejectedValue(new Error('stop after quotas')) } as any;
       const service = new AuthService(prisma, {} as any);
       await service[method](user.email, '192.0.2.1');
       const keys = prisma.$queryRaw.mock.calls.map((call: unknown[]) => call[1]);
@@ -216,6 +247,7 @@ describe('AuthService', () => {
       const response = await service.requestVerification(user.email, '192.0.2.1');
       expect(response).toEqual({ message: 'Se a confirmação estiver pendente, enviaremos instruções.' });
       expect(queue.drain).toHaveBeenCalledTimes(1);
+      expect(tx.authEmailOutbox.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ subject: 'Confirme seu e-mail no Gestão Kaizen' }) }));
       expect(prisma.$queryRaw.mock.calls.map((call: unknown[]) => call[1])).toEqual([
           'verify-request:ip:' + require('crypto').createHash('sha256').update('192.0.2.1').digest('hex'),
           'verify-request:address:' + require('crypto').createHash('sha256').update(user.email).digest('hex'),
@@ -226,6 +258,19 @@ describe('AuthService', () => {
         await expect(service.requestVerification(user.email, '192.0.2.1')).resolves.toEqual(response);
       }
       expect(queue.drain).toHaveBeenCalledTimes(1);
+    } finally { if (previous === undefined) delete process.env.AUTH_PUBLIC_ORIGIN; else process.env.AUTH_PUBLIC_ORIGIN = previous; }
+  });
+
+  it('queues branded verification resend without consulting prior outbox', async () => {
+    const previous = process.env.AUTH_PUBLIC_ORIGIN;
+    process.env.AUTH_PUBLIC_ORIGIN = 'https://example.test';
+    const user = { id: 4, email: 'owner@example.invalid', ativo: true, emailVerificationRequired: true, emailVerifiedAt: null, credentialVersion: 0 };
+    const tx = { $queryRaw: jest.fn(), usuario: { findUnique: jest.fn().mockResolvedValue(user) }, credentialToken: { create: jest.fn().mockResolvedValue({ id: 12 }) }, authEmailOutbox: { create: jest.fn() } };
+    const prisma = { $queryRaw: jest.fn().mockResolvedValue([{ count: 1 }]), usuario: { findUnique: jest.fn().mockResolvedValue(user) }, $transaction: jest.fn(async cb => cb(tx)) } as any;
+    try {
+      await new AuthService(prisma, {} as any, {} as any, outbox() as any).requestVerification(user.email, '192.0.2.1');
+      // Classification survives deletion or expiry of the first outbox row.
+      expect(tx.authEmailOutbox.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ subject: 'Confirme seu e-mail no Gestão Kaizen', origin: 'https://example.test', path: '/verify-email' }) }));
     } finally { if (previous === undefined) delete process.env.AUTH_PUBLIC_ORIGIN; else process.env.AUTH_PUBLIC_ORIGIN = previous; }
   });
 
@@ -292,7 +337,7 @@ describe('AuthService', () => {
 
   it('confirms new email only after atomic claim; revokes sessions; alerts old address', async () => {
     const token = 'b'.repeat(64);
-    const tx = { $queryRaw: jest.fn(), credentialToken: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) }, usuario: { findUnique: jest.fn().mockResolvedValue({ id: 2, email: 'old@test.local', credentialVersion: 1, ativo: true, aprovado: true }), updateMany: jest.fn().mockResolvedValue({ count: 1 }) }, impersonationSession: { updateMany: jest.fn() } };
+    const tx = { $queryRaw: jest.fn(), $executeRaw: jest.fn(), credentialToken: { updateMany: jest.fn().mockResolvedValue({ count: 1 }) }, usuario: { findFirst: jest.fn().mockResolvedValue(null), findUnique: jest.fn().mockResolvedValue({ id: 2, email: 'old@test.local', credentialVersion: 1, ativo: true, aprovado: true }), updateMany: jest.fn().mockResolvedValue({ count: 1 }) }, impersonationSession: { updateMany: jest.fn() } };
     const prisma = { credentialToken: { findUnique: jest.fn().mockResolvedValue({ id: 1, userId: 2, email: 'new@test.local', purpose: 'EMAIL_CHANGE', credentialVersion: 1, consumedAt: null, expiresAt: new Date(Date.now() + 60000) }) }, $transaction: jest.fn(async callback => callback(tx)) } as any;
     const email = { send: jest.fn() };
     await expect(new AuthService(prisma, {} as any, email as any).verifyEmail(token)).resolves.toHaveProperty('message');
@@ -315,7 +360,7 @@ describe('AuthService', () => {
 
   it('serializes issuance before replacing a previous recovery token', async () => {
     const tx = { $queryRaw: jest.fn(), usuario: { findUnique: jest.fn().mockResolvedValue({ id: 2, email: 'a@test.local', credentialVersion: 0, ativo: true }) }, credentialToken: { updateMany: jest.fn(), create: jest.fn().mockResolvedValue({ id: 12 }) }, authEmailOutbox: { create: jest.fn() } };
-    const prisma = { $executeRaw: jest.fn().mockResolvedValue(0), $queryRaw: jest.fn().mockResolvedValue([{ count: 1 }]), usuario: { findUnique: jest.fn().mockResolvedValue({ id: 2, email: 'a@test.local', credentialVersion: 0, ativo: true, aprovado: true }) }, $transaction: jest.fn(async cb => cb(tx)) } as any;
+    const prisma = { $executeRaw: jest.fn().mockResolvedValue(0), $queryRaw: jest.fn().mockResolvedValue([{ count: 1 }]), usuario: { findMany: jest.fn().mockResolvedValue([{ id: 2, email: 'a@test.local', credentialVersion: 0, ativo: true, aprovado: true }]) }, $transaction: jest.fn(async cb => cb(tx)) } as any;
     const previous = process.env.AUTH_PUBLIC_ORIGIN;
     process.env.AUTH_PUBLIC_ORIGIN = 'https://example.test';
     try {
@@ -360,7 +405,7 @@ describe('AuthService', () => {
   });
 
   it('issues verification for newly registered accounts after invite commit', async () => {
-    const tx = { $queryRaw: jest.fn(), conviteToken: { findUnique: jest.fn().mockResolvedValue({ id: 1, restauranteId: 2, role: 'COLLABORATOR', email: null, usado: false, expiresAt: new Date(Date.now() + 60000) }), updateMany: jest.fn().mockResolvedValue({ count: 1 }) }, usuario: { findUnique: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 3, nome: 'Ana', email: 'ana@test.local', credentialVersion: 0 }) }, credentialToken: { updateMany: jest.fn(), create: jest.fn().mockResolvedValue({ id: 12 }) }, authEmailOutbox: { create: jest.fn() } };
+    const tx = { $queryRaw: jest.fn(), $executeRaw: jest.fn(), conviteToken: { findUnique: jest.fn().mockResolvedValue({ id: 1, restauranteId: 2, role: 'COLLABORATOR', email: null, usado: false, expiresAt: new Date(Date.now() + 60000) }), updateMany: jest.fn().mockResolvedValue({ count: 1 }) }, usuario: { findUnique: jest.fn().mockResolvedValue(null), findFirst: jest.fn().mockResolvedValue(null), create: jest.fn().mockResolvedValue({ id: 3, nome: 'Ana', email: 'ana@test.local', credentialVersion: 0 }) }, credentialToken: { updateMany: jest.fn(), create: jest.fn().mockResolvedValue({ id: 12 }) }, authEmailOutbox: { create: jest.fn() } };
     tx.usuario.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce(null).mockResolvedValue({ id: 3, email: 'ana@test.local', credentialVersion: 0, ativo: true, aprovado: true });
     const prisma = { $transaction: jest.fn(async callback => callback(tx)), usuario: { findUnique: jest.fn().mockResolvedValue({ id: 3, email: 'ana@test.local', ativo: true, aprovado: true, emailVerifiedAt: null, credentialVersion: 0 }) }, $queryRaw: jest.fn().mockResolvedValue([{ count: 1 }]) } as any;
     const queue = outbox();
@@ -396,11 +441,13 @@ describe('AuthService', () => {
 
   it('consumes an email-free invite once and binds its tenant and role', async () => {
     const tx = {
+      $executeRaw: jest.fn(),
       conviteToken: {
         findUnique: jest.fn().mockResolvedValue({ id: 9, restauranteId: 3, role: 'COLLABORATOR', email: null, usado: false, expiresAt: new Date(Date.now() + 60_000) }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       usuario: {
+        findFirst: jest.fn().mockResolvedValue(null),
         findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockResolvedValue({ id: 5, nome: 'Ana', email: 'ana@synthetic.test', credentialVersion: 0 }),
       },
@@ -449,13 +496,13 @@ describe('AuthService', () => {
 
     await expect(service.login({ email: 'ANA@EXAMPLE.COM', senha: 'senha' })).rejects.toThrow('Credenciais inválidas');
     expect(prisma.usuario.findMany).toHaveBeenLastCalledWith({
-      where: { OR: [{ email: 'ANA@EXAMPLE.COM' }, { username: 'ANA@EXAMPLE.COM' }] },
+      where: { OR: [{ email: { equals: 'ANA@EXAMPLE.COM', mode: 'insensitive' } }, { username: 'ANA@EXAMPLE.COM' }] },
       take: 2,
     });
 
     await expect(service.login({ email: 'Ana_01', senha: 'senha' })).rejects.toThrow('Credenciais inválidas');
     expect(prisma.usuario.findMany).toHaveBeenLastCalledWith({
-      where: { OR: [{ email: 'Ana_01' }, { username: 'Ana_01' }] },
+      where: { OR: [{ email: { equals: 'Ana_01', mode: 'insensitive' } }, { username: 'Ana_01' }] },
       take: 2,
     });
   });

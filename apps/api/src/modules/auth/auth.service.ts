@@ -15,6 +15,7 @@ import { EmailService } from '../email/email.service';
 import { AuthEmailOutboxService } from '../email/auth-email-outbox.service';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RegisterDto } from './dto/register.dto';
+import { RegisterRestaurantDto } from './dto/register-restaurant.dto';
 import { LoginDto } from './dto/login.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
@@ -188,11 +189,16 @@ export class AuthService {
           throw new BadRequestException('Cadastro requer convite válido');
         }
 
-        const existing = await tx.usuario.findUnique({ where: { email: dto.email } });
-        if (existing) throw new BadRequestException('Cadastro requer convite válido');
-        if (dto.username && await tx.usuario.findUnique({ where: { username: dto.username } })) {
-          throw new BadRequestException('Cadastro requer convite válido');
+        // Share the identifier lock with public registration and profile username changes.
+        for (const identifier of [...new Set([dto.email.toLowerCase(), dto.username?.toLowerCase()].filter((value): value is string => Boolean(value)))].sort()) {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${identifier}, 0))`;
         }
+        const identifiers = [dto.email, dto.username].filter((value): value is string => Boolean(value));
+        const existing = await tx.usuario.findFirst({ where: { OR: identifiers.flatMap(identifier => [
+          { email: { equals: identifier, mode: 'insensitive' as const } },
+          { username: { equals: identifier, mode: 'insensitive' as const } },
+        ]) } });
+        if (existing) throw new BadRequestException('Cadastro requer convite válido');
 
         const user = await tx.usuario.create({
           data: {
@@ -216,7 +222,7 @@ export class AuthService {
         } });
         await tx.authEmailOutbox.create({ data: {
           tokenId: candidate.id, userId: user.id, ciphertext, address: user.email,
-          subject: 'Confirme seu e-mail', path: '/verify-email', origin,
+          subject: 'Confirme seu e-mail no Gestão Kaizen', path: '/verify-email', origin,
         } });
 
         return {
@@ -237,9 +243,66 @@ export class AuthService {
     }
   }
 
+  async registerRestaurant(dto: RegisterRestaurantDto, ip: string) {
+    const response = { message: 'Se o cadastro puder ser concluído, enviaremos um link de confirmação por e-mail. Confira também a caixa de spam.' };
+    const nome = dto.nome.trim();
+    const email = dto.email.trim().toLowerCase();
+    const restauranteNome = dto.restauranteNome.trim();
+    if (nome.length < 2 || restauranteNome.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new BadRequestException('Confira os dados do cadastro');
+    this.validatePassword(dto.senha);
+    // ponytail: Railway's socket peer is a shared proxy, not the visitor. Keep shared IP,
+    // address and global quotas until an authenticated ingress can supply a per-visitor IP.
+    if (typeof ip !== 'string' || !ip ||
+        !await this.allow(`restaurant:ip:${this.digest(ip)}`, 100, 60 * 60_000)) {
+      throw new BadRequestException('Muitas tentativas. Tente novamente mais tarde');
+    }
+    if (!await this.allow(`restaurant:address:${this.digest(email)}`, 3, 24 * 60 * 60_000)) return response;
+    if (await this.prisma.usuario.findFirst({ where: { OR: [{ email: { equals: email, mode: 'insensitive' } }, { username: { equals: email, mode: 'insensitive' } }] } })) return response;
+    if (!await this.allow('restaurant:global', 80, 24 * 60 * 60_000)) {
+      throw new BadRequestException('Muitas tentativas. Tente novamente mais tarde');
+    }
+
+    const origin = this.origin();
+    try { this.emailService?.assertConfigured?.(); } catch { throw new BadRequestException('Envio de credenciais indisponível'); }
+    if (!this.outbox) throw new BadRequestException('Envio de credenciais indisponível');
+    const senha = await bcrypt.hash(dto.senha, 10);
+    const token = randomBytes(32).toString('hex');
+    const ciphertext = this.outbox.encrypt(token);
+    try {
+      const created = await this.prisma.$transaction(async tx => {
+        // Serialize case-insensitive signups even when legacy email rows use mixed case.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${email}, 0))`;
+        if (await tx.usuario.findFirst({ where: { OR: [{ email: { equals: email, mode: 'insensitive' } }, { username: { equals: email, mode: 'insensitive' } }] } })) return false;
+        const restaurante = await tx.restaurante.create({ data: { nome: restauranteNome } });
+        const user = await tx.usuario.create({ data: {
+          nome, email, senha, role: UserRole.ADMIN, aprovado: true,
+          emailVerificationRequired: true, restauranteId: restaurante.id,
+        } });
+        const candidate = await tx.credentialToken.create({ data: {
+          userId: user.id, purpose: 'EMAIL_VERIFY', email,
+          credentialVersion: user.credentialVersion, digest: this.digest(token),
+          expiresAt: new Date(Date.now() + 24 * 60 * 60_000),
+        } });
+        await tx.authEmailOutbox.create({ data: {
+          tokenId: candidate.id, userId: user.id, ciphertext, address: email,
+          subject: 'Confirme seu e-mail no Gestão Kaizen', path: '/verify-email', origin,
+        } });
+        return true;
+      });
+      if (!created) return response;
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return response;
+      throw error;
+    }
+    void this.outbox.drain();
+    return response;
+  }
+
+  // Public registration does not collect a CNPJ.
+
   async login(dto: LoginDto) {
     const users = await this.prisma.usuario.findMany({
-      where: { OR: [{ email: dto.email }, { username: dto.email }] },
+      where: { OR: [{ email: { equals: dto.email, mode: 'insensitive' } }, { username: dto.email }] },
       take: 2,
     });
     if (users.length !== 1) {
@@ -411,7 +474,7 @@ export class AuthService {
   private async allow(key: string, maximum: number, durationMs: number): Promise<boolean> {
     const now = new Date();
     const cutoff = new Date(now.getTime() - durationMs);
-    if (key === 'forgot:global' || key === 'verify-request:global') {
+    if (key === 'forgot:global' || key === 'verify-request:global' || key === 'restaurant:global') {
       // Retain one full day of windows; avoid unbounded storage for arbitrary IPs/addresses.
       try { await this.prisma.$executeRaw`DELETE FROM "auth_rate_limits" WHERE "window_start" < ${cutoff}`; } catch { /* Cleanup failure must not prevent rate limiting or issuance. */ }
     }
@@ -451,7 +514,8 @@ export class AuthService {
     try {
       const ipAllowed = await this.allow(`forgot:ip:${this.digest(ip)}`, 10, 60 * 60_000);
       if (ipAllowed && await this.allow(`forgot:address:${key}`, 3, 60 * 60_000)) {
-        const user = await this.prisma.usuario.findUnique({ where: { email } });
+        const users = await this.prisma.usuario.findMany({ where: { OR: [{ email: { equals: email, mode: 'insensitive' } }, { username: email }] }, take: 2 });
+        const user = users.length === 1 && users[0].email.toLowerCase() === email.toLowerCase() ? users[0] : null;
         if (user?.ativo && user.aprovado && await this.allow('forgot:global', 80, 24 * 60 * 60_000)) {
           await this.issueToken(user, 'RESET', user.email, '/reset-password', 'Redefinição de senha', true);
         }
@@ -468,12 +532,14 @@ export class AuthService {
     const response = { message: 'Se a confirmação estiver pendente, enviaremos instruções.' };
     try {
       if (typeof email === 'string' && email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && typeof ip === 'string') {
+        const normalizedEmail = email.trim().toLowerCase();
         if (await this.allow(`verify-request:ip:${this.digest(ip)}`, 10, 60 * 60_000) &&
-            await this.allow(`verify-request:address:${this.digest(email)}`, 3, 60 * 60_000)) {
-          const user = await this.prisma.usuario.findUnique({ where: { email } });
+            await this.allow(`verify-request:address:${this.digest(normalizedEmail)}`, 3, 60 * 60_000)) {
+          const user = await this.prisma.usuario.findUnique({ where: { email: normalizedEmail } }) ??
+            (email !== normalizedEmail ? await this.prisma.usuario.findUnique({ where: { email } }) : null);
           if (user?.ativo && user.emailVerificationRequired && !user.emailVerifiedAt &&
               await this.allow('verify-request:global', 80, 24 * 60 * 60_000)) {
-            await this.issueToken(user, 'EMAIL_VERIFY', user.email, '/verify-email', 'Confirme seu e-mail', true, true);
+            await this.issueToken(user, 'EMAIL_VERIFY', user.email, '/verify-email', 'Confirme seu e-mail no Gestão Kaizen', true, true);
           }
         }
       }
@@ -504,6 +570,14 @@ export class AuthService {
     let previous: string | null;
     try {
       previous = await this.prisma.$transaction(async tx => {
+      if (record.purpose === 'EMAIL_CHANGE') {
+        const identifier = record.email.toLowerCase();
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${identifier}, 0))`;
+        if (await tx.usuario.findFirst({ where: { id: { not: record.userId }, OR: [
+          { email: { equals: identifier, mode: 'insensitive' } },
+          { username: { equals: identifier, mode: 'insensitive' } },
+        ] } })) throw new BadRequestException('Token inválido ou expirado');
+      }
       await tx.$queryRaw`SELECT "id" FROM "usuarios" WHERE "id" = ${record.userId} FOR UPDATE`;
       const consumed = await tx.credentialToken.updateMany({ where: { id: record.id, consumedAt: null, expiresAt: { gt: new Date() } }, data: { consumedAt: new Date() } });
       if (consumed.count !== 1) throw new BadRequestException('Token inválido ou expirado');
@@ -552,15 +626,17 @@ export class AuthService {
     if (impersonating) throw new ForbiddenException('Credenciais indisponíveis durante personificação');
     if (dto.email !== user.email) throw new BadRequestException('Use confirmação para alterar e-mail');
 
-    // Check username uniqueness if changed
-    if (dto.username && dto.username !== user.username) {
-      const existing = await this.prisma.usuario.findUnique({ where: { username: dto.username } });
-      if (existing) throw new ConflictException('Username já em uso');
-    }
-
-    const updated = await this.prisma.usuario.update({
-      where: { id: userId },
-      data: { nome: dto.nome, username: dto.username ?? null },
+    const updated = await this.prisma.$transaction(async tx => {
+      if (dto.username && dto.username !== user.username) {
+        const identifier = dto.username.toLowerCase();
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${identifier}, 0))`;
+        const existing = await tx.usuario.findFirst({ where: { id: { not: userId }, OR: [
+          { username: { equals: identifier, mode: 'insensitive' } },
+          { email: { equals: identifier, mode: 'insensitive' } },
+        ] } });
+        if (existing) throw new ConflictException('Username já em uso');
+      }
+      return tx.usuario.update({ where: { id: userId }, data: { nome: dto.nome, username: dto.username ?? null } });
     });
 
     return {

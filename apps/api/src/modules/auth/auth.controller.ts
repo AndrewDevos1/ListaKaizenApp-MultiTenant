@@ -4,6 +4,7 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { UserRole } from '@prisma/client';
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
+import { RegisterRestaurantDto } from './dto/register-restaurant.dto';
 import { LoginDto } from './dto/login.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
@@ -22,6 +23,14 @@ export class AuthController {
   @ApiOperation({ summary: 'Registrar novo usuário' })
   register(@Body() dto: RegisterDto) {
     return this.authService.register(dto);
+  }
+
+  @Post('register-restaurant')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Criar restaurante e solicitar confirmação de e-mail' })
+  registerRestaurant(@Body() dto: RegisterRestaurantDto, @Req() request: { ip: string }) {
+    return this.authService.registerRestaurant(dto, request.ip);
   }
 
   @Post('login')
