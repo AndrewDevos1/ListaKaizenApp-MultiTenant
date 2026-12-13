@@ -44,14 +44,16 @@ describe('AuthService', () => {
   });
 
   it('does not allow profile username to shadow another account email', async () => {
+    const tx = { $executeRaw: jest.fn(), usuario: {
+      findFirst: jest.fn().mockResolvedValue({ id: 3, email: 'owner@example.invalid' }), update: jest.fn(),
+    } };
     const prisma = { usuario: {
       findUnique: jest.fn().mockResolvedValue({ id: 2, email: 'own@example.invalid', username: null }),
-      findFirst: jest.fn().mockResolvedValue({ id: 3, email: 'owner@example.invalid' }),
-      update: jest.fn(),
-    } } as any;
+    }, $transaction: jest.fn(async callback => callback(tx)) } as any;
     await expect(new AuthService(prisma, {} as any).updateProfile(2, { nome: 'A', email: 'own@example.invalid', username: 'OWNER@example.invalid' }))
       .rejects.toThrow('Username já em uso');
-    expect(prisma.usuario.update).not.toHaveBeenCalled();
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(tx.usuario.update).not.toHaveBeenCalled();
   });
 
   it('rejects impersonated password changes and rotates credentials atomically', async () => {

@@ -623,18 +623,17 @@ export class AuthService {
     if (impersonating) throw new ForbiddenException('Credenciais indisponíveis durante personificação');
     if (dto.email !== user.email) throw new BadRequestException('Use confirmação para alterar e-mail');
 
-    // Check username uniqueness if changed
-    if (dto.username && dto.username !== user.username) {
-      const existing = await this.prisma.usuario.findFirst({ where: { id: { not: userId }, OR: [
-        { username: { equals: dto.username, mode: 'insensitive' } },
-        { email: { equals: dto.username, mode: 'insensitive' } },
-      ] } });
-      if (existing) throw new ConflictException('Username já em uso');
-    }
-
-    const updated = await this.prisma.usuario.update({
-      where: { id: userId },
-      data: { nome: dto.nome, username: dto.username ?? null },
+    const updated = await this.prisma.$transaction(async tx => {
+      if (dto.username && dto.username !== user.username) {
+        const identifier = dto.username.toLowerCase();
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${identifier}, 0))`;
+        const existing = await tx.usuario.findFirst({ where: { id: { not: userId }, OR: [
+          { username: { equals: identifier, mode: 'insensitive' } },
+          { email: { equals: identifier, mode: 'insensitive' } },
+        ] } });
+        if (existing) throw new ConflictException('Username já em uso');
+      }
+      return tx.usuario.update({ where: { id: userId }, data: { nome: dto.nome, username: dto.username ?? null } });
     });
 
     return {
