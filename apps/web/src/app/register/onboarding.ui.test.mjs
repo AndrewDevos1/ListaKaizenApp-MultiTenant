@@ -21,6 +21,7 @@ test('perfil opcional acessível após login e pela configuração', () => {
   assert.match(profile, /Pular por enquanto/);
   assert.match(profile, /quantidadeFuncionarios/);
   assert.match(profile, /value === '' \? null : value/);
+  assert.match(profile, /Object\.keys\(empty\)/);
   assert.match(profile, /if \(!loaded\) return/);
   assert.match(profile, /!loaded \? <>[\s\S]*Tentar novamente/);
   assert.match(read('../../components/Sidebar.tsx'), /\/admin\/restaurante-perfil/);

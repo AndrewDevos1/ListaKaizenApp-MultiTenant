@@ -31,7 +31,11 @@ function RestaurantProfileForm() {
     if (!user || user.role !== 'ADMIN') { setLoading(false); return; }
     let active = true;
     api.get<Partial<RestaurantProfile> & { restaurante?: Partial<RestaurantProfile> }>('/restaurantes/profile')
-      .then(({ data }) => { if (active) { setForm({ ...empty, ...data, ...data.restaurante }); setLoaded(true); } })
+      .then(({ data }) => { if (active) {
+        const source = data.restaurante ?? data;
+        setForm(Object.fromEntries(Object.keys(empty).map((key) => [key, source[key as keyof RestaurantProfile] ?? empty[key as keyof RestaurantProfile]])) as RestaurantProfile);
+        setLoaded(true);
+      } })
       .catch((err) => { if (active) { setLoaded(false); setError(getApiErrorMessage(err, 'Não foi possível carregar o perfil.')); } })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
