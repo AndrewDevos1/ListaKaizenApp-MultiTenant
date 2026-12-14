@@ -4,6 +4,16 @@
 
 > Identidade do prestador/controlador, contato funcional, fornecedores, fluxos internacionais, prazos de retenção e bases jurídicas específicas precisam de confirmação. Ver [bloqueios de publicação](facts-and-release-gate.md). Este documento não afirma que tais fatos já foram verificados.
 
+## Identificação do prestador — campos de minuta, não publicados
+
+- Razão social: **XXXXX**
+- Nome fantasia: **XXXXX**
+- CNPJ do prestador: **XXXXX**
+- E-mail oficial de suporte: **XXXXX**
+- E-mail oficial de privacidade e direitos dos titulares: **XXXXX**
+
+Os marcadores não identificam empresa real nem canais funcionais. São exclusivos desta minuta interna e do laboratório; não podem constar de versão publicada, tela de ciência ou produção. A identidade é da empresa operadora da plataforma, não dos restaurantes clientes. A configuração SUPER_ADMIN da [issue #194](https://github.com/AndrewDevos1/ListaKaizenApp-MultiTenant/issues/194) ficou para fase futura; seu planejamento não supre a validação destes dados nem a aprovação dos documentos.
+
 ## 1. Quem decide sobre o tratamento
 
 Para cadastro público, autenticação, verificação de e-mail, atendimento da conta e operação da plataforma, o prestador tende a definir finalidades e meios próprios e, nesse âmbito, atuar como controlador; sua identidade e canal de contato devem ser definidos antes de publicar. Para informações de colaboradores, jornadas, documentos e atestados que o restaurante insere e administra, o restaurante pode atuar como controlador, e o prestador como operador, sujeito às instruções documentadas do restaurante (LGPD art. 39). A qualificação depende dos tratamentos concretos e de contratos, não apenas do nome atribuído neste texto. Se o prestador usar dados para finalidades próprias, deve identificar esse tratamento, a base correspondente e suas responsabilidades. O restaurante deve informar seus colaboradores e encaminhar solicitações relativas aos dados que controla. Solicitações recebidas pelo prestador sobre dados do restaurante exigem triagem e encaminhamento seguro ao controlador, sem impedir deveres legais próprios.

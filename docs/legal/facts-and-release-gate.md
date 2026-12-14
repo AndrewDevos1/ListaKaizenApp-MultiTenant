@@ -2,6 +2,8 @@
 
 **ID conjunto:** `2026-12-13-draft-1`. Minutas: [Termos](terms-draft.md) · [Privacidade](privacy-draft.md). **Uso interno apenas.** Aprovação de escopo da issue #192 não é aprovação jurídica nem atestado de conformidade. Não publicar, vincular ao cadastro ou coletar aceite desta versão enquanto os gates não forem concluídos. #181/#182 permanecem abertas; não substituir por auditoria ampla nesta rodada.
 
+**Decisão [#194](https://github.com/AndrewDevos1/ListaKaizenApp-MultiTenant/issues/194):** razão social, nome fantasia, CNPJ do prestador e e-mails oficiais de suporte e privacidade aparecem como `XXXXX` **somente** nas duas minutas internas e no laboratório. Não são dados reais nem canais válidos; jamais publicar os marcadores. A futura configuração exclusiva SUPER_ADMIN, com validação, histórico, prévia e publicação de versões imutáveis, é backlog: **não implementar na #192/PR #193**. A futura configuração não substitui revisão jurídica ou aprovação dos textos. Preservar produção atual; não fazer merge/deploy enquanto os gates estiverem abertos.
+
 ## Base confirmada para redigir, não para publicar
 
 - [Issue #192](https://github.com/AndrewDevos1/ListaKaizenApp-MultiTenant/issues/192): beta inicialmente gratuito, não perpétuo; confirmação de e-mail; telefone novo cadastro para suporte/atendimento e acompanhamento; perfil complementar pulável; aceite dos Termos e ciência da Política com versões e horário de servidor; nenhum consentimento genérico; marketing e integrações WhatsApp/SMS fora do escopo.
@@ -14,7 +16,7 @@
 
 Lista única de decisões para transformar **ambas** as minutas em textos públicos; preencher com evidências da frente operacional independente, sem presumir seus resultados:
 
-1. Confirmar identidade legal do prestador/controlador nos tratamentos próprios, identificação pública, canal funcional de suporte e privacidade e responsável pelo atendimento aos titulares.
+1. Substituir os marcadores das minutas por razão social, nome fantasia, CNPJ da empresa operadora e e-mails oficiais funcionais de suporte e privacidade (separados se necessário); confirmar responsável pelo atendimento aos titulares. Não confundir CNPJ do prestador com CNPJ de restaurante cliente. A configuração SUPER_ADMIN futura não é pré-requisito técnico desta rodada nem dispensa confirmação factual antes de publicar.
 2. Aprovar mapa de tratamentos por categoria, finalidade, base jurídica e papel efetivo de prestador e restaurante; formalizar instruções ao operador, acesso SUPER_ADMIN/suporte e fundamento específico do art. 11 para atestados. Decidir se e como solicitar dados de telefone obrigatórios sem marketing.
 3. Confirmar fornecedores e suboperadores efetivos, contratos, dados compartilhados, armazenamento de arquivos, e-mail, logs e backups; países e mecanismos jurídicos de cada transferência internacional identificada. Não inferir transferência somente de `us-west2`.
 4. Definir retenção e descarte reais por categoria (incluindo documentos sensíveis, aceite, logs e backups), encerramento de conta, exportação possível e atendimento seguro a direitos; distinguir desativação de eliminação.
@@ -23,7 +25,7 @@ Lista única de decisões para transformar **ambas** as minutas em textos públi
 
 ## Gate factual — proprietário deve confirmar e registrar evidências
 
-- [ ] Identidade legal do prestador/controlador para tratamentos próprios, dados de identificação que devem constar dos textos e canal público funcional para suporte, privacidade e direitos dos titulares; responsável por monitorar/atender solicitações.
+- [ ] Confirmar razão social, nome fantasia, CNPJ do prestador/controlador nos tratamentos próprios, e-mails oficiais funcionais de suporte e privacidade/direitos dos titulares e responsável por monitorar/atender solicitações. Substituir `XXXXX` somente na preparação de versões públicas revisadas; verificar canais antes de disponibilizá-los.
 - [ ] Mapa por operação e categoria: quem decide finalidades e meios (restaurante/prestador), bases efetivas de cada tratamento; instrumento de instruções ao operador, limites e acesso de suporte/SUPER_ADMIN; hipótese específica para atestados/dados de saúde (art. 11). Verificar caso a caso documentos carregados.
 - [ ] Inventário de fornecedores efetivos de infraestrutura, banco, arquivos, backup e envio de e-mail; papéis, contratos, categorias compartilhadas, acesso administrativo e eventuais suboperadores. Não inferir dados contratuais a partir de nomes de serviços em arquivos do projeto.
 - [ ] Localização e fluxos efetivos de dados, backups, logs e e-mail; se houver transferência internacional, identificar países/destinatários e mecanismo válido do art. 33, revisado juridicamente. Não declarar transferência ou ausência dela sem evidência.

@@ -2,7 +2,17 @@
 
 **ID:** `2026-12-13-draft-1` · **Estado:** minuta interna não aprovada; não publicar, solicitar aceite, integrar, fazer merge ou deploy. A aprovação expressa dos **dois textos finais** pelo proprietário é condição indispensável. Não é parecer jurídico.
 
-> Antes de publicar: identificar o prestador e seu canal funcional, confirmar as condições operacionais e comerciais e obter aprovação do proprietário com revisão jurídica. Ver [pendências e bloqueios](facts-and-release-gate.md). Este texto não é versão vigente.
+> Antes de publicar: identificar o prestador e seu canal funcional, confirmar as condições operacionais e comerciais e obter aprovação expressa dos textos finais pelo proprietário, preferencialmente após revisão jurídica. Ver [pendências e bloqueios](facts-and-release-gate.md). Este texto não é versão vigente.
+
+## Identificação do prestador — campos de minuta, não publicados
+
+- Razão social: **XXXXX**
+- Nome fantasia: **XXXXX**
+- CNPJ do prestador: **XXXXX**
+- E-mail oficial de suporte: **XXXXX**
+- E-mail oficial de privacidade e direitos dos titulares: **XXXXX**
+
+Os marcadores não identificam empresa real nem canais funcionais. São exclusivos desta minuta interna e do laboratório; não podem constar de versão publicada, tela de aceite ou produção. A identidade é da empresa operadora da plataforma, não dos restaurantes clientes. A configuração SUPER_ADMIN da [issue #194](https://github.com/AndrewDevos1/ListaKaizenApp-MultiTenant/issues/194) ficou para fase futura; seu planejamento não supre a validação destes dados nem a aprovação dos documentos.
 
 ## 1. Serviço e acesso
 
