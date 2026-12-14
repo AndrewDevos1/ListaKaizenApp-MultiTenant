@@ -29,7 +29,7 @@ export class NotificacoesService {
 
   async criar(usuarioId: number, restauranteId: number, tipo: TipoNotificacao, mensagem: string) {
     const notificacao = await this.prisma.notificacao.create({ data: { usuarioId, restauranteId, tipo, mensagem, lida: false } });
-    this.push.sendToUser(usuarioId, { title: TITULOS_NOTIFICACAO[tipo] ?? 'Kaizen Lists', body: mensagem, url: '/admin/dashboard' }).catch(() => undefined);
+    this.push.sendToUser(usuarioId, { title: TITULOS_NOTIFICACAO[tipo] ?? 'Gestão Kaizen', body: mensagem, url: '/admin/dashboard' }).catch(() => undefined);
     return notificacao;
   }
 

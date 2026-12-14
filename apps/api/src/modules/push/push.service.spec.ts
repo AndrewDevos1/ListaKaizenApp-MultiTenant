@@ -9,7 +9,7 @@ const p256dh = createECDH('prime256v1').generateKeys().toString('base64url');
 const auth = Buffer.alloc(16, 7).toString('base64url');
 const subscription = { endpoint: 'https://fcm.googleapis.com/fcm/send/synthetic-device', keys: { p256dh, auth } };
 const identity = { id: 11, usuarioId: 7, p256dh, auth };
-const payload = { title: 'Kaizen Lists', body: 'Aviso sintético', url: '/collaborator/ponto' };
+const payload = { title: 'Gestão Kaizen', body: 'Aviso sintético', url: '/collaborator/ponto' };
 
 function makeService(configured = true) {
   const tx = {

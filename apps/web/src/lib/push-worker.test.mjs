@@ -64,7 +64,7 @@ test('expired and invalid expiry push show neutral visible fallback without stal
     const w = worker();
     await w.push({ title: 'Private stale title', body: 'Private stale body', url: '/admin/private', expiresAt });
     assert.equal(w.notifications.length, 1, 'userVisibleOnly must be preserved');
-    assert.equal(w.notifications[0].title, 'Kaizen Lists');
+    assert.equal(w.notifications[0].title, 'Gestão Kaizen');
     assert.equal(w.notifications[0].options.body, 'Abra o aplicativo para consultar suas notificações.');
     assert.equal(w.notifications[0].options.data.url, `${origin}/collaborator/ponto`);
   }
@@ -74,8 +74,26 @@ test('malformed payload remains visible without crashing the event handler', asy
   const w = worker();
   await w.push(null, true);
   assert.equal(w.notifications.length, 1);
-  assert.equal(w.notifications[0].title, 'Kaizen Lists');
+  assert.equal(w.notifications[0].title, 'Gestão Kaizen');
   assert.equal(w.notifications[0].options.data.url, `${origin}/`);
+});
+
+test('activation replaces only old shell cache, preserving user data caches', async () => {
+  const listeners = new Map(), removed = [];
+  vm.runInNewContext(fs.readFileSync(new URL('../../public/sw.js', import.meta.url), 'utf8'), {
+    self: { addEventListener: (name, fn) => listeners.set(name, fn), clients: { claim() {} } },
+    caches: { keys: async () => ['kaizen-shell-v6', 'user-data', 'kaizen-shell-v7'], delete: async key => { removed.push(key); } },
+  });
+  let pending;
+  listeners.get('activate')({ waitUntil: value => { pending = value; } });
+  await pending;
+  assert.deepEqual(removed, ['kaizen-shell-v6']);
+});
+
+test('push retains emblem icon and monochrome badge', async () => {
+  const w = worker(); await w.push({ title: 'Aviso' });
+  assert.equal(w.notifications[0].options.icon, '/icons/icon-192.png');
+  assert.equal(w.notifications[0].options.badge, '/icons/badge-96.png');
 });
 
 test('external, executable and credentialed links cannot escape application origin', async () => {
