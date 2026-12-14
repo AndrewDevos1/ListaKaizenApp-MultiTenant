@@ -40,7 +40,7 @@ async function bootstrap() {
   app.setGlobalPrefix('api');
 
   const config = new DocumentBuilder()
-    .setTitle('Kaizen Lists API')
+    .setTitle('Gestão Kaizen API')
     .setDescription('API para gestão de estoque multi-tenant')
     .setVersion('1.0')
     .addBearerAuth()
