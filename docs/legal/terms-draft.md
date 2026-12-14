@@ -1,6 +1,6 @@
 # Termos de Uso — minuta interna
 
-**ID:** `2026-12-13-draft-1` · **Estado:** não aprovado; não publicar nem solicitar aceite desta minuta.
+**ID:** `2026-12-13-draft-1` · **Estado:** minuta interna não aprovada; não publicar, solicitar aceite, integrar, fazer merge ou deploy. A aprovação expressa dos **dois textos finais** pelo proprietário é condição indispensável. Não é parecer jurídico.
 
 > Antes de publicar: identificar o prestador e seu canal funcional, confirmar as condições operacionais e comerciais e obter aprovação do proprietário com revisão jurídica. Ver [pendências e bloqueios](facts-and-release-gate.md). Este texto não é versão vigente.
 
@@ -22,8 +22,12 @@ O uso durante o beta é gratuito; isto **não** promete gratuidade permanente. N
 
 A [minuta da Política de Privacidade](privacy-draft.md) descreve categorias de dados, finalidades, possíveis papéis de controlador/operador e direitos. O aceite destes Termos e a ciência da Política são distintos de consentimento para finalidades específicas; não autorizam marketing, tratamento indiscriminado de dados sensíveis nem transferências internacionais por si só. O registro de aceite deve guardar a versão exata dos dois textos e a data/hora de servidor, vinculado à conta e ao restaurante, conforme implementação aprovada. Solicitações sobre dados e encerramento devem usar o canal a ser validado antes da publicação; retenção, exportação e exclusão dependem de regras operacionais e obrigações legais a confirmar. O código desativa restaurantes sem exclusão física ([serviço](../../apps/api/src/modules/restaurantes/restaurantes.service.ts#L145-L151)); há [método interno de backup](../../apps/api/src/modules/restaurantes/restaurantes.service.ts#L543-L558), mas sem rota de exportação integral no [controller](../../apps/api/src/modules/restaurantes/restaurantes.controller.ts#L29-L173) — não prometer exportação automática. Não há prazo contratual de resposta ou descarte definido nesta minuta.
 
-## 5. Pendências obrigatórias
+## 5. Conteúdo, restrições e responsabilidade
 
-Identidade do prestador, contato, escopo do suporte, regras de suspensão/encerramento, direitos sobre conteúdo, responsabilidade, mudanças comerciais e versão final: confirmar com proprietário e orientação jurídica em [facts-and-release-gate.md](facts-and-release-gate.md). Não publicar texto com pendências.
+O restaurante continua responsável pelo conteúdo que insere e autoriza seu processamento nos limites necessários à prestação do serviço e das instruções a formalizar; não transfere a propriedade do conteúdo nem permite uso para publicidade. É proibido acessar dados de outro restaurante, burlar permissões, compartilhar credenciais, inserir conteúdo ilícito ou prejudicar o serviço. Eventual restrição de acesso por uso ilícito, risco concreto de segurança ou ordem legal deverá observar comunicação possível e direitos aplicáveis. Critérios de suspensão, efeitos sobre dados e responsabilidades contratuais ainda dependem de decisão expressa: **não publicar esta cláusula sem completá-los**. Não se promete disponibilidade ininterrupta, resultado comercial ou prazo de suporte não confirmado.
 
-**Referência normativa para revisão:** [LGPD — Lei 13.709/2018, arts. 6, 7, 9, 11, 18, 33, 39 e 46, conforme aplicáveis](https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709compilado.htm). A referência não atesta conformidade do produto.
+## 6. Pendências obrigatórias
+
+Identidade do prestador, contato, escopo do suporte, regras de suspensão/encerramento, direitos sobre conteúdo, responsabilidade, mudanças comerciais e versão final: confirmar com proprietário e orientação jurídica na [lista única de decisões](facts-and-release-gate.md#decisões-indispensáveis-do-proprietário). Não publicar texto com pendências.
+
+**Referências normativas para revisão:** [LGPD — Lei 13.709/2018, arts. 6, 7, 9, 11, 18, 33, 39 e 46, conforme aplicáveis](https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709compilado.htm); [ANPD, guia orientativo de agentes de tratamento, versão 2.0](https://www.gov.br/anpd/pt-br/documentos-e-publicacoes/Segunda_Versao_do_Guia_de_Agentes_de_Tratamento_retificada.pdf/@@display-file/file). Referências não atestam conformidade do produto.
