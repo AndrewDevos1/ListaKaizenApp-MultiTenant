@@ -71,10 +71,16 @@
 }
 
 .sidebarHeader h1 {
-  font-size: 1.5rem;
+  min-width: 0;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 1.125rem;
   font-weight: 700;
   color: var(--sidebar-text);
-  margin: 0;
+  margin: 0 0.5rem 0 0;
   letter-spacing: -0.5px;
 }
 
@@ -1266,4 +1272,79 @@
 @media (max-width: 768px) {
   .pageContentWrapper { padding-left: 2.25rem; padding-right: 2.25rem; }
   .sidebarTab, .wrapper[data-navbar-style='next'] .sidebarTab { width: 36px; height: 88px; }
+}
+
+/* A faixa acompanha a rolagem do documento, fora do painel com overflow. */
+.wrapper[data-assisted] {
+  --assisted-height: 2.5rem;
+  flex-direction: column;
+}
+
+.wrapper[data-assisted] .pageContentWrapper {
+  min-height: calc(100dvh - var(--assisted-height));
+}
+
+.wrapper[data-assisted] .sidebarWrapper,
+.wrapper[data-assisted] .overlay {
+  top: var(--assisted-offset, var(--assisted-height));
+  min-height: 0;
+  height: auto;
+}
+
+.assistedBar {
+  position: sticky;
+  top: 0;
+  z-index: 1041;
+  background: #ffce60;
+  color: #302000;
+  font-size: 0.875rem;
+  box-shadow: inset 0 -1px 0 #c58d29;
+}
+
+.assistedRow,
+.assistedInfo {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.assistedRow {
+  justify-content: space-between;
+  min-height: var(--assisted-height);
+  padding: 0 1rem;
+}
+
+.assistedIdentity { display: contents; }
+.assistedIdentity span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.assistedRole { order: 1; }
+.assistedIdentity span:last-child { order: 2; }
+.assistedInfo strong::after,
+.assistedIdentity span:last-child::before {
+  content: ' · ';
+}
+
+@media (max-width: 767px) {
+  .wrapper[data-assisted] { --assisted-height: 3.5rem; }
+  .assistedRow { padding: 0 0.625rem; }
+  .assistedRow button { min-height: 2.75rem; }
+  .assistedInfo {
+    flex-wrap: wrap;
+    gap: 0 0.25rem;
+    font-size: clamp(0.6875rem, 3.45vw, 0.8125rem);
+  }
+  .assistedIdentity {
+    display: flex;
+    gap: 0.25rem;
+    order: 2;
+    min-width: 0;
+    flex-basis: 100%;
+  }
+  .assistedIdentity span:first-child { flex-shrink: 0; max-width: 45%; }
+  .assistedInfo strong::after { content: none; }
 }

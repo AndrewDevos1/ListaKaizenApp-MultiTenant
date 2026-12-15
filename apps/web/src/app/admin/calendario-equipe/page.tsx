@@ -35,6 +35,14 @@ export default function CalendarioEquipePage() {
   const [salvando, setSalvando] = useState(false), [recarregar, setRecarregar] = useState(0);
   const cancelamento = useRef(0);
   const chave = useRef<{ payload: string; valor: string } | null>(null);
+  useEffect(() => {
+    if (!isSuperAdmin) return;
+    const url = new URL(window.location.href);
+    if ((url.searchParams.get('restauranteId') ?? '') === restauranteId) return;
+    if (restauranteId) url.searchParams.set('restauranteId', restauranteId);
+    else url.searchParams.delete('restauranteId');
+    window.history.replaceState(null, '', url);
+  }, [isSuperAdmin, restauranteId]);
   useEffect(() => { if (!isSuperAdmin) return; void api.get<Restaurante[]>('/restaurantes').then(({ data }) => setRestaurantes(data)).catch(() => setErro('Não foi possível carregar os restaurantes.')); }, [isSuperAdmin]);
   useEffect(() => {
     setAreas([]);

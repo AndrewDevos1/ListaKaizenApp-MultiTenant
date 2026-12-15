@@ -59,11 +59,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    setUser(storedUser);
+    // Exibir o nome do restaurante só após confirmar o perfil desta sessão.
+    setUser({ ...storedUser, restaurante: null });
     void api.get<AuthUser>('/v1/auth/profile')
       .then(({ data }) => {
         if (readStoredToken() !== token) return;
-        const refreshed = { ...storedUser, ...data };
+        const refreshed = { ...storedUser, ...data, restaurante: data.restaurante ?? null };
         const storage = localStorage.getItem('user') ? localStorage : sessionStorage;
         storage.setItem('user', JSON.stringify(refreshed));
         setUser(refreshed);
@@ -176,7 +177,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           nome: data.nome ?? prev.nome,
           email: data.email ?? prev.email,
           role: data.role ?? prev.role,
-          restauranteId: data.restauranteId ?? prev.restauranteId,
+          restauranteId: data.restauranteId === undefined ? prev.restauranteId : data.restauranteId,
+          restaurante: data.restaurante ?? null,
           avatarUrl: data.avatarUrl ?? prev.avatarUrl,
           modulos: data.modulos ?? prev.modulos,
         };
