@@ -8,6 +8,7 @@ export interface AuthUser {
   restauranteId: number | null;
   avatarUrl?: string | null;
   impersonating?: boolean;
+  impersonationSessionId?: number;
   modulos?: RestauranteModulos | null;
 }
 
