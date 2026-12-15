@@ -123,6 +123,40 @@ export class PushService {
     return { message: 'Inscrição removida' };
   }
 
+  async sendOperatorTest(operatorId: number, targetUserId: number, restauranteId: number, sessionId: number, subscriptionId: number) {
+    const session = await this.prisma.impersonationSession.findFirst({
+      where: { id: sessionId, operatorId, targetUserId, restauranteId, endedAt: null, revokedAt: null, expiresAt: { gt: new Date() } },
+      select: { id: true },
+    });
+    const target = session && await this.prisma.usuario.findFirst({
+      where: { id: targetUserId, restauranteId, ativo: true, aprovado: true, role: { in: ['ADMIN', 'COLLABORATOR'] } }, select: { id: true },
+    });
+    if (!target) throw new NotFoundException('Sessão assistida indisponível');
+    const reserved = await this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${operatorId}::int, ${subscriptionId}::int)`;
+      const owned = await tx.pushSubscription.findFirst({
+        where: { id: subscriptionId, usuarioId: operatorId, usuario: { role: 'SUPER_ADMIN', ativo: true, aprovado: true } }, select: { id: true },
+      });
+      if (!owned) throw new NotFoundException('Inscrição do operador não encontrada');
+      const previous = await tx.appLog.findFirst({
+        where: { acao: 'PUSH_OPERATOR_TEST', entidade: 'PushSubscription', entidadeId: subscriptionId, usuarioId: operatorId },
+        orderBy: { criadoEm: 'desc' }, select: { criadoEm: true },
+      });
+      if (previous && previous.criadoEm > new Date(Date.now() - 30_000)) return false;
+      await tx.appLog.create({ data: { acao: 'PUSH_OPERATOR_TEST', entidade: 'PushSubscription', entidadeId: subscriptionId, usuarioId: operatorId, restauranteId, impersonationSessionId: sessionId } });
+      return true;
+    });
+    if (!reserved) throw new HttpException('Aguarde antes de enviar outro teste', HttpStatus.TOO_MANY_REQUESTS);
+    const stillActive = await this.prisma.impersonationSession.findFirst({
+      where: { id: sessionId, operatorId, targetUserId, restauranteId, endedAt: null, revokedAt: null, expiresAt: { gt: new Date() } }, select: { id: true },
+    });
+    if (!stillActive) throw new NotFoundException('Sessão assistida indisponível');
+    const report = await this.sendToUser(operatorId, {
+      title: 'Teste de lembrete de intervalo', body: 'Teste no aparelho do operador; não registra ponto.', url: '/', silent: false,
+    }, { subscriptionIds: [subscriptionId], ttlSeconds: 30, expiresAt: new Date(Date.now() + 30_000) });
+    return { providerAccepted: report.results.some(result => result.subscriptionId === subscriptionId && result.status === 'accepted'), delivered: false, sound: 'best-effort' as const, test: true };
+  }
+
   async sendTest(usuarioId: number, restauranteId: number, subscriptionId: number) {
     const reservado = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${usuarioId}::int, ${subscriptionId}::int)`;

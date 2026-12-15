@@ -365,7 +365,7 @@ export class AuthService {
         { sub: user.id, email: user.email, role: user.role, restauranteId: user.restauranteId, credentialVersion: user.credentialVersion, ...extras },
         extras.impersonationSessionId ? { expiresIn: '15m' } : undefined,
       ),
-      user: { id: user.id, nome: user.nome, email: user.email, role: user.role, restauranteId: user.restauranteId, avatarUrl: user.avatarUrl, impersonating: Boolean(extras.impersonationSessionId) },
+      user: { id: user.id, nome: user.nome, email: user.email, role: user.role, restauranteId: user.restauranteId, avatarUrl: user.avatarUrl, impersonating: Boolean(extras.impersonationSessionId), ...(extras.impersonationSessionId ? { impersonationSessionId: extras.impersonationSessionId } : {}) },
     };
   }
 
@@ -409,7 +409,7 @@ export class AuthService {
     }
   }
 
-  async getProfile(userId: number, impersonating = false) {
+  async getProfile(userId: number, impersonating = false, impersonationSessionId?: number) {
     const user = await this.prisma.usuario.findUnique({
       where: { id: userId },
       include: { restaurante: true },
@@ -438,6 +438,7 @@ export class AuthService {
         ? { id: user.restaurante.id, nome: user.restaurante.nome }
         : null,
       impersonating,
+      ...(impersonating && impersonationSessionId ? { impersonationSessionId } : {}),
       modulos: user.restaurante
         ? {
             moduloPonto: user.restaurante.moduloPonto,

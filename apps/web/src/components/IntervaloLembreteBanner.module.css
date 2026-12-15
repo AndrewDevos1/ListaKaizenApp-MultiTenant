@@ -1,7 +1,6 @@
-.banner { position: sticky; top: 0; z-index: 1050; display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: .85rem 1rem; color: #241800; background: #ffd66b; border-bottom: 2px solid #9b6800; animation: pulse 1s ease-in-out 3; }
-.banner span { display: block; }
-.actions { display: flex; gap: .5rem; flex-shrink: 0; }
-@keyframes pulse { 50% { filter: brightness(1.12); transform: scale(1.005); } }
+.banner { position: sticky; top: 0; z-index: 1050; display: flex; justify-content: space-between; gap: 1rem; align-items: center; padding: .9rem 1rem; border: 3px solid; border-radius: .5rem; }
+.banner.minuto { background: #ffe3a3; color: #3a2300; border-color: #a94d00; animation: aviso 2s ease-in-out 3; }
+.banner.vencido { background: #f9d6d6; color: #520b0b; border-color: #b42323; }
+@keyframes aviso { 50% { border-color: #e27c12; } }
 @media (prefers-reduced-motion: reduce) { .banner { animation: none; } }
-@media (prefers-color-scheme: dark) { .banner { color: #fff7dc; background: #614500; border-color: #ffd66b; } }
-@media (max-width: 576px) { .banner { align-items: stretch; flex-direction: column; } .actions > * { flex: 1; } }
+@media (max-width: 576px) { .banner { flex-direction: column; } }

@@ -109,7 +109,7 @@ export class AuthController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Perfil do usuário logado' })
   getProfile(@CurrentUser() user: any) {
-    return this.authService.getProfile(user.id, user.impersonating);
+    return this.authService.getProfile(user.id, user.impersonating, user.impersonationSessionId);
   }
 
   @Put('profile')

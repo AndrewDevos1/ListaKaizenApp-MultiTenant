@@ -523,5 +523,7 @@ describe('AuthService', () => {
       restauranteId: 3,
       modulos: { moduloPonto: true, moduloFuncionarios: false, moduloCatalogoFornecedor: false },
     });
+    await expect(service.getProfile(7, true, 21)).resolves.toMatchObject({ impersonating: true, impersonationSessionId: 21 });
+    await expect(service.getProfile(7)).resolves.not.toHaveProperty('impersonationSessionId');
   });
 });

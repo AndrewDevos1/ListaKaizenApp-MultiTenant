@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import api, { getApiErrorMessage } from '@/lib/api';
 
 export type TipoPonto = 'ENTRADA' | 'PAUSA' | 'RETORNO' | 'SAIDA';
-export type RegistroPonto = { id: number; tipo: TipoPonto; registradoEm: string; dataOperacional: string };
+export type RegistroPonto = { id: number; tipo: TipoPonto; versao?: number; registradoEm: string; dataOperacional: string };
 export type StatusPonto = { ultimoRegistro: RegistroPonto | null; tiposDisponiveis: TipoPonto[]; jornadaEncerrada: boolean; registrosHoje: RegistroPonto[] };
 
 export function usePonto(identityKey = '', formatarSucesso: (registro: RegistroPonto) => string = registro => `Batida confirmada pelo servidor: ${registro.tipo}.`) {
@@ -28,19 +28,22 @@ export function usePonto(identityKey = '', formatarSucesso: (registro: RegistroP
     ocupadoGeneration.current = null;
   }, [identityKey]);
 
-  const carregar = useCallback(async () => {
+  const carregar = useCallback(async (aposRegistro = false) => {
+    if (ocupado.current && !aposRegistro) return false;
     const identidade = identityRef.current;
     const atual = ++generation.current;
     setLoading(true);
     try {
       setErro(null);
       const { data } = await api.get<StatusPonto>('/v1/collaborator/ponto/status');
-      if (ativo.current && identidade === identityRef.current && atual === generation.current) setStatus(data);
+      if (ativo.current && identidade === identityRef.current && atual === generation.current) { setStatus(data); return true; }
+      return false;
     } catch (error) {
       if (ativo.current && identidade === identityRef.current && atual === generation.current) {
         setStatus(null);
         setErro(getApiErrorMessage(error, 'Não foi possível carregar o ponto. Atualize antes de registrar.'));
       }
+      return false;
     } finally { if (ativo.current && identidade === identityRef.current && atual === generation.current) setLoading(false); }
   }, [identityKey]);
 
@@ -65,7 +68,7 @@ export function usePonto(identityKey = '', formatarSucesso: (registro: RegistroP
       const { data } = await api.post<{ registro: RegistroPonto }>('/v1/collaborator/ponto/registrar', { tipo });
       if (!ativo.current || identidade !== identityRef.current || atual !== generation.current) return false;
       setSucesso(formatarSucesso(data.registro));
-      await carregar(); return true;
+      await carregar(true); return true;
     } catch (error) {
       if (ativo.current && identidade === identityRef.current && atual === generation.current) { setStatus(null); setErro(getApiErrorMessage(error, 'Não foi possível confirmar a batida.')); }
       return false;

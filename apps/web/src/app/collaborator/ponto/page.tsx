@@ -9,6 +9,8 @@ import styles from './page.module.css';
 import { calcularIntervaloVisual, formatarContagemIntervalo } from './intervalo-visual';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { TipoPonto } from './usePonto';
+import { estadoAlertaIntervalo } from '@/lib/intervalo-alerta';
+import { useAuth } from '@/contexts/AuthContext';
 import { useIntervaloLembrete } from '@/contexts/IntervaloLembreteContext';
 const labels: Record<TipoPonto, string> = {
   ENTRADA: 'Registrar entrada', PAUSA: 'Iniciar intervalo',
@@ -32,7 +34,8 @@ function duracao(ms: number) {
 }
 
 export default function PontoPage() {
-  const { dueAt, agoraServidor, reconciliar, ponto } = useIntervaloLembrete();
+  const { user } = useAuth();
+  const { lembrete, dueAt, agoraServidor, avisoLocal, registrarAvisoLocal, reconciliar, ponto } = useIntervaloLembrete();
   const { status, loading, registrando, erro, online, agora, sucesso, carregar, registrar, setErro, setSucesso } = ponto;
   const [confirmarSaida, setConfirmarSaida] = useState(false);
   const [escala, setEscala] = useState<DiaEscala | null>(null);
@@ -41,6 +44,14 @@ export default function PontoPage() {
   const [lembreteLoading, setLembreteLoading] = useState(false);
   const [duracaoEscolhida, setDuracaoEscolhida] = useState<string | null>(null);
   const [lembreteAtivo, setLembreteAtivo] = useState<string | null>(null);
+  const [idAparelhoOperador, setIdAparelhoOperador] = useState('');
+  const identidadeTeste = `${user?.id ?? ''}:${user?.restauranteId ?? ''}:${user?.impersonating ?? ''}`;
+  const identidadeTesteRef = useRef(identidadeTeste);
+  useEffect(() => { identidadeTesteRef.current = identidadeTeste; }, [identidadeTeste]);
+  const [consentiuTeste, setConsentiuTeste] = useState(false);
+  const [testeLoading, setTesteLoading] = useState(false);
+  const [testeResultado, setTesteResultado] = useState('');
+  useEffect(() => { setIdAparelhoOperador(''); setConsentiuTeste(false); setTesteResultado(''); setTesteLoading(false); }, [identidadeTeste]);
   const { state: pushState, subscriptionId, error: pushErro, subscribeWithId } = usePushNotifications();
   const consulta = useRef(0);
   const pausaAtual = useRef<number | null>(null);
@@ -52,6 +63,17 @@ export default function PontoPage() {
   const registrarPonto = async (tipo: TipoPonto) => {
     setConfirmarSaida(false);
     await registrar(tipo);
+  };
+  const testarOperador = async () => {
+    const id = Number(idAparelhoOperador);
+    if (!user?.impersonating || !consentiuTeste || !Number.isSafeInteger(id) || id < 1 || testeLoading) return;
+    const identidade = identidadeTesteRef.current;
+    setTesteLoading(true); setTesteResultado('');
+    try {
+      const { data } = await api.post<{ providerAccepted: boolean; delivered: false }>('/v1/push/operator-test', { subscriptionId: id, consent: true });
+      if (identidadeTesteRef.current === identidade) setTesteResultado(data.providerAccepted ? 'Teste aceito pelo provedor. Confirme no aparelho do operador; entrega não comprovada.' : 'Provedor não aceitou o teste. Nenhum lembrete real foi enviado.');
+    } catch (error) { if (identidadeTesteRef.current === identidade) setTesteResultado(getApiErrorMessage(error, 'Teste indisponível. Confira a sessão e o aparelho do operador.')); }
+    finally { if (identidadeTesteRef.current === identidade) { setTesteLoading(false); setConsentiuTeste(false); } }
   };
   const agendarLembrete = async () => {
     const pausa = status?.ultimoRegistro;
@@ -65,6 +87,7 @@ export default function PontoPage() {
       const { data } = await api.post<{ dueAt: string }>('/v1/collaborator/ponto/intervalo/lembrete', { pausaId: pausa.id, subscriptionId: id, ...(flexivel ? { duracaoMinutos: duracaoLembrete } : {}) });
       if (!vigente()) return;
       setLembreteAtivo(data.dueAt);
+      registrarAvisoLocal(data.dueAt);
       setSucesso(`Lembrete confirmado neste aparelho para ${hora(data.dueAt)}. A volta continua manual.`);
       await reconciliar();
     } catch (error) { if (vigente()) setErro(getApiErrorMessage(error, 'Não foi possível ativar o lembrete neste aparelho.')); }
@@ -98,6 +121,10 @@ export default function PontoPage() {
   }, [diaEscala, status, online]);
   const intervaloVisual = estado === 'Em intervalo' && status?.ultimoRegistro && agora !== null && !escalaLoading && !escalaErro && escala?.data === diaEscala
     ? calcularIntervaloVisual(status.ultimoRegistro.registradoEm, escala?.intervaloPrevistoMinutos, agora) : null;
+  const retornoLocal = intervaloVisual?.retornoPrevisto ?? null;
+  const destino = dueAt ? Date.parse(dueAt) : retornoLocal;
+  const contagem = destino !== null && agora !== null
+    ? estadoAlertaIntervalo(destino, agora + (lembrete ? agoraServidor ?? 0 : 0)) : null;
   return (
     <Container className={`py-4 ${styles.page}`}>
       <header className="mb-4"><small className="text-muted">Sua jornada, com clareza</small><h1 className="h2">Meu ponto</h1><p>Acompanhe seu turno e registre o próximo passo.</p></header>
@@ -105,6 +132,15 @@ export default function PontoPage() {
       {sucesso && <Alert variant="success" role="status">{sucesso}</Alert>}
       {erro && <Alert variant="danger" role="alert">{erro} Atualize o estado antes de tentar novamente. <Button disabled={loading || registrando || !online} onClick={() => void carregar()}>Atualizar jornada</Button></Alert>}
       {registrando && <p role="status">Aguardando confirmação do servidor…</p>}
+      {user?.impersonating && <section aria-label="Teste isolado do operador" className="border rounded p-3 mb-3">
+        <h2 className="h5">Testar lembrete no aparelho do operador</h2>
+        <p>Selecione somente uma inscrição própria do SUPER_ADMIN em aparelho sob seu controle e com consentimento da pessoa que o utiliza. Esta sessão não inscreve o colaborador nem registra ponto. O teste é imediato e não simula um intervalo de 30 minutos.</p>
+        <label htmlFor="aparelho-operador">ID do aparelho do operador</label>
+        <input id="aparelho-operador" className="form-control" inputMode="numeric" value={idAparelhoOperador} onChange={event => { setIdAparelhoOperador(event.target.value); setConsentiuTeste(false); }} />
+        <label className="d-block mt-2"><input type="checkbox" checked={consentiuTeste} onChange={event => setConsentiuTeste(event.target.checked)} /> Confirmo consentimento para enviar uma notificação de teste ao aparelho do operador identificado acima.</label>
+        <Button className="mt-2" disabled={testeLoading || !online || !consentiuTeste || !/^[1-9]\d*$/.test(idAparelhoOperador)} onClick={() => void testarOperador()}>{testeLoading ? 'Testando…' : 'Enviar teste isolado'}</Button>
+        {testeResultado && <p role="status" className="mt-2">{testeResultado}</p>}
+      </section>}
       {loading ? <div role="status"><Spinner animation="border" /> Carregando jornada…</div> : <div className={styles.grid}>
         <Card><Card.Body>
           <div className="d-flex justify-content-between gap-2 flex-wrap"><span>Relógio informativo</span><Badge bg="secondary">{estado}</Badge></div>
@@ -117,12 +153,15 @@ export default function PontoPage() {
             <h2 id="intervalo-previsto-titulo" className="h5">Seu intervalo previsto</h2>
             {escalaLoading ? <p role="status" className="mb-0">Consultando duração prevista…</p> : intervaloVisual ? <>
               <p className="mb-1">Referência administrativa: {flexivel ? <>faixa flexível de {escala?.intervaloMinimoMinutos} a {escala?.intervaloMaximoMinutos} min; referência {escala?.intervaloReferenciaMinutos} min.</> : <>{intervaloVisual.minutosPrevistos} min na jornada atribuída.</>}</p>
-              <div className="h2 fw-bold mb-1" aria-live="off" style={{ fontVariantNumeric: 'tabular-nums' }}>{formatarContagemIntervalo(dueAt && agora !== null && agoraServidor !== null ? Math.max(0, Math.ceil((Date.parse(dueAt) - (agora + agoraServidor)) / 1000)) : intervaloVisual.segundosRestantes)}</div>
+              <div className="h2 fw-bold mb-1" aria-live="off" style={{ fontVariantNumeric: 'tabular-nums' }}>{formatarContagemIntervalo(contagem?.segundos ?? intervaloVisual.segundosRestantes)}</div>
               <p className="mb-1">Retorno escolhido: <time dateTime={dueAt ?? new Date(intervaloVisual.retornoPrevisto).toISOString()}>{dataCivil(dueAt ?? intervaloVisual.retornoPrevisto)} · {hora(dueAt ?? intervaloVisual.retornoPrevisto)}</time></p>
-              {dueAt || lembreteAtivo ? <p role="status" className="mb-1">Lembrete ativo neste aparelho para {hora(dueAt ?? lembreteAtivo!)}.</p> : <>
+              {lembrete || lembreteAtivo ? <p role="status" className="mb-1">Lembrete ativo neste aparelho para {hora(dueAt ?? lembreteAtivo!)}.</p> : <>
                 {flexivel && <div className="mb-2"><label htmlFor="duracao-lembrete">Duração do lembrete (minutos)</label><input id="duracao-lembrete" className="form-control" type="number" min={escala?.intervaloMinimoMinutos ?? undefined} max={escala?.intervaloMaximoMinutos ?? undefined} step={1} value={duracaoEscolhida ?? escala?.intervaloReferenciaMinutos ?? ''} disabled={lembreteLoading} onChange={(event) => setDuracaoEscolhida(event.target.value)} aria-describedby="duracao-lembrete-ajuda" /><small id="duracao-lembrete-ajuda">Contado desde a pausa registrada. A referência acima não muda; o retorno continua manual.</small></div>}
-                <Button size="sm" disabled={lembreteLoading || pushState === 'loading' || !online || !duracaoValida} onClick={() => void agendarLembrete()}>{lembreteLoading || pushState === 'loading' ? 'Ativando…' : 'Lembrar neste aparelho'}</Button>
+                <Button size="sm" disabled={lembreteLoading || pushState === 'loading' || pushState === 'unsupported' || pushState === 'denied' || !online || !duracaoValida} onClick={() => void agendarLembrete()}>{lembreteLoading || pushState === 'loading' ? 'Ativando…' : 'Lembrar neste aparelho'}</Button>
                 {pushState === 'denied' && <p className="small text-muted mt-2 mb-0">Notificações bloqueadas neste navegador. Você ainda pode registrar o retorno manualmente.</p>}
+                {pushState === 'unsupported' && <p className="small text-muted mt-2 mb-0">Push indisponível neste aparelho. O aviso local funciona apenas com o app aberto.</p>}
+                {avisoLocal === dueAt && <p role="status">Aviso local ativo neste aparelho para {hora(avisoLocal!)}. Não é uma notificação push.</p>}
+                {!avisoLocal && <Button size="sm" variant="outline-warning" disabled={!online || !duracaoValida} onClick={() => registrarAvisoLocal(new Date((status?.ultimoRegistro ? Date.parse(status.ultimoRegistro.registradoEm) : 0) + (flexivel ? duracaoLembrete ?? 0 : intervaloVisual.minutosPrevistos) * 60000).toISOString())}>Ativar aviso local com app aberto</Button>}
                 {pushErro && <p className="small text-muted mt-2 mb-0">{pushErro}</p>}
               </>}
               {intervaloVisual.segundosRestantes === 0 && <p role="status" className="mb-1">Tempo previsto concluído. Registre o retorno quando voltar ao trabalho.</p>}

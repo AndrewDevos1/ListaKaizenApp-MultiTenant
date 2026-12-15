@@ -14,7 +14,7 @@ test('layout mantém alerta global nas rotas collaborator', () => {
 test('provider reconcilia somente statuses elegíveis e invalida identidade stale', () => {
   const source = read('contexts/IntervaloLembreteContext.tsx');
   assert.match(source, /type Lembrete = \{ id: string;/);
-  assert.match(source, /usePonto\(identidade\)/);
+  assert.match(source, /usePonto\(identidadeLocal\)/);
   assert.match(source, /\/v1\/collaborator\/ponto\/intervalo\/lembrete/);
   for (const status of ['PENDENTE', 'PROCESSANDO', 'ACEITO_PROVEDOR']) assert.match(source, new RegExp(status));
   assert.doesNotMatch(source, /status === ['"]ATIVO['"]/);
@@ -26,6 +26,8 @@ test('provider reconcilia somente statuses elegíveis e invalida identidade stal
   assert.match(source, /online/);
   assert.match(source, /pathname/);
   assert.match(source, /sessionStorage/);
+  assert.match(source, /intervalo-local:\$\{identidadeLocal\}:\$\{pausaId\}:\$\{ponto\.status\?\.ultimoRegistro\?\.versao/);
+  assert.doesNotMatch(source, /intervalo-local:\$\{identidade\}:\$\{pausaId\}/);
   assert.match(source, /serverNow/);
   assert.doesNotMatch(source, /if \(identityRef\.current !== identidade\)/);
   assert.doesNotMatch(source, /lembrete && sessionStorage\.getItem/);
@@ -52,16 +54,17 @@ test('usePonto invalida identidade em effect e protege operação por generation
   assert.match(source, /ocupadoGeneration\.current === atual/);
 });
 
-test('banner é acessível, reduz movimento e retorno usa motor único', () => {
+test('alerta global mantém retorno manual, modal acessível e movimento reduzido', () => {
   const source = read('components/IntervaloLembreteBanner.tsx');
   const css = read('components/IntervaloLembreteBanner.module.css');
-  assert.match(source, /Seu intervalo previsto terminou/);
+  assert.match(source, /Seu intervalo acabou/);
+  assert.match(source, /Falta 1 minuto para voltar/);
   assert.match(source, /Entendi/);
-  assert.match(source, /registrar\('RETORNO'\)/);
-  assert.match(source, /aria-live="assertive"/);
+  assert.match(source, /Ir para Meu Ponto/);
+  assert.doesNotMatch(source, /registrar\('RETORNO'\)/);
+  assert.match(source, /aria-labelledby="intervalo-alerta-titulo"/);
   assert.match(css, /prefers-reduced-motion: reduce/);
   assert.match(css, /@media \(max-width:/);
-  assert.match(css, /prefers-color-scheme: dark/);
 });
 
 test('página e card escolhem dueAt confirmado sem substituir referência administrativa', () => {
