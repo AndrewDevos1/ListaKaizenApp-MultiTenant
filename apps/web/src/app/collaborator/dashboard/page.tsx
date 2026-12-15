@@ -14,7 +14,7 @@ import PontoCard from '../ponto/PontoCard';
 
 export default function CollaboratorDashboard() {
   const { user } = useAuth();
-  const enabled = !!user && user.modulos?.moduloFuncionarios !== false;
+  const enabled = !!user;
   const context = `${user?.id}:${user?.role}:${user?.restauranteId}:${enabled}`;
   const [snapshot, setSnapshot] = useState<string | null>(null);
   const [listas, setListas] = useState<Lista[]>([]);
@@ -75,7 +75,7 @@ export default function CollaboratorDashboard() {
         </div>
 
         {user?.modulos?.moduloPonto === true && <PontoCard />}
-        {!enabled && <p>Módulo de listas indisponível para este restaurante.</p>}
+        {!enabled && <p>Entre para consultar suas listas.</p>}
         {enabled && snapshot === context && !loading && !error && <div className={styles.widgetsGrid}>
           {widgets.map((widget) => {
             const Icon = widget.icon;

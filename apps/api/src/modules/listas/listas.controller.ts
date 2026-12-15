@@ -20,8 +20,8 @@ import { AtualizarEstoqueDto } from './dto/atualizar-estoque.dto';
 import { UpdateItemRefDto } from './dto/update-item-ref.dto';
 import { AssignColaboradoresDto } from './dto/assign-colaboradores.dto';
 import { CreateListaFromCsvDto, ImportCsvDto } from './dto/import-csv.dto';
-import { CurrentUser, Modulo, Roles, TenantId } from '../../common/decorators';
-import { ModuloGuard, RolesGuard, TenantGuard } from '../../common/guards';
+import { CurrentUser, Roles, TenantId } from '../../common/decorators';
+import { RolesGuard, TenantGuard } from '../../common/guards';
 import { AddItemByNomeDto } from './dto/add-item-by-nome.dto';
 import { UpdateMaeItemDto } from './dto/update-mae-item.dto';
 import { BulkImportNamesDto } from './dto/bulk-import-names.dto';
@@ -34,8 +34,7 @@ import { AtualizarListaPaiDto } from './dto/atualizar-lista-pai.dto';
 
 @ApiTags('Listas')
 @Controller('v1/listas')
-@Modulo('moduloFuncionarios')
-@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard, ModuloGuard)
+@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard)
 @ApiBearerAuth()
 export class ListasController {
   constructor(private listasService: ListasService) {}
@@ -165,8 +164,6 @@ export class ListasController {
 
   // Colaboradores
   @Post(':id/colaboradores')
-  @UseGuards(ModuloGuard)
-  @Modulo('moduloFuncionarios')
   @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
   @ApiOperation({ summary: 'Adicionar colaborador à lista' })
   addColaborador(
@@ -182,8 +179,6 @@ export class ListasController {
   }
 
   @Delete(':id/colaboradores/:userId')
-  @UseGuards(ModuloGuard)
-  @Modulo('moduloFuncionarios')
   @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
   @ApiOperation({ summary: 'Remover colaborador da lista' })
   removeColaborador(
@@ -249,8 +244,6 @@ export class ListasController {
   }
 
   @Post(':id/assign')
-  @UseGuards(ModuloGuard)
-  @Modulo('moduloFuncionarios')
   @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
   @ApiOperation({ summary: 'Substituir todos os colaboradores da lista' })
   assign(
@@ -379,8 +372,7 @@ export class ListasController {
 
 @ApiTags('Admin — Grupos de Listas')
 @Controller('v1/admin/grupos-listas')
-@Modulo('moduloFuncionarios')
-@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard, ModuloGuard)
+@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard)
 @ApiBearerAuth()
 export class AdminGruposListasController {
   constructor(private listasService: ListasService) {}
@@ -464,8 +456,7 @@ export class AdminGruposListasController {
 
 @ApiTags('Colaborador')
 @Controller('v1/collaborator')
-@Modulo('moduloFuncionarios')
-@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard, ModuloGuard)
+@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard)
 @ApiBearerAuth()
 export class CollaboratorListasController {
   constructor(private listasService: ListasService) {}

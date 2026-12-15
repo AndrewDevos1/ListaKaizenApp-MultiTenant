@@ -542,11 +542,6 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
           items: [
             ...(funcionariosEnabled
               ? [{
-                  label: 'Funcionários',
-                  href: '/admin/usuarios',
-                  icon: <FaUsersCog />,
-                  status: 'available' as const,
-                }, {
                   label: 'Faltas e folgas',
                   href: '/admin/ausencias',
                   icon: <FaClock />,
@@ -647,6 +642,12 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
       id: 'configuracoes',
       label: 'CONFIGURAÇÕES',
       items: [
+        {
+          label: 'Contas operacionais',
+          href: '/admin/usuarios',
+          icon: <FaUsersCog />,
+          status: 'available',
+        },
         {
           label: 'Convites',
           href: '/admin/convites',

@@ -18,13 +18,12 @@ import { UpdateRoleDto } from './dto/update-role.dto';
 import { UpdateUsuarioDto } from './dto/update-usuario.dto';
 import { CriarUsuarioDto } from './dto/criar-usuario.dto';
 import { AlterarSenhaDto } from './dto/alterar-senha.dto';
-import { CurrentUser, Modulo, Roles, TenantId } from '../../common/decorators';
-import { ModuloGuard, RolesGuard, TenantGuard } from '../../common/guards';
+import { CurrentUser, Roles, TenantId } from '../../common/decorators';
+import { RolesGuard, TenantGuard } from '../../common/guards';
 
 @ApiTags('Admin — Usuarios')
 @Controller('v1/admin/usuarios')
-@Modulo('moduloFuncionarios')
-@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard, ModuloGuard)
+@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard)
 @ApiBearerAuth()
 export class UsuariosController {
   constructor(private usuariosService: UsuariosService) {}

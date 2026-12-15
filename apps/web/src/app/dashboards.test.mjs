@@ -33,10 +33,12 @@ test('home aguarda a sessão antes de encaminhar qualquer perfil autenticado', (
     assert.deepEqual(h.redirects, []);
   }
 });
-test('painel admin módulo OFF não consulta endpoints protegidos', async () => {
-  const h = load('./admin/dashboard/page.tsx', { role: 'ADMIN', modulos: { moduloFuncionarios: false } });
+test('painel admin mantém operação básica com Funcionários OFF', async () => {
+  const h = load('./admin/dashboard/page.tsx', { role: 'ADMIN', restauranteId: 1, modulos: { moduloFuncionarios: false } });
   h.effects.forEach(f => f()); await new Promise(r => setImmediate(r));
-  assert.deepEqual(h.calls, []);
+  assert.ok(h.calls.includes('/v1/listas'));
+  assert.ok(h.calls.includes('/v1/admin/usuarios'));
+  assert.ok(h.calls.includes('/v1/admin/submissoes'));
 });
 test('dashboard admin expõe cobertura acionável sem chamar jornada livre de irregular', () => {
   const source = readFileSync(new URL('./admin/dashboard/page.tsx', import.meta.url), 'utf8');
@@ -44,10 +46,10 @@ test('dashboard admin expõe cobertura acionável sem chamar jornada livre de ir
   assert.match(source, /Jornada livre continua disponível/);
   assert.match(source, /\/admin\/ponto/);
 });
-test('painel pessoal consulta somente listas atribuídas; módulo OFF não consulta', async () => {
+test('painel pessoal consulta somente listas atribuídas mesmo com Funcionários OFF', async () => {
   for (const enabled of [true, false]) {
-    const h = load('./collaborator/dashboard/page.tsx', { role: 'COLLABORATOR', modulos: { moduloFuncionarios: enabled } });
+    const h = load('./collaborator/dashboard/page.tsx', { id: 7, role: 'COLLABORATOR', restauranteId: 1, modulos: { moduloFuncionarios: enabled } });
     h.effects.forEach(f => f()); await new Promise(r => setImmediate(r));
-    assert.deepEqual(h.calls, enabled ? ['/v1/collaborator/minhas-listas'] : []);
+    assert.deepEqual(h.calls, ['/v1/collaborator/minhas-listas']);
   }
 });

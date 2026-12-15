@@ -15,15 +15,14 @@ import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { UserRole } from '@prisma/client';
 import { ConvitesService } from './convites.service';
 import { CreateConviteDto } from './dto/create-convite.dto';
-import { CurrentUser, Modulo, Roles, TenantId } from '../../common/decorators';
-import { ModuloGuard, RolesGuard, TenantGuard } from '../../common/guards';
+import { CurrentUser, Roles, TenantId } from '../../common/decorators';
+import { RolesGuard, TenantGuard } from '../../common/guards';
 
 // ─── Admin Controller ────────────────────────────────────────────────────────
 
 @ApiTags('Admin — Convites')
 @Controller('v1/admin/convites')
-@Modulo('moduloFuncionarios')
-@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard, ModuloGuard)
+@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard)
 @ApiBearerAuth()
 export class AdminConvitesController {
   constructor(private readonly convitesService: ConvitesService) {}
