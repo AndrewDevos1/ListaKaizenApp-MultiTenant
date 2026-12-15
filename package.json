@@ -18,11 +18,26 @@
     "db:studio": "npm run db:studio --workspace=apps/api"
   },
   "devDependencies": {
+    "@nestjs/cli": "11.0.16",
+    "next": "15.5.29",
     "pg": "^8.18.0",
+    "prisma": "6.19.2",
     "turbo": "^2.4.0"
   },
   "packageManager": "npm@11.7.0",
   "engines": {
     "node": "22.22.2"
+  },
+  "overrides": {
+    "next": {
+      "postcss": "8.5.35"
+    },
+    "@angular-devkit/core": {
+      "picomatch": "4.0.7"
+    },
+    "@prisma/config": {
+      "deepmerge-ts": "8.0.2",
+      "effect": "3.22.6"
+    }
   }
 }
