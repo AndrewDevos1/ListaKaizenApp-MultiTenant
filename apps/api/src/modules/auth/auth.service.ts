@@ -244,10 +244,20 @@ export class AuthService {
   }
 
   async registerRestaurant(dto: RegisterRestaurantDto, ip: string) {
+    if (process.env.LEGAL_DOCUMENTS_APPROVED !== 'true') throw new BadRequestException('Cadastro temporariamente indisponível');
     const response = { message: 'Se o cadastro puder ser concluído, enviaremos um link de confirmação por e-mail. Confira também a caixa de spam.' };
     const nome = dto.nome.trim();
     const email = dto.email.trim().toLowerCase();
     const restauranteNome = dto.restauranteNome.trim();
+    const rawPhone = typeof dto.telefone === 'string' ? dto.telefone.trim() : '';
+    if (!/^\+?[0-9 ()-]+$/.test(rawPhone)) throw new BadRequestException('Telefone brasileiro inválido');
+    const digits = rawPhone.replace(/\D/g, '');
+    const national = digits.startsWith('55') && digits.length >= 12 ? digits.slice(2) : digits;
+    if (!/^[1-9][0-9](?:[2-5][0-9]{7}|9[0-9]{8})$/.test(national) || (digits.length !== 10 && digits.length !== 11 && digits.length !== 12 && digits.length !== 13)) throw new BadRequestException('Telefone brasileiro inválido');
+    const telefone = `+55${national}`;
+    const username = dto.username?.trim() || null;
+    if (dto.acceptedTerms !== true || dto.termsVersion !== '2026-12-13-draft-1' || dto.privacyVersion !== '2026-12-13-draft-1') throw new BadRequestException('Aceite e versões dos documentos obrigatórios');
+    if (username && !/^[a-z0-9_.-]{3,40}$/.test(username)) throw new BadRequestException('Username inválido');
     if (nome.length < 2 || restauranteNome.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new BadRequestException('Confira os dados do cadastro');
     this.validatePassword(dto.senha);
     // ponytail: Railway's socket peer is a shared proxy, not the visitor. Keep shared IP,
@@ -257,7 +267,9 @@ export class AuthService {
       throw new BadRequestException('Muitas tentativas. Tente novamente mais tarde');
     }
     if (!await this.allow(`restaurant:address:${this.digest(email)}`, 3, 24 * 60 * 60_000)) return response;
-    if (await this.prisma.usuario.findFirst({ where: { OR: [{ email: { equals: email, mode: 'insensitive' } }, { username: { equals: email, mode: 'insensitive' } }] } })) return response;
+    const identifiers = [...new Set([email, username].filter((value): value is string => !!value))].sort();
+    const collision = { OR: identifiers.flatMap(value => [{ email: { equals: value, mode: 'insensitive' as const } }, { username: { equals: value, mode: 'insensitive' as const } }]) };
+    if (await this.prisma.usuario.findFirst({ where: collision })) return response;
     if (!await this.allow('restaurant:global', 80, 24 * 60 * 60_000)) {
       throw new BadRequestException('Muitas tentativas. Tente novamente mais tarde');
     }
@@ -271,13 +283,16 @@ export class AuthService {
     try {
       const created = await this.prisma.$transaction(async tx => {
         // Serialize case-insensitive signups even when legacy email rows use mixed case.
-        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${email}, 0))`;
-        if (await tx.usuario.findFirst({ where: { OR: [{ email: { equals: email, mode: 'insensitive' } }, { username: { equals: email, mode: 'insensitive' } }] } })) return false;
+        for (const identifier of identifiers) await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${identifier}, 0))`;
+        if (await tx.usuario.findFirst({ where: collision })) return false;
         const restaurante = await tx.restaurante.create({ data: { nome: restauranteNome } });
         const user = await tx.usuario.create({ data: {
           nome, email, senha, role: UserRole.ADMIN, aprovado: true,
           emailVerificationRequired: true, restauranteId: restaurante.id,
+          telefone, username, termsVersion: dto.termsVersion, privacyVersion: dto.privacyVersion,
+          acceptedTermsAt: new Date(),
         } });
+        await tx.restaurante.update({ where: { id: restaurante.id }, data: { ownerUserId: user.id } });
         const candidate = await tx.credentialToken.create({ data: {
           userId: user.id, purpose: 'EMAIL_VERIFY', email,
           credentialVersion: user.credentialVersion, digest: this.digest(token),

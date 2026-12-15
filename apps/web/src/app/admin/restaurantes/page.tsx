@@ -43,6 +43,19 @@ interface Restaurante {
   criadoEm?: string | null;
   adminPrincipalEmail?: string | null;
   adminPrincipalNome?: string | null;
+  ownerNome?: string | null;
+  ownerEmail?: string | null;
+  ownerTelefone?: string | null;
+  ownerEmailVerifiedAt?: string | null;
+  tipoEstabelecimento?: string | null;
+  quantidadeFuncionarios?: number | null;
+  cep?: string | null;
+  rua?: string | null;
+  numero?: string | null;
+  complemento?: string | null;
+  bairro?: string | null;
+  cidade?: string | null;
+  uf?: string | null;
   _count: { usuarios: number };
   moduloPonto: boolean;
   moduloFuncionarios: boolean;
@@ -756,6 +769,9 @@ export default function AdminRestaurantesPage() {
                 <tr>
                   <th>Nome</th>
                   <th>Slug</th>
+                  <th>Responsável / contato</th>
+                  <th>Confirmação</th>
+                  <th>Dados complementares</th>
                   <th>Status</th>
                   <th>Criado em</th>
                   <th className="text-center">Usuários</th>
@@ -765,12 +781,15 @@ export default function AdminRestaurantesPage() {
               <tbody>
                 {!error && restaurantes.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="text-center text-muted py-4">Nenhum restaurante encontrado.</td>
+                    <td colSpan={9} className="text-center text-muted py-4">Nenhum restaurante encontrado.</td>
                   </tr>
                 ) : restaurantes.map((restaurante) => (
                   <tr key={restaurante.id}>
                     <td>{restaurante.nome}</td>
                     <td><code>{slugify(restaurante.nome)}</code></td>
+                    <td>{restaurante.ownerNome ?? restaurante.adminPrincipalNome ?? '-'}<br />{restaurante.ownerEmail ?? restaurante.adminPrincipalEmail ?? '-'}<br />{restaurante.ownerTelefone ?? '-'}</td>
+                    <td>{restaurante.ownerEmail ? (restaurante.ownerEmailVerifiedAt ? `Confirmado em ${formatDate(restaurante.ownerEmailVerifiedAt)}` : 'Pendente') : 'Responsável não vinculado'}</td>
+                    <td>{[restaurante.tipoEstabelecimento, restaurante.quantidadeFuncionarios != null ? `${restaurante.quantidadeFuncionarios} funcionários` : null, [restaurante.rua, restaurante.numero, restaurante.complemento, restaurante.bairro, restaurante.cidade, restaurante.uf, restaurante.cep].filter(Boolean).join(', ')].filter(Boolean).join(' · ') || '-'}</td>
                     <td>
                       <Badge bg={restaurante.ativo ? 'success' : 'secondary'}>
                         {restaurante.ativo ? 'Ativo' : 'Inativo'}

@@ -17,10 +17,11 @@ describe('public restaurant onboarding (disposable Docker database)', () => {
   let rawUrl: string;
   const schema = `public_onboarding_${randomUUID().replace(/-/g, '')}`;
   const sent: { to: string; html: string }[] = [];
-  const original = { url: process.env.DATABASE_URL, origin: process.env.AUTH_PUBLIC_ORIGIN, key: process.env.AUTH_EMAIL_ENCRYPTION_KEY };
+  const original = { url: process.env.DATABASE_URL, origin: process.env.AUTH_PUBLIC_ORIGIN, key: process.env.AUTH_EMAIL_ENCRYPTION_KEY, legal: process.env.LEGAL_DOCUMENTS_APPROVED };
   const email = (name: string) => `${name}-${randomUUID()}@example.invalid`;
   const register = (address: string, restauranteNome: string) => request(app.getHttpServer()).post('/api/v1/auth/register-restaurant')
-    .send({ nome: 'Cliente Sintético', email: address, senha: 'SyntheticPassword#91', restauranteNome });
+    .send({ nome: 'Cliente Sintético', email: address, senha: 'SyntheticPassword#91', restauranteNome,
+      telefone: '+55 11 91234-5678', acceptedTerms: true, termsVersion: '2026-12-13-draft-1', privacyVersion: '2026-12-13-draft-1' });
   const login = (address: string) => request(app.getHttpServer()).post('/api/v1/auth/login')
     .send({ email: address, senha: 'SyntheticPassword#91' });
 
@@ -34,6 +35,7 @@ describe('public restaurant onboarding (disposable Docker database)', () => {
     process.env.DATABASE_URL = url.toString();
     process.env.AUTH_PUBLIC_ORIGIN = 'https://synthetic.example.invalid';
     process.env.AUTH_EMAIL_ENCRYPTION_KEY = '33'.repeat(32);
+    process.env.LEGAL_DOCUMENTS_APPROVED = 'true';
     execFileSync(process.execPath, [require.resolve('prisma/build/index.js'), 'migrate', 'deploy'], { cwd: process.cwd(), env: process.env, stdio: 'pipe', timeout: 120000 });
     db = new PrismaClient();
     await db.$connect();
@@ -58,6 +60,7 @@ describe('public restaurant onboarding (disposable Docker database)', () => {
       if (original.url === undefined) delete process.env.DATABASE_URL; else process.env.DATABASE_URL = original.url;
       if (original.origin === undefined) delete process.env.AUTH_PUBLIC_ORIGIN; else process.env.AUTH_PUBLIC_ORIGIN = original.origin;
       if (original.key === undefined) delete process.env.AUTH_EMAIL_ENCRYPTION_KEY; else process.env.AUTH_EMAIL_ENCRYPTION_KEY = original.key;
+      if (original.legal === undefined) delete process.env.LEGAL_DOCUMENTS_APPROVED; else process.env.LEGAL_DOCUMENTS_APPROVED = original.legal;
     }
   });
 
@@ -88,6 +91,16 @@ describe('public restaurant onboarding (disposable Docker database)', () => {
     expect(authA.body.user.restauranteId).not.toBe(authB.body.user.restauranteId);
     expect(authA.body.user.role).toBe('ADMIN');
     expect(authB.body.user.role).toBe('ADMIN');
+    const ownerA = await db.restaurante.findUniqueOrThrow({ where: { id: authA.body.user.restauranteId } });
+    expect(ownerA.ownerUserId).toBe(authA.body.user.id);
+    const profileA = await request(app.getHttpServer()).put('/api/restaurantes/profile')
+      .set('Authorization', `Bearer ${authA.body.accessToken}`)
+      .send({ tipoEstabelecimento: 'Restaurante', cidade: 'Recife', quantidadeFuncionarios: 4 }).expect(200);
+    expect(profileA.body).toMatchObject({ cidade: 'Recife', quantidadeFuncionarios: 4 });
+    const profileB = await request(app.getHttpServer()).get('/api/restaurantes/profile')
+      .set('Authorization', `Bearer ${authB.body.accessToken}`).expect(200);
+    expect(profileB.body.cidade).toBeNull();
+    await request(app.getHttpServer()).get('/api/restaurantes').set('Authorization', `Bearer ${authA.body.accessToken}`).expect(403);
     for (const auth of [authA, authB]) {
       const profile = await request(app.getHttpServer()).get('/api/v1/auth/profile').set('Authorization', `Bearer ${auth.body.accessToken}`).expect(200);
       expect(profile.body.restauranteId).toBe(auth.body.user.restauranteId);
@@ -150,12 +163,12 @@ describe('public restaurant onboarding (disposable Docker database)', () => {
     for (let n = 0; n < 100; n++) {
       const response = await request(app.getHttpServer()).post('/api/v1/auth/register-restaurant')
         .set('X-Forwarded-For', `198.51.100.${n % 250 + 1}`)
-        .send({ nome: 'Abuse', email: address, senha: 'SyntheticPassword#91', restauranteNome: 'No creation' });
+        .send({ nome: 'Abuse', email: address, senha: 'SyntheticPassword#91', restauranteNome: 'No creation', telefone: '+55 11 91234-5678', acceptedTerms: true, termsVersion: '2026-12-13-draft-1', privacyVersion: '2026-12-13-draft-1' });
       expect(response.status).toBe(200);
     }
     const blocked = await request(app.getHttpServer()).post('/api/v1/auth/register-restaurant')
       .set('X-Forwarded-For', '203.0.113.47')
-      .send({ nome: 'Blocked', email: email('blocked'), senha: 'SyntheticPassword#91', restauranteNome: 'Blocked' });
+      .send({ nome: 'Blocked', email: email('blocked'), senha: 'SyntheticPassword#91', restauranteNome: 'Blocked', telefone: '+55 11 91234-5678', acceptedTerms: true, termsVersion: '2026-12-13-draft-1', privacyVersion: '2026-12-13-draft-1' });
     expect(blocked.status).toBe(400);
     expect(blocked.body.message).toBe('Muitas tentativas. Tente novamente mais tarde');
     expect(await db.restaurante.count()).toBe(before);

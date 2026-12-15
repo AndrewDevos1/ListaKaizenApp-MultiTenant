@@ -67,11 +67,11 @@ export class UsuariosService {
   }
 
   private async guardedUpdate(id: number, restauranteId: number, target: { role: UserRole }, data: Prisma.UsuarioUpdateManyMutationInput,
-    select: Prisma.UsuarioSelect) {
+    select: Prisma.UsuarioSelect, client: Prisma.TransactionClient = this.prisma) {
     const where = this.guardedWhere(id, restauranteId, target);
-    const result = await this.prisma.usuario.updateMany({ where, data });
+    const result = await client.usuario.updateMany({ where, data });
     if (result.count !== 1) throw new ConflictException('Usuário alterado durante a operação');
-    const updated = await this.prisma.usuario.findFirst({ where: { id, restauranteId, role: (data.role as UserRole | undefined) ?? target.role }, select });
+    const updated = await client.usuario.findFirst({ where: { id, restauranteId, role: (data.role as UserRole | undefined) ?? target.role }, select });
     if (!updated) throw new ConflictException('Usuário alterado durante a operação');
     return updated;
   }
@@ -104,8 +104,18 @@ export class UsuariosService {
     if (dto.username !== undefined) data.username = dto.username;
     if (dto.role !== undefined) data.role = dto.role;
 
-    return this.guardedUpdate(id, restauranteId, target, data, {
-      id: true, nome: true, email: true, username: true, role: true, aprovado: true, ativo: true,
+    const select = { id: true, nome: true, email: true, username: true, role: true, aprovado: true, ativo: true };
+    if (typeof dto.username !== 'string') return this.guardedUpdate(id, restauranteId, target, data, select);
+
+    return this.prisma.$transaction(async tx => {
+      const identifier = dto.username!.toLowerCase();
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${identifier}, 0))`;
+      const existing = await tx.usuario.findFirst({ where: { id: { not: id }, OR: [
+        { email: { equals: dto.username, mode: 'insensitive' } },
+        { username: { equals: dto.username, mode: 'insensitive' } },
+      ] } });
+      if (existing) throw new ConflictException('Identificador já cadastrado');
+      return this.guardedUpdate(id, restauranteId, target, data, select, tx);
     });
   }
 
@@ -120,22 +130,22 @@ export class UsuariosService {
 
   async criar(restauranteId: number, dto: CriarUsuarioDto, operator: Operator) {
     this.authorize(operator, restauranteId, undefined, dto.role);
-    const existing = await this.prisma.usuario.findUnique({
-      where: { email: dto.email },
-    });
-    if (existing) throw new ConflictException('E-mail já cadastrado');
-
-    if (dto.username) {
-      const existingUsername = await this.prisma.usuario.findUnique({
-        where: { username: dto.username },
-      });
-      if (existingUsername) throw new ConflictException('Username já em uso');
-    }
-
     const hashedPassword = await bcrypt.hash(dto.senha, 10);
+    const identifiers = [dto.email, dto.username].filter((value): value is string => Boolean(value));
+    const locks = [...new Set(identifiers.map(value => value.toLowerCase()))].sort();
 
-    return this.prisma.usuario.create({
-      data: {
+    return this.prisma.$transaction(async tx => {
+      for (const identifier of locks) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${identifier}, 0))`;
+      }
+      const existing = await tx.usuario.findFirst({ where: { OR: identifiers.flatMap(identifier => [
+        { email: { equals: identifier, mode: 'insensitive' as const } },
+        { username: { equals: identifier, mode: 'insensitive' as const } },
+      ]) } });
+      if (existing) throw new ConflictException('Identificador já cadastrado');
+
+      return tx.usuario.create({
+        data: {
         nome: dto.nome,
         email: dto.email,
         username: dto.username,
@@ -154,6 +164,7 @@ export class UsuariosService {
         aprovado: true,
         ativo: true,
       },
+      });
     });
   }
 

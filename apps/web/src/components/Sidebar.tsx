@@ -642,6 +642,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
       id: 'configuracoes',
       label: 'CONFIGURAÇÕES',
       items: [
+        ...(!roleIsSuperAdmin && user?.role === UserRole.ADMIN ? [{ label: 'Perfil do restaurante', href: '/admin/restaurante-perfil', icon: <FaCog />, status: 'available' as const }] : []),
         {
           label: 'Contas operacionais',
           href: '/admin/usuarios',
