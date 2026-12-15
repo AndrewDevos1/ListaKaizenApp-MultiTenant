@@ -934,7 +934,7 @@ export default function ListasPage() {
                   >
                     Ações
                   </Dropdown.Toggle>
-                  <Dropdown.Menu>
+                  <Dropdown.Menu align="end" className={styles.acoesMenu}>
                     <Dropdown.Item onClick={() => router.push(tenantHref(`/collaborator/listas/${lista.id}`))}>
                       <FaShoppingCart className="me-2" />
                       Preencher Estoque
