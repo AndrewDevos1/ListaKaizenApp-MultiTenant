@@ -29,6 +29,7 @@ type NavbarLayout = {
 
 type NavbarLayoutMap = Record<UserRole, NavbarLayout>;
 type NavbarStyle = 'current' | 'next';
+type NavbarActor = { id: number; role: UserRole; restauranteId: number | null; impersonating?: boolean; operatorId?: number; impersonationSessionId?: number };
 
 @Injectable()
 export class AuthService {
@@ -117,34 +118,61 @@ export class AuthService {
     };
   }
 
-  async getNavbarStyle(userId: number) {
-    const row = await this.prisma.usuarioNavbarEstilo.findUnique({
-      where: { usuarioId: userId },
-      select: { style: true },
-    });
+  private async validateNavbarActor(tx: Prisma.TransactionClient, actor: NavbarActor) {
+    if (!Number.isInteger(actor?.id) || actor.id <= 0) throw new ForbiddenException('Contexto inválido');
+    const assisted = Boolean(actor.impersonating || actor.impersonationSessionId || actor.operatorId);
+    if (assisted) {
+      if (!actor.impersonating || !Number.isInteger(actor.impersonationSessionId) || !Number.isInteger(actor.operatorId) ||
+        actor.impersonationSessionId! <= 0 || actor.operatorId! <= 0) throw new ForbiddenException('Personificação inválida');
+      // Credential revocation locks the operator before sessions; keep this order.
+      await tx.$queryRaw`SELECT "id" FROM "usuarios" WHERE "id" = ${actor.operatorId} FOR UPDATE`;
+    }
+    await tx.$queryRaw`SELECT "id" FROM "usuarios" WHERE "id" = ${actor.id} FOR UPDATE`;
+    const target = await tx.usuario.findUnique({ where: { id: actor.id } });
+    if (!target?.ativo || !target.aprovado || target.role !== actor.role || target.restauranteId !== actor.restauranteId ||
+      (target.emailVerificationRequired && !target.emailVerifiedAt)) throw new ForbiddenException('Contexto inválido');
 
-    const style = this.normalizeNavbarStyle(row?.style);
-    return { style };
+    if (actor.impersonating || actor.impersonationSessionId || actor.operatorId) {
+      if (!actor.impersonating || !actor.impersonationSessionId || !actor.operatorId ||
+        !['ADMIN', 'COLLABORATOR'].includes(target.role) || target.restauranteId == null) throw new ForbiddenException('Personificação inválida');
+      // Lock session to serialize end/revoke with the preference mutation.
+      await tx.$queryRaw`SELECT "id" FROM "impersonation_sessions" WHERE "id" = ${actor.impersonationSessionId} FOR UPDATE`;
+      const session = await tx.impersonationSession.findFirst({ where: {
+        id: actor.impersonationSessionId, operatorId: actor.operatorId, targetUserId: actor.id,
+        restauranteId: target.restauranteId, endedAt: null, revokedAt: null, expiresAt: { gt: new Date() },
+      } });
+      if (!session) throw new ForbiddenException('Personificação inválida');
+      const operator = await tx.usuario.findUnique({ where: { id: actor.operatorId } });
+      if (!operator?.ativo || !operator.aprovado || operator.role !== 'SUPER_ADMIN' ||
+        (operator.emailVerificationRequired && !operator.emailVerifiedAt)) throw new ForbiddenException('Personificação inválida');
+    }
+    return target;
   }
 
-  async saveNavbarStyle(userId: number, dto: SaveNavbarStyleDto) {
-    const style = this.normalizeNavbarStyle(dto.style);
-
-    await this.prisma.usuarioNavbarEstilo.upsert({
-      where: { usuarioId: userId },
-      create: {
-        usuarioId: userId,
-        style,
-      },
-      update: {
-        style,
-      },
+  async getNavbarStyle(actor: NavbarActor) {
+    return this.prisma.$transaction(async tx => {
+      await this.validateNavbarActor(tx, actor);
+      const row = await tx.usuarioNavbarEstilo.findUnique({ where: { usuarioId: actor.id }, select: { style: true } });
+      return { style: this.normalizeNavbarStyle(row?.style) };
     });
+  }
 
-    return {
-      message: 'Estilo de navbar salvo com sucesso',
-      style,
-    };
+  async saveNavbarStyle(actor: NavbarActor, dto: SaveNavbarStyleDto) {
+    if (dto?.style !== 'current' && dto?.style !== 'next') throw new BadRequestException('Estilo inválido');
+    const style = dto.style;
+    await this.prisma.$transaction(async tx => {
+      const target = await this.validateNavbarActor(tx, actor);
+      await tx.usuarioNavbarEstilo.upsert({
+        where: { usuarioId: target.id }, create: { usuarioId: target.id, style }, update: { style },
+      });
+      await tx.appLog.create({ data: {
+        acao: 'NAVBAR_STYLE_UPDATED', entidade: 'UsuarioNavbarEstilo', entidadeId: target.id,
+        usuarioId: target.id, restauranteId: target.restauranteId,
+        ...(actor.impersonating ? { operatorId: actor.operatorId, impersonationSessionId: actor.impersonationSessionId } : {}),
+        detalhes: { campo: 'style' },
+      } });
+    });
+    return { message: 'Estilo de navbar salvo com sucesso', style };
   }
 
   async register(dto: RegisterDto) {

@@ -25,7 +25,7 @@ export function getNavbarStyle(userId?: number | null): NavbarStyle {
   if (userValue !== null) {
     return normalizeNavbarStyle(userValue);
   }
-  return normalizeNavbarStyle(window.localStorage.getItem(NAVBAR_STYLE_STORAGE_KEY));
+  return typeof userId === 'number' ? 'current' : normalizeNavbarStyle(window.localStorage.getItem(NAVBAR_STYLE_STORAGE_KEY));
 }
 
 export function setNavbarStyle(style: NavbarStyle, userId?: number | null) {
@@ -33,7 +33,7 @@ export function setNavbarStyle(style: NavbarStyle, userId?: number | null) {
   window.localStorage.setItem(getNavbarStyleStorageKey(userId), style);
   window.dispatchEvent(
     new CustomEvent(NAVBAR_STYLE_CHANGE_EVENT, {
-      detail: style,
+      detail: { style, userId },
     }),
   );
 }
