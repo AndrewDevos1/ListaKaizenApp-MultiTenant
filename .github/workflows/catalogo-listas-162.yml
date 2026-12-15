@@ -107,7 +107,7 @@ jobs:
           cmp "$RUNNER_TEMP/kaizen_catalogo_test.txt" "$RUNNER_TEMP/kaizen_restore_test.txt"
       - name: Regressao API
         if: ${{ !cancelled() }}
-        run: timeout --kill-after=15s 4m npm run test --workspace=api -- --runInBand --detectOpenHandles
+        run: timeout --kill-after=15s 4m npm run test --workspace=api -- --maxWorkers=2
       - name: Testes web
         if: ${{ !cancelled() }}
         run: npm run test --workspace=web

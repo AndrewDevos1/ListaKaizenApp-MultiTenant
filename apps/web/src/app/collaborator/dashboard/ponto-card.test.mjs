@@ -9,7 +9,7 @@ const page = readFileSync(new URL('../ponto/page.tsx', import.meta.url), 'utf8')
 test('Provider global possui a única chamada usePonto; página e card consomem contexto', () => {
   const provider = readFileSync(new URL('../../../contexts/IntervaloLembreteContext.tsx', import.meta.url), 'utf8');
   assert.equal([provider, card, page].join('\n').match(/\busePonto\(/g)?.length, 1);
-  assert.match(provider, /const ponto = usePonto\(identidade\)/);
+  assert.match(provider, /const ponto = usePonto\(identidadeLocal\)/);
   for (const source of [card, page]) {
     assert.match(source, /const \{[^}]*ponto[^}]*\} = useIntervaloLembrete\(\)/);
     assert.doesNotMatch(source, /import \{[^}]*\busePonto\b[^}]*\} from/);

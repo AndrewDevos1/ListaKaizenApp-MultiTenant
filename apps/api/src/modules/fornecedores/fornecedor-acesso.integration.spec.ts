@@ -7,6 +7,7 @@ import * as request from 'supertest';
 import * as bcrypt from 'bcrypt';
 import { AppModule } from '../../app.module';
 import { PrismaService } from '../../prisma/prisma.service';
+import { EmailService } from '../email/email.service';
 
 const url = process.env.TEST_DATABASE_URL;
 const d = isDisposableTestDatabaseUrl(url) ? describe : describe.skip;
@@ -19,13 +20,22 @@ d('fornecedor #89 (HTTP + PostgreSQL real)', () => {
   let restauranteA: number, restauranteB: number, fornecedorA: number, fornecedorA2: number, fornecedorB: number;
   let adminA: string, adminB: string;
   const runId = randomUUID();
+  const confirmacoes = new Map<string, string>();
   const http = () => request(app.getHttpServer());
   const auth = (token: string) => ({ Authorization: 'Bearer ' + token });
 
   beforeAll(async () => {
     process.env.DATABASE_URL = url;
     process.env.JWT_SECRET = randomBytes(32).toString('hex');
-    const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    process.env.AUTH_PUBLIC_ORIGIN = 'https://catalogo.example.invalid';
+    process.env.AUTH_EMAIL_ENCRYPTION_KEY = randomBytes(32).toString('hex');
+    const module = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(EmailService).useValue({
+        async send(destino: string, _assunto: string, html: string) {
+          const token = html.match(/\/verify-email\?token=([a-f0-9]{64})/)?.[1];
+          if (token) confirmacoes.set(destino, token);
+        },
+      }).compile();
     app = module.createNestApplication();
     app.setGlobalPrefix('api');
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
@@ -50,6 +60,15 @@ d('fornecedor #89 (HTTP + PostgreSQL real)', () => {
   async function registrarSupplier(email: string) {
     const invitation = await http().post(`/api/v1/admin/fornecedores/${fornecedorA}/acessos/convites`).set(auth(adminA)).send({ email, expiresInDays: 1 }).expect(201);
     const registration = await http().post('/api/v1/auth/register').send({ nome: 'Supplier', email, senha: 'password123', conviteFornecedorToken: invitation.body.token }).expect(201);
+    // A entrega ocorre após o commit. Só o transporte de e-mail é simulado.
+    const prazo = Date.now() + 5000;
+    while (!confirmacoes.has(email) && Date.now() < prazo) {
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+    const token = confirmacoes.get(email);
+    expect(token).toBeDefined();
+    await http().post('/api/v1/auth/email/verify').send({ token }).expect(201);
+    confirmacoes.delete(email);
     return { invitation, userId: registration.body.user.id };
   }
 
