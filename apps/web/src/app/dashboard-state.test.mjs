@@ -100,11 +100,14 @@ test('notification poll ordering and mutation invalidate older reads',async()=>{
  h.calls.at(-1).resolve({});await tick();oldCount.resolve({data:{count:99}});oldList.resolve({data:{data:[{id:1,mensagem:'stale',lida:false}],nextCursor:'old'}});await tick();
  const tree=h.render();assert.ok(!nodes(tree).some(n=>n.props?.['aria-label']?.includes('nao lidas')));assert.ok(!nodes(tree).some(n=>n.props?.children==='stale'));
 });
-test('collaborator module toggles and errors recover without stale data',async()=>{
+test('collaborator module toggle keeps lists available without stale tenant data',async()=>{
  const user={id:3,role:'COLLABORATOR',restauranteId:11};const h=harness('./collaborator/dashboard/page.tsx',user);h.render();
- h.calls[0].reject(new Error('fail'));await tick();h.render();h.user({...user,modulos:{moduloFuncionarios:false}});h.render();
- h.user(user);h.render();assert.equal(h.calls.length,2);h.calls[1].resolve({data:[{id:1,nome:'recovered'}]});await tick();
- assert.ok(nodes(h.render()).some(n=>n.props?.children==='recovered'));h.unmount();
+ h.calls[0].resolve({data:[{id:1,nome:'existing'}]});await tick();h.render();
+ h.user({...user,modulos:{moduloFuncionarios:false}});assert.ok(nodes(h.render()).some(n=>n.props?.children==='existing'));
+ assert.equal(h.calls.length,1);
+ h.user({...user,restauranteId:22,modulos:{moduloFuncionarios:false}});h.render();assert.equal(h.calls.length,2);
+ h.calls[1].resolve({data:[{id:2,nome:'new tenant'}]});await tick();
+ assert.ok(nodes(h.render()).some(n=>n.props?.children==='new tenant'));h.unmount();
 });
 test('tenant navigation preserves explicit SUPER_ADMIN context through subsequent links only',()=>{
  const loaded={exports:{}};const file=new URL('../lib/useTenantHref.ts',import.meta.url);

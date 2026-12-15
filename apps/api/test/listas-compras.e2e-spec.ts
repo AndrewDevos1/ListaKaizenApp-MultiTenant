@@ -496,33 +496,36 @@ describeDb('E2E Listas de Compras (API + PostgreSQL descartável)', () => {
       const sem = await get(sup, '/listas');
       const l1 = await get(sup, `/listas?restauranteId=${L1.id}`);
       const l2 = await get(sup, `/listas?restauranteId=${L2.id}`);
-      expect(sem.status).toBe(403);
+      expect(sem.status).toBe(400);
       expect(l1.status).toBe(200);
       expect(l1.body.every((x: any) => x.restauranteId === L1.id)).toBe(true);
       expect(l1.body.map((x: any) => x.id)).toContain(listaId);
       expect(l2.body.map((x: any) => x.id)).not.toContain(listaId);
       const subs = await get(sup, `/admin/submissoes?restauranteId=${L2.id}`);
       expect(subs.body.map((x: any) => x.id)).not.toContain(submissaoId);
-      return { http: '403/200/200/200', efeito: 'sem tenant => 403 no guard; com tenant => só dados dele' };
+      return { http: '400/200/200/200', efeito: 'sem tenant => 400; com tenant => só dados dele' };
     });
-    await rep.step('L5 governança', 'flag moduloFuncionarios desligada bloqueia as listas admin e gera AppLog; dados preservados', async () => {
+    await rep.step('L5 governança', 'flag moduloFuncionarios desligada preserva operação e bloqueia RH', async () => {
       const antes = await prisma.lista.count({ where: { restauranteId: L2.id } });
       const off = await api(app).put(`/api/restaurantes/${L2.id}/modulos`).set(bearer(sup)).send({ moduloFuncionarios: false });
       expect(off.status).toBe(200);
       const a = await get(adm2, '/listas');
-      const b = await post(adm2, '/listas', { nome: 'Bloqueada' });
+      const b = await post(adm2, '/listas', { nome: 'Operacional sem RH' });
       const c = await get(sup, `/listas?restauranteId=${L2.id}`);
       const d = await get(col3, '/collaborator/minhas-listas');
       const e = await get(adm2, '/admin/grupos-listas');
       const f = await get(adm2, '/admin/submissoes');
       const g = await get(col3, '/collaborator/submissoes');
-      expect([a.status, b.status, c.status, d.status, e.status, f.status, g.status]).toEqual([403, 403, 403, 403, 403, 403, 403]);
-      expect(await prisma.lista.count({ where: { restauranteId: L2.id } })).toBe(antes);
+      expect([a.status, b.status, c.status, d.status, e.status, f.status, g.status]).toEqual([200, 201, 200, 200, 200, 200, 200]);
+      expect(a.body.every((x: any) => x.restauranteId === L2.id)).toBe(true);
+      expect(c.body.map((x: any) => x.id)).toContain(b.body.id);
+      expect(await prisma.lista.count({ where: { restauranteId: L2.id } })).toBe(antes + 1);
+      expect((await get(adm2, '/admin/atestados')).status).toBe(403);
       const log = await prisma.appLog.findFirstOrThrow({ where: { restauranteId: L2.id, acao: 'ATUALIZAR_MODULOS_RESTAURANTE' } });
       expect(log.detalhes).toEqual({ alteracoes: { moduloFuncionarios: { antes: true, depois: false } } });
       const l1 = await get(adm1, '/listas');
       expect(l1.status).toBe(200); // restaurante 1 não é afetado
-      return { http: '200/403x3/200', efeito: 'AppLog {moduloFuncionarios:true->false}; restaurante 1 segue ativo' };
+      return { http: '200/201/200x5; RH 403', efeito: 'operação preservada; AppLog true->false; restaurante 1 isolado' };
     });
   });
 

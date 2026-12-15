@@ -42,8 +42,7 @@ interface DashboardData {
 
 export default function AdminDashboard() {
   const { user } = useAuth();
-  const funcionariosEnabled =
-    user?.role === 'SUPER_ADMIN' || user?.modulos?.moduloFuncionarios !== false;
+  const flagFuncionarios = user?.modulos?.moduloFuncionarios;
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -62,7 +61,7 @@ export default function AdminDashboard() {
     let active = true;
     setData(null);
     setError(null);
-    if (!user || !funcionariosEnabled || needsSelection) { setLoading(false); return; }
+    if (!user || needsSelection) { setLoading(false); return; }
     const config = { params: { restauranteId } };
     const load = async () => {
       try {
@@ -98,7 +97,7 @@ export default function AdminDashboard() {
     };
     load();
     return () => { active = false; };
-  }, [funcionariosEnabled, needsSelection, restauranteId, user?.id, retry]);
+  }, [flagFuncionarios, needsSelection, restauranteId, user?.id, retry]);
 
   return (
     <div className={styles.dashboardWrapper}>
@@ -114,7 +113,7 @@ export default function AdminDashboard() {
           </div>
         </div>
 
-        {needsSelection ? <p>Selecione um restaurante no <NextLink href="/admin/global">Dashboard Global</NextLink> para abrir o Dashboard Admin.</p> : !funcionariosEnabled ? <p>Módulo de listas indisponível para este restaurante.</p> : loading ? (
+        {needsSelection ? <p>Selecione um restaurante no <NextLink href="/admin/global">Dashboard Global</NextLink> para abrir o Dashboard Admin.</p> : loading ? (
           <div className={styles.loadingBox}>
             <Spinner animation="border" size="sm" className="me-2" />
             Carregando...
@@ -128,8 +127,8 @@ export default function AdminDashboard() {
               {coberturaErro ? <p role="alert">Consulta de cobertura indisponível. Tente novamente.</p> : cobertura ? <p>Data de referência: {cobertura.data} · Ativos: {cobertura.contagens.total} · Livres: {cobertura.contagens.livre} · Trabalho previsto: {cobertura.contagens.vigente} (destes, sem intervalo: {cobertura.contagens.semIntervalo}) · Futuras: {cobertura.contagens.futura} · Folgas: {cobertura.contagens.folga} · Ausências: {cobertura.contagens.ausencia} · Conflitos: {cobertura.contagens.conflito}</p> : <p>Consultando cobertura…</p>}
               <Link href="/admin/ponto#jornadas">Abrir Ponto e jornadas</Link>
             </section>
-            <WidgetsPanel data={data} funcionariosEnabled={funcionariosEnabled} />
-            <QuickActions funcionariosEnabled={funcionariosEnabled} />
+            <WidgetsPanel data={data} />
+            <QuickActions />
             <ListsPanel listas={data.listas} />
           </>
         ) : null}
@@ -140,13 +139,7 @@ export default function AdminDashboard() {
 
 // ─── Widgets ──────────────────────────────────────────────────────────────────
 
-function WidgetsPanel({
-  data,
-  funcionariosEnabled,
-}: {
-  data: DashboardData;
-  funcionariosEnabled: boolean;
-}) {
+function WidgetsPanel({ data }: { data: DashboardData }) {
   const widgets = useMemo(
     () => [
       { id: 'itens',         title: 'Itens',            value: data.items,            icon: FaBoxes,          color: 'widgetBlue',   link: '/admin/listas' },
@@ -155,11 +148,9 @@ function WidgetsPanel({
       { id: 'listas-rapidas', title: 'Listas Rápidas',  value: data.listasRapidas,    icon: FaBolt,           color: 'widgetPurple', link: '/admin/listas-rapidas' },
       { id: 'submissoes',    title: 'Submissões',        value: data.submissoes,       icon: FaClipboardCheck, color: 'widgetOrange', link: '/admin/submissoes' },
       { id: 'checklists',    title: 'Checklist de Compras', value: data.checklists,    icon: FaTasks,          color: 'widgetTeal',   link: '/admin/checklists' },
-      ...(funcionariosEnabled
-        ? [{ id: 'usuarios', title: 'Usuários', value: data.usuarios, icon: FaUsers, color: 'widgetRed', link: '/admin/gerenciar-usuarios' }]
-        : []),
+      { id: 'usuarios', title: 'Contas operacionais', value: data.usuarios, icon: FaUsers, color: 'widgetRed', link: '/admin/usuarios' },
     ],
-    [data, funcionariosEnabled],
+    [data],
   );
 
   return (
@@ -192,7 +183,7 @@ function WidgetsPanel({
 
 // ─── Quick Actions ────────────────────────────────────────────────────────────
 
-function QuickActions({ funcionariosEnabled }: { funcionariosEnabled: boolean }) {
+function QuickActions() {
   return (
     <div className={styles.quickActionsSection}>
       <h2 className={styles.sectionTitle}>Ações rápidas</h2>
@@ -212,11 +203,9 @@ function QuickActions({ funcionariosEnabled }: { funcionariosEnabled: boolean })
         <Link href="/admin/listas" className={styles.actionButton}>
           <FaBoxes className={styles.actionIcon} /> Itens
         </Link>
-        {funcionariosEnabled && (
-          <Link href="/admin/gerenciar-usuarios" className={styles.actionButton}>
-            <FaUsersCog className={styles.actionIcon} /> Usuários
-          </Link>
-        )}
+        <Link href="/admin/usuarios" className={styles.actionButton}>
+          <FaUsersCog className={styles.actionIcon} /> Contas operacionais
+        </Link>
         <Link href="/admin/checklists" className={styles.actionButton}>
           <FaTasks className={styles.actionIcon} /> Checklists
         </Link>

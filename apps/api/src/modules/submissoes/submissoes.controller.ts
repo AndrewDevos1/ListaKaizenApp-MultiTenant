@@ -21,15 +21,14 @@ import { ConfirmarRecebimentoDto } from './dto/confirmar-recebimento.dto';
 import { EditarSubmissaoDto } from './dto/editar-submissao.dto';
 import { CancelarSubmissaoDto } from './dto/cancelar-submissao.dto';
 import { AprovarLoteConsolidadoDto } from './dto/aprovar-lote-consolidado.dto';
-import { CurrentUser, Modulo, Roles, TenantId } from '../../common/decorators';
-import { ModuloGuard, RolesGuard, TenantGuard } from '../../common/guards';
+import { CurrentUser, Roles, TenantId } from '../../common/decorators';
+import { RolesGuard, TenantGuard } from '../../common/guards';
 
 // ─── Admin Controller ────────────────────────────────────────────────────────
 
 @ApiTags('Admin — Submissoes')
 @Controller('v1/admin')
-@Modulo('moduloFuncionarios')
-@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard, ModuloGuard)
+@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard)
 @ApiBearerAuth()
 export class AdminSubmissoesController {
   constructor(private submissoesService: SubmissoesService) {}
@@ -224,8 +223,7 @@ export class AdminSubmissoesController {
 
 @ApiTags('Colaborador — Submissoes')
 @Controller('v1/collaborator/submissoes')
-@Modulo('moduloFuncionarios')
-@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard, ModuloGuard)
+@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard)
 @ApiBearerAuth()
 export class CollaboratorSubmissoesController {
   constructor(private submissoesService: SubmissoesService) {}

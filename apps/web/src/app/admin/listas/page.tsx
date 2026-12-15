@@ -4,9 +4,9 @@ import { useTenantHref } from '@/lib/useTenantHref';
 
 import { useState, useEffect, FormEvent, useRef } from 'react';
 import { Button, Modal, Form, Alert, Spinner, Dropdown } from 'react-bootstrap';
-import { useRouter } from 'next/navigation';
-import api, { getApiErrorMessage } from '@/lib/api';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
+import api, { getApiErrorMessage } from '@/lib/api';
 import styles from './Listas.module.css';
 import {
   FaPlus,
@@ -75,15 +75,21 @@ const normalizeText = (t: string) =>
 export default function ListasPage() {
   const tenantHref = useTenantHref();
   const { user } = useAuth();
-  const funcionariosEnabled =
-    user?.role === 'SUPER_ADMIN' || user?.modulos?.moduloFuncionarios !== false;
+  const selectedTenant = useSearchParams().get('restauranteId');
+  const context = `${user?.id ?? ''}:${user?.role ?? ''}:${user?.restauranteId ?? ''}:${selectedTenant ?? ''}:${user?.impersonating ?? false}`;
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const loadGeneration = useRef(0);
+  const contextRef = useRef(context);
+  contextRef.current = context;
 
   const [listas, setListas] = useState<ListaSummary[]>([]);
   const [grupos, setGrupos] = useState<GrupoLista[]>([]);
   const [areas, setAreas] = useState<Area[]>([]);
   const [loading, setLoading] = useState(true);
+  const [listasLoaded, setListasLoaded] = useState(false);
+  const [areasLoaded, setAreasLoaded] = useState(false);
+  const [gruposLoaded, setGruposLoaded] = useState(false);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [areaFiltro, setAreaFiltro] = useState<number | null>(null);
@@ -151,26 +157,57 @@ export default function ListasPage() {
   const [savingVinculoGrupo, setSavingVinculoGrupo] = useState(false);
 
   const fetchListas = async () => {
+    const generation = ++loadGeneration.current;
+    const requestContext = contextRef.current;
+    setLoading(true);
+    setError('');
+    setListasLoaded(false);
+    setListas([]);
+    setAreasLoaded(false);
+    setAreas([]);
+    setGruposLoaded(false);
+    setGrupos([]);
     try {
-      setLoading(true);
-      const [listasRes, areasRes, gruposRes] = await Promise.all([
+      const [listasRes, areasRes, gruposRes] = await Promise.allSettled([
         api.get('/v1/listas'),
         api.get('/v1/areas'),
         api.get('/v1/admin/grupos-listas'),
       ]);
-      setListas(listasRes.data);
-      setAreas(areasRes.data);
-      setGrupos(gruposRes.data);
-    } catch {
-      setError('Erro ao carregar listas');
+      if (generation !== loadGeneration.current || requestContext !== contextRef.current) return;
+      if (listasRes.status === 'fulfilled') {
+        setListas(listasRes.value.data);
+        setListasLoaded(true);
+      } else setError('Erro ao carregar listas. Tente novamente.');
+      if (areasRes.status === 'fulfilled') {
+        setAreas(areasRes.value.data);
+        setAreasLoaded(true);
+      } else setError((previous) => `${previous} Erro ao carregar áreas. Tente novamente.`.trim());
+      if (gruposRes.status === 'fulfilled') {
+        setGrupos(gruposRes.value.data);
+        setGruposLoaded(true);
+      } else setError((previous) => `${previous} Erro ao carregar grupos. Tente novamente.`.trim());
     } finally {
-      setLoading(false);
+      if (generation === loadGeneration.current && requestContext === contextRef.current) setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchListas();
-  }, []);
+    if (!user || (user.role === 'SUPER_ADMIN' && !selectedTenant)) {
+      loadGeneration.current++;
+      setListas([]);
+      setAreas([]);
+      setGrupos([]);
+      setListasLoaded(false);
+      setAreasLoaded(false);
+      setGruposLoaded(false);
+      setLoading(false);
+      return;
+    }
+    void fetchListas();
+    const requestGeneration = loadGeneration;
+    const generation = requestGeneration.current;
+    return () => { if (requestGeneration.current === generation) requestGeneration.current++; };
+  }, [context, selectedTenant, user]);
 
   useEffect(() => {
     if (!modoEditarGrupo) return;
@@ -232,6 +269,7 @@ export default function ListasPage() {
   // Criar
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
+    if (areaIdCriar && !areasLoaded) { setError('Áreas indisponíveis. Tente novamente.'); return; }
     setError('');
     try {
       await api.post('/v1/listas', {
@@ -273,6 +311,7 @@ export default function ListasPage() {
   const handleEditar = async (e: FormEvent) => {
     e.preventDefault();
     if (!listaEditando) return;
+    if (areaIdEditada && !areasLoaded) { setError('Áreas indisponíveis. Tente novamente.'); return; }
     try {
       await api.put(`/v1/listas/${listaEditando.id}`, {
         nome: nomeEditado,
@@ -342,6 +381,7 @@ export default function ListasPage() {
 
   const salvarArea = async () => {
     if (!listaArea) return;
+    if (!areasLoaded) { setError('Áreas indisponíveis. Tente novamente.'); return; }
     setSavingArea(true);
     try {
       await api.put(`/v1/listas/${listaArea.id}`, {
@@ -695,13 +735,14 @@ export default function ListasPage() {
               variant="outline-warning"
               size="sm"
               onClick={abrirModalGrupo}
+              disabled={!listasLoaded || !gruposLoaded}
             >
               <FaLink className="me-1" /> Grupo
             </Button>
-            <Button variant="outline-primary" onClick={abrirCriarPorCsv}>
+            <Button variant="outline-primary" onClick={abrirCriarPorCsv} disabled={!listasLoaded}>
               <FaUpload className="me-1" /> Nova por CSV
             </Button>
-            <Button variant="primary" onClick={() => setShowModalCriar(true)}>
+            <Button variant="primary" onClick={() => setShowModalCriar(true)} disabled={!listasLoaded}>
               <FaPlus /> Nova Lista
             </Button>
           </div>
@@ -735,12 +776,12 @@ export default function ListasPage() {
         )}
 
         {error && (
-          <Alert variant="danger" dismissible onClose={() => setError('')}>
-            {error}
+          <Alert variant="danger">
+            {error} <Button size="sm" variant="outline-danger" onClick={() => void fetchListas()}>Tentar novamente</Button>
           </Alert>
         )}
 
-        <div className={styles.listsGrid}>
+        {listasLoaded && <div className={styles.listsGrid}>
           <div
             className={`${styles.listCard} ${styles.cardCriar}`}
             onClick={() => setShowModalCriar(true)}
@@ -845,13 +886,11 @@ export default function ListasPage() {
                       Preencher Estoque
                     </Dropdown.Item>
                     <Dropdown.Divider />
-                    {funcionariosEnabled && (
-                      <Dropdown.Item onClick={() => abrirColabs(lista)}>
-                        <FaUsers className="me-2" />
-                        Colaboradores
-                      </Dropdown.Item>
-                    )}
-                    <Dropdown.Item onClick={() => abrirVincularArea(lista)}>
+                    <Dropdown.Item onClick={() => abrirColabs(lista)}>
+                      <FaUsers className="me-2" />
+                      Colaboradores
+                    </Dropdown.Item>
+                    <Dropdown.Item onClick={() => abrirVincularArea(lista)} disabled={!areasLoaded}>
                       <FaLink className="me-2" />
                       Vincular Área
                     </Dropdown.Item>
@@ -863,7 +902,7 @@ export default function ListasPage() {
                     ) : (
                       <Dropdown.Item
                         onClick={() => abrirVincularGrupo(lista)}
-                        disabled={grupos.length === 0}
+                        disabled={!gruposLoaded || grupos.length === 0}
                       >
                         <FaLink className="me-2" />
                         Vincular a Grupo
@@ -894,9 +933,9 @@ export default function ListasPage() {
               </div>
             </div>
           ))}
-        </div>
+        </div>}
 
-        {listasFiltradas.length === 0 && (
+        {listasLoaded && listasFiltradas.length === 0 && (
           <div className={styles.emptyState}>
             <FaList className={styles.emptyIcon} />
             <h3 className={styles.emptyTitle}>
