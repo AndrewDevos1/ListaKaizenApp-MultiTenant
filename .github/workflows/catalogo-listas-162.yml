@@ -32,7 +32,7 @@ jobs:
       CI: 'true'
       DATABASE_URL: postgresql://kaizen_test:kaizen_local_only@127.0.0.1:5432/kaizen_catalogo_test
       TEST_DATABASE_URL: postgresql://kaizen_test:kaizen_local_only@127.0.0.1:5432/kaizen_catalogo_test
-      JWT_SECRET: synthetic-ci-catalogo-162-only
+      CORS_ORIGINS: http://127.0.0.1:3034
       INTERVALO_LEMBRETE_ENABLED: 'false'
       NEXT_PUBLIC_API_URL: /api
       INTERNAL_API_URL: http://127.0.0.1:3035
@@ -54,6 +54,9 @@ jobs:
           node --version
           npm --version
           npm ci --include=dev
+          jwt="$(openssl rand -hex 32)"
+          echo "::add-mask::$jwt"
+          echo "JWT_SECRET=$jwt" >> "$GITHUB_ENV"
       - name: Build shared
         run: npm run build --workspace=shared
       - name: Migracoes do banco descartavel
@@ -63,6 +66,11 @@ jobs:
       - name: Regressao API
         if: success()
         run: npm run test --workspace=api -- --runInBand
+      - name: Chromium para os testes Web
+        if: ${{ !cancelled() }}
+        run: |
+          node_modules/.bin/playwright-core install chromium --no-shell
+          echo "CFT_BROWSER_EXECUTABLE=$(node -p "require('playwright-core').chromium.executablePath()")" >> "$GITHUB_ENV"
       - name: Testes web
         if: ${{ !cancelled() }}
         run: npm run test --workspace=web
@@ -77,6 +85,32 @@ jobs:
       - name: Build Web
         if: ${{ !cancelled() }}
         run: npm run build --workspace=web
+      - name: Testar login, importação e listas com os serviços locais
+        if: ${{ !cancelled() }}
+        run: |
+          node apps/api/dist/src/main.js > "$RUNNER_TEMP/api.log" 2>&1 &
+          api=$!
+          (cd apps/web && exec ../../node_modules/.bin/next start -H 127.0.0.1 -p 3034) > "$RUNNER_TEMP/web.log" 2>&1 &
+          web=$!
+          trap 'kill "$web" "$api" 2>/dev/null || true' EXIT
+          curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:3035/api/docs -o /dev/null
+          curl -fsS --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:3034/login -o /dev/null
+          node apps/api/scripts/catalogo-listas.browser.cjs
+      - name: Conferir dump e restauração em outra base descartável
+        if: ${{ !cancelled() }}
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$PG_CONTAINER" pg_dump -U kaizen_test -Fc kaizen_catalogo_test > "$RUNNER_TEMP/catalogo.dump"
+          sha256sum "$RUNNER_TEMP/catalogo.dump"
+          docker exec "$PG_CONTAINER" createdb -U kaizen_test kaizen_restore_test
+          docker exec -i "$PG_CONTAINER" pg_restore -U kaizen_test --exit-on-error -d kaizen_restore_test < "$RUNNER_TEMP/catalogo.dump"
+          for base in kaizen_catalogo_test kaizen_restore_test; do
+            docker exec "$PG_CONTAINER" psql -XAt -v ON_ERROR_STOP=1 -U kaizen_test -d "$base" \
+              -c 'SELECT l.id, i.id, i.fornecedor_id, i.preco_atual, r.quantidade_minima FROM lista_item_ref r JOIN itens i ON i.id=r.item_id JOIN listas l ON l.id=r.lista_id ORDER BY r.id' > "$RUNNER_TEMP/$base.txt"
+          done
+          test -s "$RUNNER_TEMP/kaizen_catalogo_test.txt"
+          cmp "$RUNNER_TEMP/kaizen_catalogo_test.txt" "$RUNNER_TEMP/kaizen_restore_test.txt"
       - name: Auditoria dependencias de producao
         if: ${{ !cancelled() }}
         run: npm audit --omit=dev --audit-level=high

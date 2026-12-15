@@ -368,7 +368,7 @@ echo "✅ BUILD VALIDADO COM SUCESSO"
 
 ### 3. Documentação de Rollback
 
-**Criar**: `docs/ROLLBACK.md`
+**Criar**: `Docs/ROLLBACK.md`
 
 ```markdown
 # Processo de Rollback Seguro
@@ -577,7 +577,7 @@ git push origin master
    - Verificar todos aspectos do build
 
 5. **Documentar rollback**
-   - `docs/ROLLBACK.md`
+   - `Docs/ROLLBACK.md`
    - Processo seguro com migrations
 
 6. **Adicionar testes E2E de deploy**

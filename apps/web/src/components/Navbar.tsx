@@ -17,7 +17,7 @@ export default function AppNavbar() {
     <BSNavbar bg="dark" variant="dark" expand="lg" sticky="top">
       <Container fluid>
         <BSNavbar.Brand as={Link} href="/">
-          Kaizen Lists
+          Gestão Kaizen
         </BSNavbar.Brand>
         <BSNavbar.Toggle aria-controls="main-nav" />
         <BSNavbar.Collapse id="main-nav">

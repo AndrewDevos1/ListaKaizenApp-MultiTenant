@@ -18,7 +18,7 @@ describe('impersonation target revalidation', () => {
       impersonationSession: { findFirst: jest.fn(async ({ where }) =>
         where.restauranteId === undefined || where.restauranteId === 10 ? { id: 3, operatorId: 1, restauranteId: 10 } : null) },
     };
-    strategy = new JwtStrategy(new ConfigService({ JWT_SECRET: 'synthetic-unit-only' }), prisma as PrismaService);
+    strategy = new JwtStrategy(new ConfigService({ JWT_SECRET: 'a55a4a955391621c35e673e6ef0e87b9929cf8651377cd68f307fd369a5deab1' }), prisma as PrismaService);
   });
 
   it.each([
@@ -39,6 +39,24 @@ describe('impersonation target revalidation', () => {
   it.each([{ ativo: false }, { aprovado: false }, { role: 'ADMIN' }])('preserves operator revocation %j', async change => {
     Object.assign(operator, change);
     await expect(strategy.validate(payload)).rejects.toBeInstanceOf(UnauthorizedException);
+  });
+
+  it('rejects stale and legacy JWTs after credential rotation', async () => {
+    target.credentialVersion = 2;
+    await expect(strategy.validate({ ...payload, credentialVersion: 1 })).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(strategy.validate(payload)).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(strategy.validate({ ...payload, credentialVersion: 2, operatorCredentialVersion: 1 })).rejects.toBeInstanceOf(UnauthorizedException);
+    operator.credentialVersion = 2;
+    await expect(strategy.validate({ ...payload, credentialVersion: 2, operatorCredentialVersion: 1 })).rejects.toBeInstanceOf(UnauthorizedException);
+    await expect(strategy.validate({ ...payload, credentialVersion: 2, operatorCredentialVersion: 2 })).resolves.toMatchObject({ impersonating: true });
+  });
+
+  it('rejects existing JWT for unverified new account; preserves legacy', async () => {
+    target.emailVerificationRequired = true;
+    target.emailVerifiedAt = null;
+    await expect(strategy.validate(payload)).rejects.toBeInstanceOf(UnauthorizedException);
+    target.emailVerificationRequired = false;
+    await expect(strategy.validate(payload)).resolves.toMatchObject({ id: 2 });
   });
 
   it('preserves ordinary SUPER_ADMIN without tenant', async () => {

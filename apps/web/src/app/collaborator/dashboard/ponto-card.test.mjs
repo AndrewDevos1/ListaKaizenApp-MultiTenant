@@ -26,8 +26,9 @@ test('card é prioritário e exige módulo de ponto explicitamente ativo', () =>
   assert.ok(dashboard.indexOf('<PontoCard') < dashboard.indexOf('widgetsGrid'));
 });
 
-test('listas e ponto possuem habilitação independente', () => {
-  assert.match(dashboard, /moduloFuncionarios !== false/);
+test('listas independem de Funcionários; ponto exige seu módulo', () => {
+  assert.match(dashboard, /const enabled = !!user/);
+  assert.doesNotMatch(dashboard, /moduloFuncionarios/);
   assert.match(dashboard, /moduloPonto === true/);
 });
 

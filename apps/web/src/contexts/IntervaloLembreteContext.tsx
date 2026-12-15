@@ -8,7 +8,7 @@ import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { usePonto } from '@/app/collaborator/ponto/usePonto';
 
 type Lembrete = { id: string; pausaId: number; subscriptionId: number; dueAt: string; expiresAt: string; status: string; serverNow: string };
-type Value = { lembrete: Lembrete | null; dueAt: string | null; agoraServidor: number | null; dispensar: () => void; reconciliar: () => Promise<void>; ponto: ReturnType<typeof usePonto> };
+type Value = { lembrete: Lembrete | null; dueAt: string | null; agoraServidor: number | null; avisoLocal: string | null; registrarAvisoLocal: (dueAt: string | null) => void; dispensar: () => void; reconciliar: () => Promise<void>; ponto: ReturnType<typeof usePonto> };
 const Context = createContext<Value | null>(null);
 
 export function IntervaloLembreteProvider({ children }: { children: React.ReactNode }) {
@@ -16,15 +16,17 @@ export function IntervaloLembreteProvider({ children }: { children: React.ReactN
   const { subscriptionId } = usePushNotifications();
   const pathname = usePathname();
   const [lembrete, setLembrete] = useState<Lembrete | null>(null);
+  const [avisoLocal, setAvisoLocal] = useState<{ chave: string; dueAt: string } | null>(null);
   const [bannerVisivel, setBannerVisivel] = useState(true);
   const [agoraServidor, setAgoraServidor] = useState<number | null>(null);
   const generation = useRef(0);
   const invalidar = useCallback(() => { generation.current++; }, []);
   const identityRef = useRef('');
   const tenantId = (user as unknown as { restauranteId?: number })?.restauranteId ?? null;
-  const identidade = `${user?.id ?? ''}:${tenantId ?? ''}:${subscriptionId ?? ''}`;
+  const identidadeLocal = `${user?.id ?? ''}:${tenantId ?? ''}:${user?.impersonating ?? ''}:${user?.impersonationSessionId ?? ''}`;
+  const identidade = `${identidadeLocal}:${subscriptionId ?? ''}`;
   useEffect(() => { identityRef.current = identidade; generation.current++; }, [identidade]);
-  const ponto = usePonto(identidade);
+  const ponto = usePonto(identidadeLocal);
 
   const reconciliar = useCallback(async () => {
     const atual = ++generation.current;
@@ -45,7 +47,15 @@ export function IntervaloLembreteProvider({ children }: { children: React.ReactN
     } catch { if (atual === generation.current && chave === identityRef.current) setLembrete(null); }
   }, [user?.id, user?.impersonating, tenantId, subscriptionId, ponto.status?.ultimoRegistro]);
 
-  useEffect(() => { setLembrete(null); void reconciliar(); return invalidar; }, [identidade, pathname, reconciliar, invalidar]);
+  useEffect(() => { setLembrete(null); return invalidar; }, [identidade, invalidar]);
+  useEffect(() => { void reconciliar(); return invalidar; }, [pathname, reconciliar, invalidar]);
+  const registrarAvisoLocal = (dueAt: string | null) => {
+    const pausaId = ponto.status?.ultimoRegistro?.tipo === 'PAUSA' ? ponto.status.ultimoRegistro.id : null;
+    if (!pausaId || !dueAt || !Number.isFinite(Date.parse(dueAt))) return;
+    const chave = `intervalo-local:${identidadeLocal}:${pausaId}:${ponto.status?.ultimoRegistro?.versao ?? ''}:${ponto.status?.ultimoRegistro?.registradoEm ?? ''}`;
+    sessionStorage.setItem(chave, dueAt);
+    setAvisoLocal({ chave, dueAt });
+  };
   useEffect(() => {
     const visivel = () => { if (document.visibilityState === 'visible') void reconciliar(); };
     const atualizar = () => void reconciliar();
@@ -54,13 +64,20 @@ export function IntervaloLembreteProvider({ children }: { children: React.ReactN
     const poll = window.setInterval(atualizar, 30000);
     return () => { window.clearInterval(poll); window.removeEventListener('focus', atualizar); window.removeEventListener('online', atualizar); document.removeEventListener('visibilitychange', visivel); };
   }, [reconciliar]);
+  const pausaId = ponto.status?.ultimoRegistro?.tipo === 'PAUSA' ? ponto.status.ultimoRegistro.id : null;
+  const chaveLocal = pausaId ? `intervalo-local:${identidadeLocal}:${pausaId}:${ponto.status?.ultimoRegistro?.versao ?? ''}:${ponto.status?.ultimoRegistro?.registradoEm ?? ''}` : null;
+  useEffect(() => {
+    const dueAt = chaveLocal ? sessionStorage.getItem(chaveLocal) : null;
+    setAvisoLocal(chaveLocal && dueAt ? { chave: chaveLocal, dueAt } : null);
+  }, [chaveLocal]);
   useEffect(() => { if (lembrete && ponto.status?.ultimoRegistro?.tipo !== 'PAUSA') setLembrete(null); }, [lembrete, ponto.status]);
 
   const dispensar = () => { if (lembrete) sessionStorage.setItem(`intervalo-lembrete:${identidade}:${lembrete.id}`, '1'); setBannerVisivel(false); };
   useEffect(() => {
     setBannerVisivel(!lembrete || sessionStorage.getItem(`intervalo-lembrete:${identidade}:${lembrete.id}`) !== '1');
   }, [identidade, lembrete]);
-  return <Context.Provider value={{ lembrete: bannerVisivel ? lembrete : null, dueAt: lembrete?.dueAt ?? null, agoraServidor, dispensar, reconciliar, ponto }}>{children}</Context.Provider>;
+  const avisoAtual = chaveLocal && avisoLocal?.chave === chaveLocal ? avisoLocal.dueAt : null;
+  return <Context.Provider value={{ lembrete: bannerVisivel ? lembrete : null, dueAt: lembrete?.dueAt ?? avisoAtual, agoraServidor, avisoLocal: avisoAtual, registrarAvisoLocal, dispensar, reconciliar, ponto }}>{children}</Context.Provider>;
 }
 
 export function useIntervaloLembrete() {

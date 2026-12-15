@@ -3,11 +3,12 @@
 import Image from 'next/image';
 import { useState, useEffect, useRef } from 'react';
 import { Container, Form, Button, Alert, Spinner, Card, Badge, Row, Col } from 'react-bootstrap';
-import { FaUser, FaEnvelope, FaIdCard, FaSignOutAlt, FaSave, FaLock, FaKey, FaCamera } from 'react-icons/fa';
+import { FaUser, FaIdCard, FaSignOutAlt, FaSave, FaLock, FaKey, FaCamera } from 'react-icons/fa';
 import api, { getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import AvatarCropModal from '@/components/AvatarCropModal';
+import ProtectedEmail from '@/components/ProtectedEmail';
 
 interface Profile {
   id: number;
@@ -16,6 +17,8 @@ interface Profile {
   email: string;
   role: string;
   aprovado: boolean;
+  emailVerifiedAt?: string | null;
+  emailVerificationRequired?: boolean;
   avatarUrl?: string | null;
   restaurante: { id: number; nome: string } | null;
 }
@@ -51,7 +54,6 @@ export default function PerfilColaborador() {
 
   const hasChanges = profile
     ? formData.nome !== profile.nome ||
-      formData.email !== profile.email ||
       formData.username !== (profile.username ?? '')
     : false;
 
@@ -63,7 +65,7 @@ export default function PerfilColaborador() {
     }
     setSaving(true);
     try {
-      await api.put('/v1/auth/profile', formData);
+      await api.put('/v1/auth/profile', { ...formData, email: profile?.email });
       success('Perfil atualizado', 'Suas informações foram salvas com sucesso');
       const r = await api.get('/v1/auth/profile');
       setProfile(r.data);
@@ -297,16 +299,6 @@ export default function PerfilColaborador() {
                 <Form.Text className="text-muted">Pode ser usado para login no lugar do email</Form.Text>
               </Form.Group>
 
-              <Form.Group className="mb-4">
-                <Form.Label><FaEnvelope className="me-1" /> Email *</Form.Label>
-                <Form.Control
-                  type="email"
-                  value={formData.email}
-                  onChange={(e) => setFormData((p) => ({ ...p, email: e.target.value }))}
-                  disabled={saving}
-                  placeholder="Seu email"
-                />
-              </Form.Group>
 
               <div className="d-flex gap-2 flex-wrap">
                 <Button type="submit" variant="primary" disabled={saving || !hasChanges}>
@@ -325,6 +317,8 @@ export default function PerfilColaborador() {
             </Form>
           </Card.Body>
         </Card>
+
+        {profile && <ProtectedEmail email={profile.email} emailVerifiedAt={profile.emailVerifiedAt} emailVerificationRequired={profile.emailVerificationRequired} />}
 
         {/* Mudar Senha */}
         <Card className="mb-4 shadow-sm">

@@ -10,6 +10,7 @@ import { createHash } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateListaDto } from './dto/create-lista.dto';
 import { CriarListaComCatalogoDto, ItemSelecionadoCatalogoDto } from './dto/catalogo-lista.dto';
+import { itemDisponivel } from '../items/catalogo-listas';
 import { UpdateListaDto } from './dto/update-lista.dto';
 import { AtualizarEstoqueDto } from './dto/atualizar-estoque.dto';
 import { UpdateItemRefDto } from './dto/update-item-ref.dto';
@@ -147,10 +148,7 @@ export class ListasService {
     if (new Set(ids).size !== ids.length) throw new BadRequestException('A seleção contém itens repetidos');
     if (!ids.length) return;
     const validos = await tx.item.findMany({
-      where: {
-        id: { in: ids }, restauranteId, ativo: true,
-        OR: [{ fornecedorId: null }, { fornecedor: { is: { restauranteId, ativo: true } } }],
-      },
+      where: { id: { in: ids }, ...itemDisponivel(restauranteId) },
       select: { id: true },
     });
     if (validos.length !== ids.length) throw new NotFoundException('Um ou mais itens não estão disponíveis neste restaurante');
@@ -924,8 +922,10 @@ export class ListasService {
     const lista = await this.prisma.lista.findFirst({
       where: { id: listaId, restauranteId, deletado: false },
       include: {
+        restaurante: { select: { moduloCatalogoFornecedor: true } },
         area: { select: { id: true, nome: true } },
         itensRef: {
+          where: { item: { restauranteId } },
           include: { item: { include: { fornecedor: { select: { id: true, nome: true, restauranteId: true } } } } },
           orderBy: { item: { nome: 'asc' } },
         },
@@ -933,16 +933,22 @@ export class ListasService {
     });
     if (!lista) throw new NotFoundException('Lista não encontrada');
 
+    const { restaurante, itensRef, ...dados } = lista;
     return {
-      ...lista,
-      itensRef: lista.itensRef.map((ref) => ({
-        ...ref,
-        item: {
-          ...ref.item,
-          fornecedor: ref.item.fornecedor?.restauranteId === restauranteId
-            ? { id: ref.item.fornecedor.id, nome: ref.item.fornecedor.nome } : null,
-        },
-      })),
+      ...dados,
+      itensRef: itensRef.map(({ item, ...ref }) => {
+        const { fornecedor, ...produto } = item;
+        if (fornecedor && (!restaurante.moduloCatalogoFornecedor || fornecedor.restauranteId !== restauranteId)) {
+          // O vínculo continua operacional, mas não expõe os dados comerciais do fornecedor.
+          return { ...ref, item: {
+            ...produto, fornecedor: null, fornecedorId: null, vinculadoFornecedor: true,
+            precoAtual: null, codigoFornecedor: null, marca: null, descricao: null,
+          } };
+        }
+        return { ...ref, item: {
+          ...produto, fornecedor: fornecedor ? { id: fornecedor.id, nome: fornecedor.nome } : null,
+        } };
+      }),
     };
   }
 
@@ -1005,7 +1011,10 @@ export class ListasService {
       }
       const unidade = dto.unidadeMedida ?? itemRef.item.unidadeMedida;
       let targetItem = await this.prisma.item.findFirst({
-        where: { nome: { equals: dto.nome, mode: 'insensitive' }, restauranteId },
+        where: {
+          nome: { equals: dto.nome, mode: 'insensitive' }, restauranteId, fornecedorId: null, ativo: true,
+          unidadeMedida: { equals: unidade, mode: 'insensitive' },
+        },
       });
       if (!targetItem) {
         targetItem = await this.prisma.item.create({

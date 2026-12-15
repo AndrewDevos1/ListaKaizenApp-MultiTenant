@@ -1,6 +1,7 @@
 'use client';
 
 import { useTenantHref } from '@/lib/useTenantHref';
+import { useSessaoCatalogo } from '@/lib/useSessaoCatalogo';
 
 import {
   useState,
@@ -49,6 +50,7 @@ interface ItemRef {
     nome: string;
     unidadeMedida: string;
     fornecedor?: { id: number; nome: string } | null;
+    vinculadoFornecedor?: boolean;
     precoAtual?: number | string | null;
   };
 }
@@ -83,7 +85,8 @@ export default function ListaMaePage() {
   const listaId = Number(params.id);
   const router = useRouter();
   const { user } = useAuth();
-  const contextoCatalogo = JSON.stringify([user?.id, user?.role, user?.restauranteId, useSearchParams().get('restauranteId'), listaId]);
+  useSessaoCatalogo(user);
+  const contextoCatalogo = JSON.stringify([user?.id, user?.role, user?.restauranteId, user?.impersonating, user?.impersonationSessionId, useSearchParams().get('restauranteId'), listaId]);
   const contextoRef = useRef(contextoCatalogo);
   contextoRef.current = contextoCatalogo;
 
@@ -186,7 +189,8 @@ export default function ListaMaePage() {
   // ── Data fetching ──────────────────────────────────────────────────────
 
   const fetchLista = useCallback(async () => {
-    const contexto = contextoRef.current;
+    const contexto = contextoCatalogo;
+    if (contextoRef.current !== contexto) return;
     try {
       setLoading(true);
       const { data } = await api.get(`/v1/listas/${listaId}/lista-mae`);
@@ -275,6 +279,7 @@ export default function ListaMaePage() {
   // ── Inline nome edit ──────────────────────────────────────────────────
 
   const startEditNome = (ref: ItemRef) => {
+    if (ref.item.vinculadoFornecedor) { setError('Este item vinculado não pode ser renomeado na lista.'); return; }
     if (ref.item.fornecedor) { setError('Edite o nome deste item no catálogo do fornecedor.'); return; }
     setEditingId(ref.id);
     setEditNome(ref.item.nome);
@@ -560,8 +565,8 @@ export default function ListaMaePage() {
             />
           ) : (
             <div>
-              <span title={ref.item.fornecedor ? 'Nome mantido no catálogo do fornecedor' : 'Duplo clique para editar'}>{ref.item.nome}</span>
-              <div className="small text-muted">{ref.item.fornecedor?.nome ?? 'Sem fornecedor vinculado'} · {precoCatalogo(ref.item.precoAtual)}{ref.item.precoAtual != null ? ' / ' + ref.item.unidadeMedida : ''}</div>
+              <span title={ref.item.fornecedor || ref.item.vinculadoFornecedor ? 'Nome mantido no catálogo do fornecedor' : 'Duplo clique para editar'}>{ref.item.nome}</span>
+              {!ref.item.vinculadoFornecedor && <div className="small text-muted">{ref.item.fornecedor?.nome ?? 'Sem fornecedor vinculado'} · {precoCatalogo(ref.item.precoAtual)}{ref.item.precoAtual != null ? ' / ' + ref.item.unidadeMedida : ''}</div>}
             </div>
           )}
         </td>

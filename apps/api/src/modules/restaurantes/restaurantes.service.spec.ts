@@ -1,5 +1,15 @@
 import { NotFoundException } from '@nestjs/common';
 import { RestaurantesService } from './restaurantes.service';
+import { RestaurantesController } from './restaurantes.controller';
+
+describe('RestaurantesController password boundary', () => {
+  it('rejects UTF-8 passwords over 72 bytes before hashing', () => {
+    const service = { alterarSenhaUsuario: jest.fn() };
+    const controller = new RestaurantesController(service as any);
+    expect(() => controller.alterarSenhaUsuario(7, 3, 'é'.repeat(37))).toThrow();
+    expect(service.alterarSenhaUsuario).not.toHaveBeenCalled();
+  });
+});
 
 describe('RestaurantesService.findAll', () => {
   const makeService = () => {
@@ -31,6 +41,28 @@ describe('RestaurantesService.findAll', () => {
     prisma.usuario.findMany.mockRejectedValue(new Error('admin lookup unavailable'));
 
     await expect(service.findAll()).rejects.toThrow('admin lookup unavailable');
+  });
+});
+
+describe('RestaurantesService password admin paths', () => {
+  it.each(['alterarSenhaUsuario', 'resetarSenhaUsuario'] as const)('%s rotates and revokes credentials in one transaction', async (method) => {
+    const tx = {
+      usuario: { update: jest.fn().mockResolvedValue({}) },
+      credentialToken: { updateMany: jest.fn() },
+      impersonationSession: { updateMany: jest.fn() },
+    };
+    const prisma = {
+      usuario: { findFirst: jest.fn().mockResolvedValue({ id: 7 }), update: jest.fn() },
+      $transaction: jest.fn((fn) => fn(tx)),
+    };
+    const service = new RestaurantesService(prisma as any);
+    if (method === 'alterarSenhaUsuario') await service.alterarSenhaUsuario(3, 7, 'segredo forte');
+    else await service.resetarSenhaUsuario(3, 7);
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(prisma.usuario.update).not.toHaveBeenCalled();
+    expect(tx.usuario.update).toHaveBeenCalledWith({ where: { id: 7 }, data: { senha: expect.any(String), credentialVersion: { increment: 1 } } });
+    expect(tx.credentialToken.updateMany).toHaveBeenCalledWith({ where: { userId: 7, consumedAt: null }, data: { consumedAt: expect.any(Date) } });
+    expect(tx.impersonationSession.updateMany).toHaveBeenCalledWith({ where: { OR: [{ operatorId: 7 }, { targetUserId: 7 }], endedAt: null, revokedAt: null }, data: { revokedAt: expect.any(Date) } });
   });
 });
 

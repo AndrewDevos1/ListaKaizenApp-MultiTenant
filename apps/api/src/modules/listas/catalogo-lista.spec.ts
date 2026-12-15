@@ -22,7 +22,10 @@ describe('seleção exata do catálogo', () => {
     const { tx, service } = fixture();
     await expect(service.adicionarCatalogo(5, itens, 9)).resolves.toEqual({ adicionados: 1, duplicados: 0 });
     expect(tx.lista.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 5, restauranteId: 9, deletado: false } }));
-    expect(tx.item.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: [22] }, restauranteId: 9, ativo: true, OR: [{ fornecedorId: null }, { fornecedor: { is: { restauranteId: 9, ativo: true } } }] } }));
+    expect(tx.item.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: {
+      id: { in: [22] }, restauranteId: 9, ativo: true,
+      OR: [{ fornecedorId: null }, { fornecedor: { is: { restauranteId: 9, ativo: true, restaurante: { moduloCatalogoFornecedor: true } } } }],
+    } }));
     expect(tx.listaItemRef.createMany).toHaveBeenCalledWith({ data: [{ listaId: 5, itemId: 22, quantidadeMinima: 2.5 }], skipDuplicates: true });
   });
   it('não altera quantidades de duplicatas e informa contagem', async () => {

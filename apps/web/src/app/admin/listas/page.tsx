@@ -1,14 +1,16 @@
 'use client';
 
 import { useTenantHref } from '@/lib/useTenantHref';
+import { useIdempotencyKey } from '@/lib/useIdempotencyKey';
+import { useSessaoCatalogo } from '@/lib/useSessaoCatalogo';
 
 import { useState, useEffect, FormEvent, useRef } from 'react';
 import { Button, Modal, Form, Alert, Spinner, Dropdown } from 'react-bootstrap';
 import { useRouter, useSearchParams } from 'next/navigation';
 import CatalogoListaSelector from '@/components/CatalogoListaSelector';
 import { SelecaoCatalogo, payloadCatalogo, selecaoCatalogoValida } from '@/lib/catalogo-listas';
-import api, { getApiErrorMessage } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
+import api, { getApiErrorMessage } from '@/lib/api';
 import styles from './Listas.module.css';
 import {
   FaPlus,
@@ -77,18 +79,22 @@ const normalizeText = (t: string) =>
 export default function ListasPage() {
   const tenantHref = useTenantHref();
   const { user } = useAuth();
-  const contextoCatalogo = JSON.stringify([user?.id, user?.role, user?.restauranteId, useSearchParams().get('restauranteId')]);
-  const contextoRef = useRef(contextoCatalogo);
-  contextoRef.current = contextoCatalogo;
-  const funcionariosEnabled =
-    user?.role === 'SUPER_ADMIN' || user?.modulos?.moduloFuncionarios !== false;
+  useSessaoCatalogo(user);
+  const selectedTenant = useSearchParams().get('restauranteId');
+  const context = `${user?.id ?? ''}:${user?.role ?? ''}:${user?.restauranteId ?? ''}:${selectedTenant ?? ''}:${user?.impersonating ?? false}:${user?.impersonationSessionId ?? ''}`;
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const loadGeneration = useRef(0);
+  const contextRef = useRef(context);
+  contextRef.current = context;
 
   const [listas, setListas] = useState<ListaSummary[]>([]);
   const [grupos, setGrupos] = useState<GrupoLista[]>([]);
   const [areas, setAreas] = useState<Area[]>([]);
   const [loading, setLoading] = useState(true);
+  const [listasLoaded, setListasLoaded] = useState(false);
+  const [areasLoaded, setAreasLoaded] = useState(false);
+  const [gruposLoaded, setGruposLoaded] = useState(false);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
   const [areaFiltro, setAreaFiltro] = useState<number | null>(null);
@@ -103,9 +109,11 @@ export default function ListasPage() {
   const [criando, setCriando] = useState(false);
   const [erroCriar, setErroCriar] = useState('');
   const criandoRef = useRef(false);
-  const chaveCriacaoRef = useRef<string | null>(null);
+  const { obter: obterChave, descartar: descartarChave } = useIdempotencyKey();
   const contextoCriacaoRef = useRef<string | null>(null);
   useEffect(() => {
+    criandoRef.current = false;
+    setCriando(false);
     setShowModalCriar(false);
     setNome('');
     setDescricao('');
@@ -113,9 +121,9 @@ export default function ListasPage() {
     setSelecaoCriar([]);
     setEtapaCriar('info');
     setErroCriar('');
-    chaveCriacaoRef.current = null;
+    descartarChave();
     contextoCriacaoRef.current = null;
-  }, [contextoCatalogo]);
+  }, [context, descartarChave]);
 
   // Modal editar
   const [showModalEditar, setShowModalEditar] = useState(false);
@@ -174,26 +182,57 @@ export default function ListasPage() {
   const [savingVinculoGrupo, setSavingVinculoGrupo] = useState(false);
 
   const fetchListas = async () => {
+    const generation = ++loadGeneration.current;
+    const requestContext = contextRef.current;
+    setLoading(true);
+    setError('');
+    setListasLoaded(false);
+    setListas([]);
+    setAreasLoaded(false);
+    setAreas([]);
+    setGruposLoaded(false);
+    setGrupos([]);
     try {
-      setLoading(true);
-      const [listasRes, areasRes, gruposRes] = await Promise.all([
+      const [listasRes, areasRes, gruposRes] = await Promise.allSettled([
         api.get('/v1/listas'),
         api.get('/v1/areas'),
         api.get('/v1/admin/grupos-listas'),
       ]);
-      setListas(listasRes.data);
-      setAreas(areasRes.data);
-      setGrupos(gruposRes.data);
-    } catch {
-      setError('Erro ao carregar listas');
+      if (generation !== loadGeneration.current || requestContext !== contextRef.current) return;
+      if (listasRes.status === 'fulfilled') {
+        setListas(listasRes.value.data);
+        setListasLoaded(true);
+      } else setError('Erro ao carregar listas. Tente novamente.');
+      if (areasRes.status === 'fulfilled') {
+        setAreas(areasRes.value.data);
+        setAreasLoaded(true);
+      } else setError((previous) => `${previous} Erro ao carregar áreas. Tente novamente.`.trim());
+      if (gruposRes.status === 'fulfilled') {
+        setGrupos(gruposRes.value.data);
+        setGruposLoaded(true);
+      } else setError((previous) => `${previous} Erro ao carregar grupos. Tente novamente.`.trim());
     } finally {
-      setLoading(false);
+      if (generation === loadGeneration.current && requestContext === contextRef.current) setLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchListas();
-  }, []);
+    if (!user || (user.role === 'SUPER_ADMIN' && !selectedTenant)) {
+      loadGeneration.current++;
+      setListas([]);
+      setAreas([]);
+      setGrupos([]);
+      setListasLoaded(false);
+      setAreasLoaded(false);
+      setGruposLoaded(false);
+      setLoading(false);
+      return;
+    }
+    void fetchListas();
+    const requestGeneration = loadGeneration;
+    const generation = requestGeneration.current;
+    return () => { if (requestGeneration.current === generation) requestGeneration.current++; };
+  }, [context, selectedTenant, user]);
 
   useEffect(() => {
     if (!modoEditarGrupo) return;
@@ -254,9 +293,9 @@ export default function ListasPage() {
 
   // Criar: a seleção inicial é gravada na mesma transação que a lista.
   const abrirCriar = () => {
-    if (criandoRef.current) return;
-    contextoCriacaoRef.current = contextoRef.current;
-    chaveCriacaoRef.current = null;
+    if (criandoRef.current || !listasLoaded) return;
+    contextoCriacaoRef.current = contextRef.current;
+    descartarChave();
     setShowModalCriar(true);
   };
   const fecharCriar = () => {
@@ -268,35 +307,37 @@ export default function ListasPage() {
     setSelecaoCriar([]);
     setEtapaCriar('info');
     setErroCriar('');
-    chaveCriacaoRef.current = null;
+    descartarChave();
     contextoCriacaoRef.current = null;
   };
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
-    if (criandoRef.current || contextoCriacaoRef.current !== contextoRef.current || !nome.trim() || !selecaoCatalogoValida(selecaoCriar)) return;
-    const contexto = contextoRef.current;
+    if (areaIdCriar && !areasLoaded) { setErroCriar('Áreas indisponíveis. Tente novamente.'); return; }
+    if (!listasLoaded || criandoRef.current || contextoCriacaoRef.current !== contextRef.current || !nome.trim() || !selecaoCatalogoValida(selecaoCriar)) return;
+    const contexto = contextRef.current;
     criandoRef.current = true;
     setCriando(true);
     setErroCriar('');
     setError('');
     try {
-      chaveCriacaoRef.current ??= crypto.randomUUID();
       await api.post('/v1/listas/com-catalogo', {
-        chaveIdempotencia: chaveCriacaoRef.current,
+        chaveIdempotencia: obterChave(),
         nome: nome.trim(),
         descricao: descricao || undefined,
         areaId: areaIdCriar || undefined,
         itens: payloadCatalogo(selecaoCriar),
       });
-      if (contextoRef.current !== contexto) return;
+      if (contextRef.current !== contexto) return;
       criandoRef.current = false;
       fecharCriar();
       await fetchListas();
     } catch (err) {
-      if (contextoRef.current === contexto) setErroCriar(getApiErrorMessage(err, 'Não foi possível confirmar a criação. Confira as listas antes de repetir o envio.'));
+      if (contextRef.current === contexto) setErroCriar(getApiErrorMessage(err, 'Não foi possível confirmar a criação. Confira as listas antes de repetir o envio.'));
     } finally {
-      criandoRef.current = false;
-      setCriando(false);
+      if (contextRef.current === contexto) {
+        criandoRef.current = false;
+        setCriando(false);
+      }
     }
   };
 
@@ -324,6 +365,7 @@ export default function ListasPage() {
   const handleEditar = async (e: FormEvent) => {
     e.preventDefault();
     if (!listaEditando) return;
+    if (areaIdEditada && !areasLoaded) { setError('Áreas indisponíveis. Tente novamente.'); return; }
     try {
       await api.put(`/v1/listas/${listaEditando.id}`, {
         nome: nomeEditado,
@@ -393,6 +435,7 @@ export default function ListasPage() {
 
   const salvarArea = async () => {
     if (!listaArea) return;
+    if (!areasLoaded) { setError('Áreas indisponíveis. Tente novamente.'); return; }
     setSavingArea(true);
     try {
       await api.put(`/v1/listas/${listaArea.id}`, {
@@ -746,13 +789,14 @@ export default function ListasPage() {
               variant="outline-warning"
               size="sm"
               onClick={abrirModalGrupo}
+              disabled={!listasLoaded || !gruposLoaded}
             >
               <FaLink className="me-1" /> Grupo
             </Button>
-            <Button variant="outline-primary" onClick={abrirCriarPorCsv}>
+            <Button variant="outline-primary" onClick={abrirCriarPorCsv} disabled={!listasLoaded}>
               <FaUpload className="me-1" /> Nova por CSV
             </Button>
-            <Button variant="primary" onClick={abrirCriar}>
+            <Button variant="primary" onClick={abrirCriar} disabled={!listasLoaded}>
               <FaPlus /> Nova Lista
             </Button>
           </div>
@@ -786,12 +830,12 @@ export default function ListasPage() {
         )}
 
         {error && (
-          <Alert variant="danger" dismissible onClose={() => setError('')}>
-            {error}
+          <Alert variant="danger">
+            {error} <Button size="sm" variant="outline-danger" onClick={() => void fetchListas()}>Tentar novamente</Button>
           </Alert>
         )}
 
-        <div className={styles.listsGrid}>
+        {listasLoaded && <div className={styles.listsGrid}>
           <div
             className={`${styles.listCard} ${styles.cardCriar}`}
             onClick={abrirCriar}
@@ -896,13 +940,11 @@ export default function ListasPage() {
                       Preencher Estoque
                     </Dropdown.Item>
                     <Dropdown.Divider />
-                    {funcionariosEnabled && (
-                      <Dropdown.Item onClick={() => abrirColabs(lista)}>
-                        <FaUsers className="me-2" />
-                        Colaboradores
-                      </Dropdown.Item>
-                    )}
-                    <Dropdown.Item onClick={() => abrirVincularArea(lista)}>
+                    <Dropdown.Item onClick={() => abrirColabs(lista)}>
+                      <FaUsers className="me-2" />
+                      Colaboradores
+                    </Dropdown.Item>
+                    <Dropdown.Item onClick={() => abrirVincularArea(lista)} disabled={!areasLoaded}>
                       <FaLink className="me-2" />
                       Vincular Área
                     </Dropdown.Item>
@@ -914,7 +956,7 @@ export default function ListasPage() {
                     ) : (
                       <Dropdown.Item
                         onClick={() => abrirVincularGrupo(lista)}
-                        disabled={grupos.length === 0}
+                        disabled={!gruposLoaded || grupos.length === 0}
                       >
                         <FaLink className="me-2" />
                         Vincular a Grupo
@@ -945,9 +987,9 @@ export default function ListasPage() {
               </div>
             </div>
           ))}
-        </div>
+        </div>}
 
-        {listasFiltradas.length === 0 && (
+        {listasLoaded && listasFiltradas.length === 0 && (
           <div className={styles.emptyState}>
             <FaList className={styles.emptyIcon} />
             <h3 className={styles.emptyTitle}>
@@ -989,24 +1031,24 @@ export default function ListasPage() {
                 </Form.Group>
                 <Form.Group controlId="nova-lista-area">
                   <Form.Label>Área <span className="text-muted">(opcional)</span></Form.Label>
-                  <Form.Select value={areaIdCriar} disabled={criando} onChange={e => setAreaIdCriar(e.target.value ? Number(e.target.value) : '')}>
+                  <Form.Select value={areaIdCriar} disabled={criando || !areasLoaded} onChange={e => setAreaIdCriar(e.target.value ? Number(e.target.value) : '')}>
                     <option value="">Sem área</option>
                     {areas.map(a => <option key={a.id} value={a.id}>{a.nome}</option>)}
                   </Form.Select>
                 </Form.Group>
               </div>
-              {showModalCriar && contextoCriacaoRef.current === contextoCatalogo && etapaCriar === 'itens' && <>
+              {showModalCriar && contextoCriacaoRef.current === context && etapaCriar === 'itens' && <>
                 <Alert variant="info">Selecione os itens iniciais ou crie uma lista vazia.</Alert>
                 {!nome.trim() && <Alert variant="warning">Informe o nome da lista na etapa Informações antes de criar.</Alert>}
-                <CatalogoListaSelector key={contextoCatalogo} contexto={contextoCatalogo}
+                <CatalogoListaSelector key={context} contexto={context}
                   selecao={selecaoCriar} onChange={setSelecaoCriar} disabled={criando} />
               </>}
             </Modal.Body>
             <Modal.Footer>
               <Button type="button" variant="secondary" disabled={criando} onClick={fecharCriar}>Cancelar</Button>
               {etapaCriar === 'info' && <Button type="button" variant="outline-primary" disabled={criando} onClick={() => setEtapaCriar('itens')}>Selecionar itens</Button>}
-              <Button variant="primary" type="submit" disabled={criando || !nome.trim() || !selecaoCatalogoValida(selecaoCriar)}>
-                {criando ? <Spinner size="sm" animation="border" /> : 'Criar lista (' + selecaoCriar.length + ' itens)'}
+              <Button variant="primary" type="submit" disabled={criando || !listasLoaded || !nome.trim() || !selecaoCatalogoValida(selecaoCriar)}>
+                {criando ? <Spinner size="sm" animation="border" /> : selecaoCriar.length ? `Criar lista (${selecaoCriar.length} ${selecaoCriar.length === 1 ? 'item' : 'itens'})` : 'Criar'}
               </Button>
             </Modal.Footer>
           </Form>

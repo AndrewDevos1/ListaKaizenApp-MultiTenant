@@ -1,6 +1,6 @@
-const CACHE_NAME = 'kaizen-shell-v6';
+const CACHE_NAME = 'kaizen-shell-v7';
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
-const STATIC_ASSETS = ['/icons/icon-192.png', '/icons/icon-512.png', '/manifest.webmanifest'];
+const STATIC_ASSETS = ['/icons/icon-192.png', '/icons/icon-512.png', '/icons/maskable-192.png', '/icons/maskable-512.png', '/icons/badge-96.png', '/manifest.webmanifest'];
 
 const isStaticAsset = (url) => !url.search && (url.pathname.startsWith('/_next/static/') || url.pathname.startsWith('/icons/') || url.pathname === '/manifest.webmanifest');
 const cacheResponse = async (cache, request, response) => {
@@ -19,7 +19,8 @@ self.addEventListener('install', (event) => {
   self.skipWaiting();
 });
 self.addEventListener('activate', (event) => {
-  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => key !== CACHE_NAME).map((key) => caches.delete(key)))));
+  // Only retire this worker's shell generations; other application caches belong to their owners.
+  event.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((key) => /^kaizen-shell-v\d+$/.test(key) && key !== CACHE_NAME).map((key) => caches.delete(key)))));
   self.clients.claim();
 });
 self.addEventListener('push', (event) => {
@@ -33,13 +34,13 @@ self.addEventListener('push', (event) => {
   const expiresAt = typeof data.expiresAt === 'string' ? Date.parse(data.expiresAt) : NaN;
   const stale = data.expiresAt !== undefined && (!Number.isFinite(expiresAt) || expiresAt <= Date.now());
   const title = !stale && typeof data.title === 'string' && data.title.trim()
-    ? data.title.slice(0, 120) : 'Kaizen Lists';
+    ? data.title.slice(0, 120) : 'Gestão Kaizen';
   const body = !stale && typeof data.body === 'string' && data.body.trim()
     ? data.body.slice(0, 500) : 'Abra o aplicativo para consultar suas notificações.';
   // TTL at the sender is the primary expiry control. A delayed push must remain visible,
   // but must not assert that an old interval is ending now or expose its stale payload.
   event.waitUntil(self.registration.showNotification(title, {
-    body, icon: '/icons/icon-192.png', badge: '/icons/icon-192.png',
+    body, icon: '/icons/icon-192.png', badge: '/icons/badge-96.png',
     data: { url: safeNotificationUrl(stale ? '/collaborator/ponto' : data.url) },
     ...(typeof data.tag === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(data.tag) ? { tag: data.tag } : {}),
     renotify: false,

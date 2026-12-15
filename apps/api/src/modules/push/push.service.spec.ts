@@ -9,7 +9,7 @@ const p256dh = createECDH('prime256v1').generateKeys().toString('base64url');
 const auth = Buffer.alloc(16, 7).toString('base64url');
 const subscription = { endpoint: 'https://fcm.googleapis.com/fcm/send/synthetic-device', keys: { p256dh, auth } };
 const identity = { id: 11, usuarioId: 7, p256dh, auth };
-const payload = { title: 'Kaizen Lists', body: 'Aviso sintético', url: '/collaborator/ponto' };
+const payload = { title: 'Gestão Kaizen', body: 'Aviso sintético', url: '/collaborator/ponto' };
 
 function makeService(configured = true) {
   const tx = {
@@ -225,6 +225,52 @@ describe('PushService — resultado do provedor e prazo', () => {
   });
 });
 
+
+describe('PushService — teste isolado do operador', () => {
+  beforeEach(() => jest.clearAllMocks());
+  it('consulta sessão e inscrição do operador no mesmo tenant, nunca altera inscrição do alvo', async () => {
+    const { service, prisma, tx } = makeService();
+    (prisma as any).impersonationSession = { findFirst: jest.fn().mockResolvedValue({ id: 21 }) };
+    (prisma as any).usuario = { findFirst: jest.fn().mockResolvedValue({ id: 4 }) };
+    tx.pushSubscription.findFirst.mockResolvedValue({ id: 11 });
+    const send = jest.spyOn(service, 'sendToUser').mockResolvedValue({ status: 'processed', results: [{ subscriptionId: 11, status: 'accepted' }] });
+    await expect(service.sendOperatorTest(4, 7, 3, 21, 11)).resolves.toEqual({ providerAccepted: true, delivered: false, sound: 'best-effort', test: true });
+    expect((prisma as any).impersonationSession.findFirst).toHaveBeenCalledWith({ where: expect.objectContaining({ id: 21, operatorId: 4, targetUserId: 7, restauranteId: 3, endedAt: null, revokedAt: null, expiresAt: { gt: expect.any(Date) } }), select: { id: true } });
+    expect(tx.pushSubscription.findFirst).toHaveBeenCalledWith({ where: { id: 11, usuarioId: 4, usuario: { role: 'SUPER_ADMIN', ativo: true, aprovado: true } }, select: { id: true } });
+    expect(send).toHaveBeenCalledWith(4, expect.objectContaining({ title: 'Teste de lembrete de intervalo', url: '/' }), expect.objectContaining({ subscriptionIds: [11], ttlSeconds: 30, expiresAt: expect.any(Date) }));
+    expect(prisma.pushSubscription.create).not.toHaveBeenCalled();
+    expect(prisma.pushSubscription.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('limita repetição do mesmo operador e aparelho mesmo após trocar restaurante', async () => {
+    const { service, prisma, tx } = makeService();
+    (prisma as any).impersonationSession = { findFirst: jest.fn().mockResolvedValue({ id: 21 }) };
+    (prisma as any).usuario = { findFirst: jest.fn().mockResolvedValue({ id: 7 }) };
+    tx.pushSubscription.findFirst.mockResolvedValue({ id: 11 });
+    tx.appLog.findFirst.mockResolvedValue({ criadoEm: new Date(Date.now() - 1_000) });
+    const send = jest.spyOn(service, 'sendToUser');
+    await expect(service.sendOperatorTest(4, 7, 9, 21, 11)).rejects.toMatchObject({ status: 429 });
+    expect(tx.appLog.findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: expect.not.objectContaining({ restauranteId: 9 }) }));
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('nega sessão revogada, alvo fora do tenant ou inscrição alheia sem enviar', async () => {
+    const { service, prisma, tx } = makeService();
+    (prisma as any).impersonationSession = { findFirst: jest.fn().mockResolvedValue(null) };
+    (prisma as any).usuario = { findFirst: jest.fn().mockResolvedValue({ id: 4 }) };
+    const send = jest.spyOn(service, 'sendToUser');
+    await expect(service.sendOperatorTest(4, 7, 3, 21, 11)).rejects.toThrow();
+    expect(send).not.toHaveBeenCalled();
+    (prisma as any).impersonationSession.findFirst.mockResolvedValue({ id: 21 });
+    (prisma as any).usuario.findFirst.mockResolvedValue(null);
+    await expect(service.sendOperatorTest(4, 7, 3, 21, 11)).rejects.toThrow();
+    (prisma as any).usuario.findFirst.mockResolvedValue({ id: 4 });
+    tx.pushSubscription.findFirst.mockResolvedValue(null);
+    await expect(service.sendOperatorTest(4, 7, 3, 21, 11)).rejects.toThrow();
+    expect(send).not.toHaveBeenCalled();
+    expect(tx.appLog.create).not.toHaveBeenCalled();
+  });
+});
 
 describe('PushService — teste explícito', () => {
   beforeEach(() => jest.clearAllMocks());

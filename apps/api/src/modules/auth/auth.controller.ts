@@ -1,9 +1,10 @@
-import { Controller, Post, Get, Put, Delete, Body, UseGuards, BadRequestException, ForbiddenException, HttpCode } from '@nestjs/common';
+import { Controller, Post, Get, Put, Delete, Body, Req, UseGuards, BadRequestException, ForbiddenException, HttpCode, Header } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { UserRole } from '@prisma/client';
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
+import { RegisterRestaurantDto } from './dto/register-restaurant.dto';
 import { LoginDto } from './dto/login.dto';
 import { ChangePasswordDto } from './dto/change-password.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
@@ -24,10 +25,56 @@ export class AuthController {
     return this.authService.register(dto);
   }
 
+  @Post('register-restaurant')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @ApiOperation({ summary: 'Criar restaurante e solicitar confirmação de e-mail' })
+  registerRestaurant(@Body() dto: RegisterRestaurantDto, @Req() request: { ip: string }) {
+    return this.authService.registerRestaurant(dto, request.ip);
+  }
+
   @Post('login')
   @ApiOperation({ summary: 'Login' })
   login(@Body() dto: LoginDto) {
     return this.authService.login(dto);
+  }
+
+  @Post('forgot-password')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  forgotPassword(@Body() body: { email: string }, @Req() request: { ip: string }) {
+    return this.authService.forgotPassword(body?.email, request.ip);
+  }
+
+  @Post('reset-password')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @Header('Referrer-Policy', 'no-referrer')
+  resetPassword(@Body() body: { token: string; newPassword: string }) {
+    return this.authService.resetPassword(body?.token, body?.newPassword);
+  }
+
+  @Post('email/change')
+  @UseGuards(AuthGuard('jwt'))
+  @Header('Cache-Control', 'no-store')
+  requestEmailChange(@CurrentUser() user: any, @Body() body: { email: string; senhaAtual: string }) {
+    return this.authService.requestEmailChange(user.id, body?.email, body?.senhaAtual, user.impersonating);
+  }
+
+  @Post('email/request-verification')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  requestVerification(@Body() body: { email: string }, @Req() request: { ip: string }) {
+    return this.authService.requestVerification(body?.email, request.ip);
+  }
+
+  // Unverified accounts cannot obtain a JWT; use public request-verification.
+
+  @Post('email/verify')
+  @Header('Cache-Control', 'no-store')
+  @Header('Referrer-Policy', 'no-referrer')
+  verifyEmail(@Body() body: { token: string }) {
+    return this.authService.verifyEmail(body?.token);
   }
 
   @Post('impersonation/start')
@@ -62,7 +109,7 @@ export class AuthController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Perfil do usuário logado' })
   getProfile(@CurrentUser() user: any) {
-    return this.authService.getProfile(user.id, user.impersonating);
+    return this.authService.getProfile(user.id, user.impersonating, user.impersonationSessionId);
   }
 
   @Put('profile')
@@ -70,10 +117,10 @@ export class AuthController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Atualizar perfil do usuário logado' })
   updateProfile(
-    @CurrentUser('id') userId: number,
+    @CurrentUser() user: any,
     @Body() dto: UpdateProfileDto,
   ) {
-    return this.authService.updateProfile(userId, dto);
+    return this.authService.updateProfile(user.id, dto, user.impersonating);
   }
 
   @Put('avatar')
@@ -100,10 +147,10 @@ export class AuthController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Trocar senha' })
   changePassword(
-    @CurrentUser('id') userId: number,
+    @CurrentUser() user: any,
     @Body() dto: ChangePasswordDto,
   ) {
-    return this.authService.changePassword(userId, dto);
+    return this.authService.changePassword(user.id, dto, user.impersonating);
   }
 
   @Get('navbar-layout')
@@ -130,18 +177,20 @@ export class AuthController {
   @UseGuards(AuthGuard('jwt'))
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Buscar estilo da navbar do usuário logado' })
-  getNavbarStyle(@CurrentUser('id') userId: number) {
-    return this.authService.getNavbarStyle(userId);
+  @Header('Cache-Control', 'no-store')
+  getNavbarStyle(@CurrentUser() user: any) {
+    return this.authService.getNavbarStyle(user);
   }
 
   @Put('navbar-style')
   @UseGuards(AuthGuard('jwt'))
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Salvar estilo da navbar do usuário logado' })
+  @Header('Cache-Control', 'no-store')
   saveNavbarStyle(
-    @CurrentUser('id') userId: number,
+    @CurrentUser() user: any,
     @Body() dto: SaveNavbarStyleDto,
   ) {
-    return this.authService.saveNavbarStyle(userId, dto);
+    return this.authService.saveNavbarStyle(user, dto);
   }
 }

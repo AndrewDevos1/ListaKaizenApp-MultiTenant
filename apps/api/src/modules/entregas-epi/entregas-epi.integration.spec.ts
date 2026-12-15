@@ -6,7 +6,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import { Test } from '@nestjs/testing';
 import * as request from 'supertest';
-import { createHash } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { TermoPdfService } from './termo-pdf.service';
 import { badCrcPngDataUrl, badDeflatePngDataUrl, validPngDataUrl } from './png-fixtures';
 import { AppModule } from '../../app.module';
@@ -56,7 +56,7 @@ d('entrega física + custódia + aceite eletrônico (HTTP + PostgreSQL real)', (
 
   beforeAll(async () => {
     process.env.DATABASE_URL = url;
-    process.env.JWT_SECRET = 'int-test-secret';
+    process.env.JWT_SECRET = randomBytes(32).toString('hex');
     storage = await mkdtemp(join(tmpdir(), 'kaizen-termos-'));
     process.env.PRIVATE_DOCUMENT_STORAGE = storage;
     const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();

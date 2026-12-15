@@ -56,6 +56,7 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
     adminB = await login(app, ab.email);
     superT = await login(app, su.email);
   });
+  beforeEach(() => mover('2026-09-30T12:00:00Z'));
   afterAll(async () => {
     jest.useRealTimers();
     rep.flush();
@@ -75,11 +76,14 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
       expect(await prisma.appLog.count({ where: { acao: 'CRIAR_ESCALA_TRABALHO', entidadeId: r.body.id, restauranteId: A.id } })).toBe(1);
       return { http: r.status, efeito: 'escala + 7 dias persistidos; AppLog CRIAR_ESCALA_TRABALHO' };
     });
-    await rep.step('J1 diurna', 'sobreposição de escala é recusada', async () => {
+    await rep.step('J1 diurna', 'nova escala futura encerra a anterior sem sobreposição', async () => {
       const r = await post(adminA, '/admin/escalas-trabalho', { usuarioId: u.id, ...escalaSemana('2026-11-15') });
-      expect(r.status).toBe(400);
-      expect(await prisma.escalaTrabalho.count({ where: { usuarioId: u.id } })).toBe(1);
-      return { http: r.status, efeito: 'continua 1 escala no banco' };
+      expect(r.status).toBe(201);
+      const escalas = await prisma.escalaTrabalho.findMany({ where: { usuarioId: u.id, restauranteId: A.id }, orderBy: { vigenciaInicio: 'asc' } });
+      expect(escalas).toHaveLength(2);
+      expect(escalas[0]).toMatchObject({ vigenciaInicio: new Date('2026-11-01T00:00:00Z'), vigenciaFim: new Date('2026-11-14T00:00:00Z') });
+      expect(escalas[1]).toMatchObject({ id: r.body.id, vigenciaInicio: new Date('2026-11-15T00:00:00Z'), vigenciaFim: null });
+      return { http: r.status, efeito: '2 escalas sem sobreposição; primeira termina 14/11' };
     });
 
     mover('2026-11-03T10:55:00Z');
@@ -579,9 +583,9 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
     const colab = await colaborador('Colab Excecoes', t.id);
     const externo = await colaborador('Colab Excecoes Externo', B.id);
     const corpo = { usuarioId: colab.u.id, data: '2026-11-20', trabalha: true, entradaPrevista: '09:00', saidaPrevista: '18:00', chaveIdempotencia: 'j10-excecao' };
-    expect((await post(superT, '/admin/jornada-excecoes', corpo)).status).toBe(400);
+    expect((await post(superT, '/admin/jornada-excecoes', corpo)).status).toBe(403);
     expect((await post(superT, `/admin/jornada-excecoes?restauranteId=${t.id}`, corpo)).status).toBe(201);
-    const esperada = createHash('sha256').update(JSON.stringify({ data: corpo.data, trabalha: corpo.trabalha, entradaPrevista: corpo.entradaPrevista, saidaPrevista: corpo.saidaPrevista })).digest('hex');
+    const esperada = createHash('sha256').update(JSON.stringify({ data: corpo.data, trabalha: corpo.trabalha, entradaPrevista: corpo.entradaPrevista, saidaPrevista: corpo.saidaPrevista, modalidadeIntervalo: 'SEM_INTERVALO', intervaloInicio: null, intervaloFim: null, intervaloMinimoMinutos: null, intervaloReferenciaMinutos: null, intervaloMaximoMinutos: null })).digest('hex');
     const criada = await prisma.jornadaExcecao.findFirstOrThrow({ where: { restauranteId: t.id, chaveIdempotencia: corpo.chaveIdempotencia } });
     expect(criada.payloadHash).toBe(esperada);
     expect((await post(adminT, '/admin/jornada-excecoes', corpo)).status).toBe(201);

@@ -2,7 +2,7 @@ import { isDisposableTestDatabaseUrl } from '../../../test/disposable-test-db';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
-import { randomUUID } from 'crypto';
+import { randomUUID, randomBytes } from 'crypto';
 import * as request from 'supertest';
 import * as bcrypt from 'bcrypt';
 import { AppModule } from '../../app.module';
@@ -24,7 +24,7 @@ d('fornecedor #89 (HTTP + PostgreSQL real)', () => {
 
   beforeAll(async () => {
     process.env.DATABASE_URL = url;
-    process.env.JWT_SECRET = 'issue89-secret';
+    process.env.JWT_SECRET = randomBytes(32).toString('hex');
     const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = module.createNestApplication();
     app.setGlobalPrefix('api');

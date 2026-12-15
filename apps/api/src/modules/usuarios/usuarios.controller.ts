@@ -18,13 +18,12 @@ import { UpdateRoleDto } from './dto/update-role.dto';
 import { UpdateUsuarioDto } from './dto/update-usuario.dto';
 import { CriarUsuarioDto } from './dto/criar-usuario.dto';
 import { AlterarSenhaDto } from './dto/alterar-senha.dto';
-import { Modulo, Roles, TenantId } from '../../common/decorators';
-import { ModuloGuard, RolesGuard, TenantGuard } from '../../common/guards';
+import { CurrentUser, Roles, TenantId } from '../../common/decorators';
+import { RolesGuard, TenantGuard } from '../../common/guards';
 
 @ApiTags('Admin — Usuarios')
 @Controller('v1/admin/usuarios')
-@Modulo('moduloFuncionarios')
-@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard, ModuloGuard)
+@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard)
 @ApiBearerAuth()
 export class UsuariosController {
   constructor(private usuariosService: UsuariosService) {}
@@ -45,8 +44,9 @@ export class UsuariosController {
   aprovar(
     @Param('id', ParseIntPipe) id: number,
     @TenantId() restauranteId: number,
+    @CurrentUser() operator: any,
   ) {
-    return this.usuariosService.aprovar(id, restauranteId);
+    return this.usuariosService.aprovar(id, restauranteId, operator);
   }
 
   @Put(':id/desativar')
@@ -55,8 +55,9 @@ export class UsuariosController {
   desativar(
     @Param('id', ParseIntPipe) id: number,
     @TenantId() restauranteId: number,
+    @CurrentUser() operator: any,
   ) {
-    return this.usuariosService.desativar(id, restauranteId);
+    return this.usuariosService.desativar(id, restauranteId, operator);
   }
 
   @Put(':id/role')
@@ -65,9 +66,10 @@ export class UsuariosController {
   updateRole(
     @Param('id', ParseIntPipe) id: number,
     @TenantId() restauranteId: number,
+    @CurrentUser() operator: any,
     @Body() dto: UpdateRoleDto,
   ) {
-    return this.usuariosService.updateRole(id, restauranteId, dto);
+    return this.usuariosService.updateRole(id, restauranteId, dto, operator);
   }
 
   @Put(':id')
@@ -76,9 +78,10 @@ export class UsuariosController {
   update(
     @Param('id', ParseIntPipe) id: number,
     @TenantId() restauranteId: number,
+    @CurrentUser() operator: any,
     @Body() dto: UpdateUsuarioDto,
   ) {
-    return this.usuariosService.update(id, restauranteId, dto);
+    return this.usuariosService.update(id, restauranteId, dto, operator);
   }
 
   @Post()
@@ -86,9 +89,10 @@ export class UsuariosController {
   @ApiOperation({ summary: 'Criar usuário diretamente' })
   criar(
     @TenantId() restauranteId: number,
+    @CurrentUser() operator: any,
     @Body() dto: CriarUsuarioDto,
   ) {
-    return this.usuariosService.criar(restauranteId, dto);
+    return this.usuariosService.criar(restauranteId, dto, operator);
   }
 
   @Put(':id/alterar-senha')
@@ -97,9 +101,10 @@ export class UsuariosController {
   alterarSenha(
     @Param('id', ParseIntPipe) id: number,
     @TenantId() restauranteId: number,
+    @CurrentUser() operator: any,
     @Body() dto: AlterarSenhaDto,
   ) {
-    return this.usuariosService.alterarSenha(id, restauranteId, dto);
+    return this.usuariosService.alterarSenha(id, restauranteId, dto, operator);
   }
 
   @Post(':id/resetar-senha')
@@ -108,8 +113,9 @@ export class UsuariosController {
   resetarSenha(
     @Param('id', ParseIntPipe) id: number,
     @TenantId() restauranteId: number,
+    @CurrentUser() operator: any,
   ) {
-    return this.usuariosService.resetarSenha(id, restauranteId);
+    return this.usuariosService.resetarSenha(id, restauranteId, operator);
   }
 
   @Delete(':id')
@@ -118,7 +124,8 @@ export class UsuariosController {
   deletar(
     @Param('id', ParseIntPipe) id: number,
     @TenantId() restauranteId: number,
+    @CurrentUser() operator: any,
   ) {
-    return this.usuariosService.deletar(id, restauranteId);
+    return this.usuariosService.deletar(id, restauranteId, operator);
   }
 }

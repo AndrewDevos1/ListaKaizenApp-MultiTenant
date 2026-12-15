@@ -2,7 +2,7 @@ import { isDisposableTestDatabaseUrl } from '../../../test/disposable-test-db';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
-import { randomUUID } from 'crypto';
+import { randomBytes, randomUUID } from 'crypto';
 import * as request from 'supertest';
 import { AppModule } from '../../app.module';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -23,7 +23,7 @@ d('Catálogo unificado em listas — HTTP + PostgreSQL descartável', () => {
 
   beforeAll(async () => {
     process.env.DATABASE_URL = url;
-    process.env.JWT_SECRET = 'int-catalogo-lista-secret';
+    process.env.JWT_SECRET = randomBytes(32).toString('hex');
     process.env.INTERVALO_LEMBRETE_ENABLED = 'false';
     const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = mod.createNestApplication();
@@ -34,7 +34,7 @@ d('Catálogo unificado em listas — HTTP + PostgreSQL descartável', () => {
     prisma = app.get(PrismaService);
     const jwt = app.get(JwtService);
     const uid = randomUUID();
-    restaurante = (await prisma.restaurante.create({ data: { nome: 'Catálogo A ' + uid, moduloCatalogoFornecedor: true } })).id;
+    restaurante = (await prisma.restaurante.create({ data: { nome: 'Catálogo A ' + uid, moduloFuncionarios: false, moduloCatalogoFornecedor: true } })).id;
     outro = (await prisma.restaurante.create({ data: { nome: 'Catálogo B ' + uid, moduloCatalogoFornecedor: true } })).id;
     const admin = await prisma.usuario.create({ data: { nome: 'Admin', email: uid + '@example.test', senha: 'x', role: 'ADMIN', aprovado: true, restauranteId: restaurante } });
     const colab = await prisma.usuario.create({ data: { nome: 'Colab', email: uid + '-colab@example.test', senha: 'x', role: 'COLLABORATOR', aprovado: true, restauranteId: restaurante } });
@@ -82,8 +82,10 @@ d('Catálogo unificado em listas — HTTP + PostgreSQL descartável', () => {
   it('cria lista por ID exato, reenvio idempotente e inclusão sem duplicata', async () => {
     const chave = randomUUID();
     const itens = [{ itemId: itemB, quantidadeMinima: 2.5 }];
-    const a = await criar('Lista teste', itens, chave).expect(201);
-    const b = await criar('Lista teste', itens, chave).expect(201);
+    const [a, b] = await Promise.all([
+      criar('Lista teste', itens, chave).expect(201),
+      criar('Lista teste', itens, chave).expect(201),
+    ]);
     expect(b.body.id).toBe(a.body.id);
     const listaId = a.body.id;
     const refs = await prisma.listaItemRef.findMany({ where: { listaId }, include: { item: true } });
@@ -106,5 +108,31 @@ d('Catálogo unificado em listas — HTTP + PostgreSQL descartável', () => {
     expect(await prisma.lista.count({ where: { restauranteId: restaurante, nome: 'Invalida' } })).toBe(0);
     const result = await criar('Vazia', []).expect(201);
     expect(await prisma.listaItemRef.count({ where: { listaId: result.body.id } })).toBe(0);
+  });
+
+  it('sem módulos, mantém itens próprios e listas, sem liberar fornecedores por ID', async () => {
+    const selecao = [{ itemId: itemA, quantidadeMinima: 3 }];
+    const lista = await criar('Anterior', selecao).expect(201);
+    await prisma.restaurante.update({ where: { id: restaurante }, data: { moduloCatalogoFornecedor: false } });
+    try {
+      const busca = await request(app.getHttpServer()).get(base).query({ q: 'limão' }).set(auth()).expect(200);
+      expect(busca.body.fornecedores).toEqual([]);
+      expect(busca.body.items).toMatchObject([{ nome: 'Limão Siciliano', fornecedor: null }]);
+      const itemId = busca.body.items[0].id;
+      const nova = await criar('Próprios', [{ itemId, quantidadeMinima: 1 }]).expect(201);
+      const ref = await prisma.listaItemRef.findFirstOrThrow({ where: { listaId: nova.body.id } });
+      const editado = await request(app.getHttpServer()).put('/api/v1/listas/' + nova.body.id + '/mae-itens/' + ref.id)
+        .set(auth()).send({ nome: 'LIMAO TAITI' }).expect(200);
+      expect(editado.body.item).toMatchObject({ fornecedorId: null, unidadeMedida: 'un', nome: 'LIMAO TAITI' });
+      await criar('Fornecedor indisponível', selecao).expect(404);
+      await request(app.getHttpServer()).post('/api/v1/listas/' + nova.body.id + '/itens-catalogo')
+        .set(auth()).send({ itens: selecao }).expect(404);
+      const mae = await request(app.getHttpServer()).get('/api/v1/listas/' + lista.body.id + '/lista-mae').set(auth()).expect(200);
+      expect(mae.body.itensRef).toMatchObject([{ itemId: itemA, quantidadeMinima: 3,
+        item: { fornecedor: null, fornecedorId: null, codigoFornecedor: null, precoAtual: null, vinculadoFornecedor: true },
+      }]);
+    } finally {
+      await prisma.restaurante.update({ where: { id: restaurante }, data: { moduloCatalogoFornecedor: true } });
+    }
   });
 });

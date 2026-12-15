@@ -52,8 +52,17 @@ export default function CatalogoListaSelector({ selecao, onChange, idsIncluidos 
       api.get<ResultadoCatalogo>('/v1/items/catalogo-listas', { params, signal: abort.signal })
         .then(({ data }) => {
           if (!vigente) return;
-          setResultado({ chave, data });
           setOpcoes({ contexto, fornecedores: data.fornecedores, unidades: data.unidades });
+          const semOrigem = (origem === 'fornecedor' && !data.fornecedores.length) ||
+            (origem.startsWith('f:') && !data.fornecedores.some(f => origem === 'f:' + f.id));
+          const semUnidade = unidade !== '' && !data.unidades.includes(unidade);
+          if (semOrigem || semUnidade) {
+            if (semOrigem) setOrigem('todos');
+            if (semUnidade) { setUnidade(''); setOrdenar('relevancia'); }
+            setPagina(1);
+            return;
+          }
+          setResultado({ chave, data });
         })
         .catch(error => {
           if (vigente) setFalha({ chave, mensagem: getApiErrorMessage(error, 'Não foi possível consultar o catálogo.') });
@@ -93,7 +102,7 @@ export default function CatalogoListaSelector({ selecao, onChange, idsIncluidos 
             onChange={e => { setOrigem(e.target.value); setPagina(1); }}>
             <option value="todos">Todas as origens</option>
             <option value="restaurante">Restaurante (sem fornecedor)</option>
-            <option value="fornecedor">Todos os fornecedores</option>
+            {fontes.length > 0 && <option value="fornecedor">Todos os fornecedores</option>}
             {fontes.map(f => <option key={f.id} value={'f:' + f.id}>{f.nome}</option>)}
           </Form.Select>
         </Form.Group>

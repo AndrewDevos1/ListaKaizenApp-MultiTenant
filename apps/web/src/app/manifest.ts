@@ -2,8 +2,8 @@ import type { MetadataRoute } from 'next';
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: 'Kaizen Lists',
-    short_name: 'Kaizen',
+    name: 'Gestão Kaizen',
+    short_name: 'Gestão Kaizen',
     description: 'Sistema de gestão de estoque multi-tenant',
     start_url: '/',
     display: 'standalone',
@@ -19,7 +19,7 @@ export default function manifest(): MetadataRoute.Manifest {
         purpose: 'any',
       },
       {
-        src: '/icons/icon-192.png',
+        src: '/icons/maskable-192.png',
         sizes: '192x192',
         type: 'image/png',
         purpose: 'maskable',
@@ -31,7 +31,7 @@ export default function manifest(): MetadataRoute.Manifest {
         purpose: 'any',
       },
       {
-        src: '/icons/icon-512.png',
+        src: '/icons/maskable-512.png',
         sizes: '512x512',
         type: 'image/png',
         purpose: 'maskable',

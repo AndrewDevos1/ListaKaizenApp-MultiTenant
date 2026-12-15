@@ -96,8 +96,11 @@ export class RestaurantesController {
     if (!restauranteId || Number.isNaN(restauranteId)) {
       throw new BadRequestException('restauranteId inválido');
     }
-    if (!novaSenha || novaSenha.trim().length < 6) {
+    if (typeof novaSenha !== 'string' || novaSenha.trim().length < 6) {
       throw new BadRequestException('novaSenha deve ter no mínimo 6 caracteres');
+    }
+    if (Buffer.byteLength(novaSenha.trim(), 'utf8') > 72) {
+      throw new BadRequestException('novaSenha deve ter no máximo 72 bytes UTF-8');
     }
     return this.restaurantesService.alterarSenhaUsuario(
       restauranteId,

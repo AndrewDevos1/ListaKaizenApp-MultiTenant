@@ -2,7 +2,7 @@ import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateItemDto } from './dto/create-item.dto';
 import { UpdateItemDto } from './dto/update-item.dto';
-import { FiltroCatalogo, paginarCatalogo, unidadeComparavel } from './catalogo-listas';
+import { FiltroCatalogo, fornecedorDisponivel, itemDisponivel, paginarCatalogo, unidadeComparavel } from './catalogo-listas';
 
 @Injectable()
 export class ItemsService {
@@ -69,15 +69,12 @@ export class ItemsService {
   async catalogoListas(restauranteId: number, filtro: FiltroCatalogo) {
     const [fornecedores, registros] = await Promise.all([
       this.prisma.fornecedor.findMany({
-        where: { restauranteId, ativo: true },
+        where: fornecedorDisponivel(restauranteId),
         select: { id: true, nome: true },
         orderBy: [{ nome: 'asc' }, { id: 'asc' }],
       }),
       this.prisma.item.findMany({
-        where: {
-          restauranteId, ativo: true,
-          OR: [{ fornecedorId: null }, { fornecedor: { is: { restauranteId, ativo: true } } }],
-        },
+        where: itemDisponivel(restauranteId),
         select: {
           id: true, nome: true, unidadeMedida: true, codigoFornecedor: true, precoAtual: true,
           fornecedor: { select: { id: true, nome: true } },
@@ -91,7 +88,7 @@ export class ItemsService {
     const resultado = paginarCatalogo(produtos, filtro);
     const ids = resultado.items.map((item) => item.id);
     const historicos = ids.length ? await this.prisma.historicoPrecoItem.findMany({
-      where: { restauranteId, itemId: { in: ids } },
+      where: { restauranteId, itemId: { in: ids }, restaurante: { moduloCatalogoFornecedor: true } },
       orderBy: [{ itemId: 'asc' }, { criadoEm: 'desc' }, { id: 'desc' }],
       distinct: ['itemId'],
       select: { itemId: true, criadoEm: true, precoNovo: true },

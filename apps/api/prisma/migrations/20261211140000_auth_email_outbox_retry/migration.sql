@@ -1,0 +1,1 @@
+ALTER TABLE "auth_email_outbox" ADD COLUMN "failed_at" TIMESTAMP(3), ADD COLUMN "attempts" INTEGER NOT NULL DEFAULT 0;

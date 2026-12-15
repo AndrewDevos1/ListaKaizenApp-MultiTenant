@@ -2,6 +2,7 @@ import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PrismaClient, UserRole } from '@prisma/client';
 import * as bcrypt from 'bcrypt';
+import { randomBytes } from 'crypto';
 import { mkdirSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import * as request from 'supertest';
@@ -20,7 +21,7 @@ export const describeDb = dbDisponivel ? describe : describe.skip;
 
 export async function bootApp() {
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL!;
-  process.env.JWT_SECRET = process.env.JWT_SECRET || 'e2e-secret';
+  process.env.JWT_SECRET = randomBytes(32).toString('hex');
   process.env.JWT_EXPIRATION = '3650d'; // relógio controlado atravessa semanas
   const { AppModule } = await import('../../src/app.module');
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();

@@ -19,7 +19,7 @@ export default function InstallAppButton() {
       return;
     }
     await install();
-    success('Aplicativo instalado', 'Kaizen Lists foi adicionado à sua tela inicial');
+    success('Aplicativo instalado', 'Gestão Kaizen foi adicionada à sua tela inicial');
   };
 
   return (

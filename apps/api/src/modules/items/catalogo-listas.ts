@@ -1,3 +1,15 @@
+// A busca e a gravação precisam autorizar os mesmos itens, inclusive após uma troca de módulo.
+export function fornecedorDisponivel(restauranteId: number) {
+  return { restauranteId, ativo: true, restaurante: { moduloCatalogoFornecedor: true } };
+}
+
+export function itemDisponivel(restauranteId: number) {
+  return {
+    restauranteId, ativo: true,
+    OR: [{ fornecedorId: null }, { fornecedor: { is: fornecedorDisponivel(restauranteId) } }],
+  };
+}
+
 /** Search-only normalization: never mutate catalogue names or supplier identity. */
 export function normalizarBusca(valor: string): string {
   return valor.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim().replace(/\s+/g, ' ');

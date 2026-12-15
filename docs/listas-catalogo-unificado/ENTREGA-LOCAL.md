@@ -1,11 +1,19 @@
 # Candidata de integração local — #162–#168
 
-## Estado
+## Atualização de 15/12/2026
+
+A branch incorpora a main em `734ee86` e mantém os commits anteriores. A busca e a gravação usam a mesma regra de disponibilidade. Com Funcionários desligado, as listas continuam operacionais. Com Catálogo de fornecedor desligado, a seleção oferece itens próprios e preserva os vínculos existentes sem expor dados comerciais do fornecedor.
+
+Os builds de shared, API e Web passaram com Node 22.22.2 e npm 11.7.0. O navegador foi testado com HTTP sintético em 1365 × 850 e 375 × 812, incluindo troca de conta entre abas, fornecedores homônimos, quantidades e reenvio. A revisão independente motivou correções na troca de sessão, nos filtros inválidos, na geração da chave de reenvio e na renomeação de itens próprios. O PR registra as verificações no SHA publicado, inclusive as pendências. A homologação humana e a publicação em produção permanecem separadas.
+
+Para testar os dois fluxos ponta a ponta no laboratório, use Web em 127.0.0.1 na porta 3034 com proxy `/api` para a API na porta 3035. Use as duas variáveis de banco abaixo, CFT_BROWSER_EXECUTABLE apontando para o Chromium e execute `node apps/api/scripts/catalogo-listas.browser.cjs` na raiz. O teste cria dados exclusivamente na base local descartável do catálogo.
+
+## Histórico da primeira versão, em 09/12/2026
 Implementação inicial publicada somente em `feature/listas-catalogo-unificado`, base `7ce68cf52deb5b2f51526ecb6a2ab685745b2f14`. Commits de implementação: `3d2196d` (API/vínculo), `8734d54` (seletor/fluxos), `71a5aa8` (reenvios e testes HTTP), mais esta revisão/documentação.
 
 **Não é READY_FOR_FINAL_HUMAN_ACCEPTANCE ainda.** Status: IMPLEMENTED / PENDING_FULL_LOCAL_VERIFICATION. O ambiente de autoria não consegue clonar GitHub pela rede, instalar dependências ou executar Docker/PostgreSQL e não tem subagentes de desenvolvimento independentes. O código foi escrito e publicado diretamente pelo GitHub; não foi feito merge, deploy nem consulta ao banco real.
 
-## Evidência executada
+## Evidência da primeira versão
 Os dois helpers de catálogo foram copiados e seus Git blob hashes comparados com os blobs publicados:
 - API `apps/api/src/modules/items/catalogo-listas.ts`: 0e6070c753919d4a5e1d2444ac505ea781a2caf9.
 - Web `apps/web/src/lib/catalogo-listas.ts`: bca3e1ba39c775427a1189f0165dde21428c15f0.
@@ -46,7 +54,7 @@ docker exec kaizen-catalogo-pg pg_isready -U kaizen_test -d kaizen_catalogo_test
 
 export DATABASE_URL='postgresql://kaizen_test:kaizen_local_only@127.0.0.1:55484/kaizen_catalogo_test'
 export TEST_DATABASE_URL="$DATABASE_URL"
-export JWT_SECRET='local-catalogo-homologacao-nao-producao'
+export JWT_SECRET="$(openssl rand -hex 32)"
 export INTERVALO_LEMBRETE_ENABLED=false
 export REQUIRE_DB_INTEGRATION=1
 
@@ -68,7 +76,7 @@ Não reutilize container de outro projeto. Se já existir kaizen-catalogo-pg, co
 Terminal API, na worktree de teste (variáveis explícitas, não carregar .env de produção):
 ```bash
 export DATABASE_URL='postgresql://kaizen_test:kaizen_local_only@127.0.0.1:55484/kaizen_catalogo_test'
-export JWT_SECRET='local-catalogo-homologacao-nao-producao'
+export JWT_SECRET="$(openssl rand -hex 32)"
 export INTERVALO_LEMBRETE_ENABLED=false
 export PORT=3035
 export CORS_ORIGINS='http://localhost:3034,http://127.0.0.1:3034'
@@ -76,7 +84,8 @@ npm run dev:api
 ```
 Terminal Web:
 ```bash
-export NEXT_PUBLIC_API_URL='http://localhost:3035/api'
+export NEXT_PUBLIC_API_URL='/api'
+export INTERNAL_API_URL='http://127.0.0.1:3035'
 npm exec --workspace=web -- next dev --port 3034 --hostname 127.0.0.1
 ```
 URL: http://localhost:3034/login. Contas do seed sintético: admin@demo.com / admin123. Nunca use esta senha em produção. Se as portas estiverem ocupadas, selecione portas livres e ajuste CORS/API URL em conjunto.

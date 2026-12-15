@@ -1,11 +1,11 @@
 import { ForbiddenException, ValidationPipe } from '@nestjs/common';
 import { PushController } from './push.controller';
-import { PushSubscriptionDto, PushTestDto } from './push-subscription.dto';
+import { OperatorPushTestDto, PushSubscriptionDto, PushTestDto } from './push-subscription.dto';
 
 describe('PushController — conta direta e DTO', () => {
   const body = { endpoint: 'https://fcm.googleapis.com/test', keys: { p256dh: 'synthetic', auth: 'synthetic' } };
   const make = () => {
-    const service = { subscribe: jest.fn(), subscriptionStatus: jest.fn(), unsubscribe: jest.fn(), sendTest: jest.fn() };
+    const service = { subscribe: jest.fn(), subscriptionStatus: jest.fn(), unsubscribe: jest.fn(), sendTest: jest.fn(), sendOperatorTest: jest.fn() };
     return { service, controller: new PushController(service as any) };
   };
 
@@ -43,6 +43,21 @@ describe('PushController — conta direta e DTO', () => {
     const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true });
     const metadata = { type: 'body' as const, metatype: PushTestDto };
     await expect(pipe.transform({ subscriptionId: 11, usuarioId: 8 }, metadata)).rejects.toThrow();
+  });
+
+  it('teste isolado exige consentimento e sessão completa, sem usar inscrição do alvo', async () => {
+    const { service, controller } = make();
+    const user = { id: 7, restauranteId: 3, impersonating: true, impersonationSessionId: 21, operatorId: 4 };
+    await controller.operatorTest(user, { subscriptionId: 11, consent: true });
+    expect(service.sendOperatorTest).toHaveBeenCalledWith(4, 7, 3, 21, 11);
+    expect(service.sendTest).not.toHaveBeenCalled();
+    for (const invalid of [{ ...user, operatorId: undefined }, { ...user, restauranteId: undefined }, { ...user, impersonationSessionId: undefined }, { ...user, operatorId: 7 }]) {
+      expect(() => controller.operatorTest(invalid, { subscriptionId: 11, consent: true })).toThrow(ForbiddenException);
+    }
+    const pipe = new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true });
+    const metadata = { type: 'body' as const, metatype: OperatorPushTestDto };
+    await expect(pipe.transform({ subscriptionId: 11, consent: false }, metadata)).rejects.toThrow();
+    await expect(pipe.transform({ subscriptionId: 11, consent: true, usuarioId: 7 }, metadata)).rejects.toThrow();
   });
 
   it('personificação não envia teste', () => {

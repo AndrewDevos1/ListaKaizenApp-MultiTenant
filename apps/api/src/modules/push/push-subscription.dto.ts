@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsInt, IsObject, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { Equals, IsInt, IsObject, IsOptional, IsString, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 
 class PushKeysDto {
   @IsString()
@@ -36,4 +36,9 @@ export class PushTestDto {
   @Min(1)
   @Max(Number.MAX_SAFE_INTEGER)
   subscriptionId!: number;
+}
+
+export class OperatorPushTestDto extends PushTestDto {
+  @Equals(true)
+  consent!: boolean;
 }
