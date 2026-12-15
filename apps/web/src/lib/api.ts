@@ -36,6 +36,8 @@ api.interceptors.request.use((config) => {
 
 api.interceptors.response.use((response) => response, async (error) => {
   if (error.response?.status === 401 && typeof window !== 'undefined') {
+    // A refused sign-in belongs to the form and says nothing about an existing session.
+    if (error.config?.url === '/v1/auth/login') return Promise.reject(error);
     const rejectedAuthorization = error.config?.headers?.Authorization ?? error.config?.headers?.authorization;
     const currentToken = localStorage.getItem('accessToken') ?? sessionStorage.getItem('accessToken');
     // A delayed rejection from account A must not clear account B's newer session.
@@ -49,7 +51,8 @@ api.interceptors.response.use((response) => response, async (error) => {
     // Reject this request immediately so a caller holding the push device lock can release it.
     // Cleanup/redirect proceeds independently; it must not await the same lock inside Axios.
     void clearPushSubscription(undefined, actorId).then(() => {
-      if (!(localStorage.getItem('accessToken') ?? sessionStorage.getItem('accessToken'))) window.location.href = '/login';
+      // A profile check can finish while the user is already typing on /login.
+      if (window.location.pathname !== '/login' && !readToken()) window.location.href = '/login';
     });
   }
   return Promise.reject(error);

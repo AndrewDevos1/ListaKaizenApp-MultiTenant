@@ -65,6 +65,35 @@ test('401 clears identity and saved tenant context in both stores', async () => 
   assert.equal(window.location.href, '/login');
   assert.equal(browserRevocations, 1);
 });
+for (const endpoint of ['login', 'profile']) test(`401 from ${endpoint} leaves the open login form and its return URL intact`, async () => {
+  const localStorage = storage({ accessToken: 'synthetic-A', user: '{"id":1}' });
+  const sessionStorage = storage();
+  const href = '/login?returnUrl=/admin/listas';
+  const window = { location: { pathname: '/login', href } };
+  let reject, cleanups = 0;
+  const client = { interceptors: { request: { use() {} }, response: { use(_ok, failure) { reject = failure; } } } };
+  load('lib/api.ts', {
+    axios: { create: () => client }, './impersonation-context': load('lib/impersonation-context.ts'),
+    './push-subscription': { ...pushModule, clearPushSubscription: async () => { cleanups++; return true; } },
+  }, { localStorage, sessionStorage, window, process: { env: {} } });
+  const error = { response: { status: 401 }, config: { url: '/v1/auth/' + endpoint, headers: { Authorization: 'Bearer synthetic-A' } } };
+  await assert.rejects(reject(error), reason => reason === error);
+  assert.equal(window.location.href, href);
+  assert.equal(cleanups, endpoint === 'login' ? 0 : 1);
+  assert.equal(localStorage.getItem('accessToken'), endpoint === 'login' ? 'synthetic-A' : null);
+});
+
+test('a rejected bootstrap profile clears the expired user without relying on a page reload', async () => {
+  const h = harness(false);
+  h.startBootstrap();
+  assert.equal(h.state.user.id, 1);
+  h.selected.removeItem('accessToken');
+  h.selected.removeItem('user');
+  h.state.profileResolvers[0](Promise.reject(new Error('Expired session')));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(h.state.user, null);
+});
+
 test('late 401 from an old account preserves the newer session and its push subscription', async () => {
   const localStorage = storage({ accessToken: 'synthetic-B', user: '{"id":2}', restauranteId: '202' });
   const sessionStorage = storage();

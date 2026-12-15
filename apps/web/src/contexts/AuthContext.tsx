@@ -69,9 +69,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         storage.setItem('user', JSON.stringify(refreshed));
         setUser(refreshed);
       })
-      .catch(() => undefined)
-      // A rejected profile request can clear this token in the 401 interceptor.
-      // The auth gate must still settle; otherwise protected routes remain on the spinner.
+      .catch(() => {
+        // A 401 can expire the cached identity without navigating away from the login form.
+        if (!readStoredToken()) setUser(null);
+      })
       .finally(() => { setLoading(false); });
   }, []);
 
