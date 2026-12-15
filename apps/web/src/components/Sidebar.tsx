@@ -171,13 +171,13 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
     setNavbarStyle(getNavbarStyle(userId));
 
     const handleStorageChange = (event: StorageEvent) => {
-      if (event.key !== NAVBAR_STYLE_STORAGE_KEY && event.key !== userStorageKey) return;
+      if (event.key !== userStorageKey) return;
       setNavbarStyle(normalizeNavbarStyle(event.newValue));
     };
 
     const handleNavbarStyleChange = (event: Event) => {
-      const customEvent = event as CustomEvent<NavbarStyle>;
-      setNavbarStyle(normalizeNavbarStyle(customEvent.detail));
+      const customEvent = event as CustomEvent<{ style: NavbarStyle; userId?: number | null }>;
+      if (customEvent.detail.userId === userId) setNavbarStyle(normalizeNavbarStyle(customEvent.detail.style));
     };
 
     window.addEventListener('storage', handleStorageChange);
@@ -192,12 +192,16 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!userId) return;
     let isMounted = true;
+    const token = localStorage.getItem('accessToken') ?? sessionStorage.getItem('accessToken');
+    const cachedStyle = localStorage.getItem(`${NAVBAR_STYLE_STORAGE_KEY}:${userId}`);
 
     const loadNavbarStyleFromServer = async () => {
       try {
         const response = await api.get('/v1/auth/navbar-style');
         const remoteStyle = normalizeNavbarStyle(response.data?.style);
-        if (!isMounted) return;
+        if (!isMounted || token !== (localStorage.getItem('accessToken') ?? sessionStorage.getItem('accessToken'))) return;
+        // A successful save on this device must not be overwritten by an older GET.
+        if (localStorage.getItem(`${NAVBAR_STYLE_STORAGE_KEY}:${userId}`) !== cachedStyle) return;
         setNavbarStyle(remoteStyle);
         persistNavbarStyle(remoteStyle, userId);
       } catch {

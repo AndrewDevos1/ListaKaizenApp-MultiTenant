@@ -177,18 +177,20 @@ export class AuthController {
   @UseGuards(AuthGuard('jwt'))
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Buscar estilo da navbar do usuário logado' })
-  getNavbarStyle(@CurrentUser('id') userId: number) {
-    return this.authService.getNavbarStyle(userId);
+  @Header('Cache-Control', 'no-store')
+  getNavbarStyle(@CurrentUser() user: any) {
+    return this.authService.getNavbarStyle(user);
   }
 
   @Put('navbar-style')
   @UseGuards(AuthGuard('jwt'))
   @ApiBearerAuth()
   @ApiOperation({ summary: 'Salvar estilo da navbar do usuário logado' })
+  @Header('Cache-Control', 'no-store')
   saveNavbarStyle(
-    @CurrentUser('id') userId: number,
+    @CurrentUser() user: any,
     @Body() dto: SaveNavbarStyleDto,
   ) {
-    return this.authService.saveNavbarStyle(userId, dto);
+    return this.authService.saveNavbarStyle(user, dto);
   }
 }
