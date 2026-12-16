@@ -8,3 +8,11 @@
   .alerta { animation: entrada .2s ease-out; }
 }
 @keyframes entrada { from { transform: translateY(-.5rem); } to { transform: none; } }
+.alerta a:global(.btn-primary) {
+  color: #fff;
+  --bs-btn-bg: #0b5ed7;
+  --bs-btn-border-color: #0b5ed7;
+  --bs-btn-hover-bg: #094ea8;
+}
+.alerta a:global(.btn-primary):hover { color: #fff; }
+:global([data-theme='dark']) .alerta :global(.btn-close) { filter: invert(1); opacity: .85; }

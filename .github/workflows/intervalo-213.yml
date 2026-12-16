@@ -79,4 +79,12 @@ jobs:
           trap 'kill "$web_pid" 2>/dev/null || true' EXIT
           curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:3034/login -o /dev/null
           cd apps/web
+          export INTERVALO_EVIDENCIAS=1
           node --test --test-concurrency=1 src/app/collaborator/ponto/{page,intervalo.browser}.test.mjs src/app/collaborator/dashboard/ponto-card.test.mjs src/components/IntervaloLembrete.test.mjs src/lib/{intervalo-alerta,push-subscription,push-worker}.test.mjs
+      - name: Guardar somente as quatro capturas sintéticas
+        uses: actions/upload-artifact@v4
+        with:
+          name: intervalo-desktop-mobile
+          path: apps/web/evidencias-intervalo/*-min-*.png
+          if-no-files-found: error
+          retention-days: 7

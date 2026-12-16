@@ -25,14 +25,16 @@ async function abrir(t, { mobile = false, assistido = false } = {}) {
       restauranteId: 5, modulos: { moduloPonto: true, moduloFuncionarios: true },
       ...(assistido ? { impersonating: true, impersonationSessionId: 15 } : {}) },
     registro: { id: 17, tipo: 'PAUSA', registradoEm: iso(inicio), dataOperacional: '2026-12-16', versao: 1 },
-    agora: inicio, sid: 'sessao-inicial', consultas: 0, escritas: [], expirada: false,
+    agora: inicio, sid: 'sessao-inicial', consultas: 0, falhas: 0, escritas: [], expirada: false,
   };
   const sessao = () => ({ id: estado.sid, minutos: 0, pessoal: null, global: 0, restaurante: null,
     origem: 'global', servidor: estado.agora, ultimaAtividade: estado.agora, aviso: null });
   await page.clock.setFixedTime(inicio);
   await page.addInitScript(dark => {
     localStorage.setItem('theme', dark ? 'dark' : 'light');
-    Object.defineProperty(Notification, 'permission', { get: () => 'denied' });
+    if (!Object.hasOwn(Notification, 'permission') || Notification.permission !== 'granted') {
+      Object.defineProperty(Notification, 'permission', { configurable: true, get: () => 'denied' });
+    }
   }, mobile);
   await context.route('**/*', async r => {
     const { origin: host, pathname: path } = new URL(r.request().url());
@@ -46,6 +48,10 @@ async function abrir(t, { mobile = false, assistido = false } = {}) {
     if (path.endsWith('/navbar-style')) return ok({ style: 'current' });
     if (path.endsWith('/ponto/status')) {
       estado.consultas++;
+      if (estado.falhas > 0) {
+        estado.falhas--;
+        return ok({ message: 'Indisponibilidade temporária' }, 503);
+      }
       return ok({ ultimoRegistro: estado.registro, registrosHoje: [estado.registro], jornadaEncerrada: false,
         tiposDisponiveis: estado.registro.tipo === 'PAUSA' ? ['RETORNO'] : ['SAIDA'] });
     }
@@ -105,6 +111,7 @@ for (const minutos of [15, 30]) {
     await page.getByText(/Aviso local ativo/).waitFor();
     assert.equal(await page.locator('section[aria-labelledby="intervalo-previsto-titulo"] time').getAttribute('datetime'), iso(due));
     assert.equal(await page.getByRole('button', { name: 'Ativar aviso local com app aberto' }).count(), 0);
+    assert.equal(await page.locator('#duracao-lembrete').inputValue(), String(minutos));
     await page.goto(origin + '/collaborator/listas/1');
     const input = page.locator('[data-estoque-input]').first();
     await input.fill('4');
@@ -114,6 +121,9 @@ for (const minutos of [15, 30]) {
     await tempo(due - 60000);
     await banner.getByText(/60s restantes/).waitFor();
     assert.match(await banner.textContent(), /Falta 1 minuto/);
+    if (process.env.INTERVALO_EVIDENCIAS === '1') await page.screenshot({
+      path: `evidencias-intervalo/${minutos}-min-aviso.png`, animations: 'disabled',
+    });
     assert.equal(await page.evaluate(() => document.documentElement.dataset.theme === 'dark'), mobile);
     if (mobile) assert.equal(await banner.evaluate(e => getComputedStyle(e).animationName), 'none');
     assert.ok(await input.evaluate(e => document.activeElement === e));
@@ -126,6 +136,23 @@ for (const minutos of [15, 30]) {
     assert.ok(estado.consultas > antes, 'revalida a pausa antes do modal');
     assert.equal(await modal.locator('time').getAttribute('datetime'), iso(due));
     assert.equal(await modal.count(), 1);
+    if (process.env.INTERVALO_EVIDENCIAS === '1') await page.screenshot({
+      path: `evidencias-intervalo/${minutos}-min-fim.png`, animations: 'disabled',
+    });
+    const contraste = await modal.getByRole('link', { name: 'Ir para Meu Ponto' }).evaluate(link => {
+      const luminancia = css => {
+        const [r, g, b] = css.match(/\d+/g).slice(0, 3).map(v => {
+          const c = Number(v) / 255;
+          return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const style = getComputedStyle(link);
+      const a = luminancia(style.color), b = luminancia(style.backgroundColor);
+      return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+    });
+    console.log(minutos, `min, contraste ${contraste.toFixed(2)}`);
+    assert.ok(contraste >= 4.5, `Contraste da ação principal: ${contraste.toFixed(2)}`);
     const box = await modal.locator('.modal-content').boundingBox();
     assert.ok(box.x >= 0 && box.x + box.width <= page.viewportSize().width);
     console.log(`${minutos} min — esperado ${iso(due)}, observado ${await modal.locator('time').textContent()} BRT em ${await page.evaluate(() => new Date().toISOString())}`);
@@ -134,11 +161,16 @@ for (const minutos of [15, 30]) {
     assert.ok(await modal.getByRole('button', { name: 'Entendi' }).evaluate(e => document.activeElement === e));
     await page.keyboard.press('Enter');
     await modal.waitFor({ state: 'hidden' });
+    await page.locator('[data-estoque-input]:focus').waitFor({ timeout: 1500 });
     assert.equal(await input.inputValue(), '4');
     assert.ok(await input.evaluate(e => document.activeElement === e));
     await page.goto(origin + ponto);
     await banner.getByText('Seu intervalo acabou').waitFor();
     await page.waitForTimeout(1100);
+    assert.equal(await modal.count(), 0);
+    await page.goto(origin + '/collaborator/listas/1');
+    await input.waitFor();
+    assert.equal(await input.inputValue(), '4', 'rascunho após visitar Meu Ponto e voltar');
     assert.equal(await modal.count(), 0);
     estado.registro.versao++;
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -209,4 +241,52 @@ test('o retorno em outro dispositivo cancela o aviso ao retomar a aba', async t 
   await visibilidade('visible');
   await page.getByText('Trabalhando', { exact: true }).waitFor();
   assert.equal(await banner.count() + await modal.count(), 0);
+});
+
+test('erro temporário na validação no vencimento é recuperado sem trocar de aba', async t => {
+  const { page, estado, agendar, tempo, modal } = await abrir(t);
+  const due = await agendar(15);
+  const antes = estado.consultas;
+  estado.falhas = 1;
+  const falha = page.waitForResponse(r => r.url().includes('/ponto/status') && r.status() === 503);
+  await tempo(due);
+  await falha;
+  assert.equal(await modal.count(), 0);
+  await modal.waitFor();
+  assert.equal(estado.consultas, antes + 2, 'repetiu apenas a consulta de status');
+  assert.equal(await modal.count(), 1);
+});
+
+test('ao migrar do aviso local para o agendamento, conserva 15 min após recarga', async t => {
+  const { page, agendar, tempo, modal, banner, estado } = await abrir(t);
+  const due = await agendar(15);
+  // Dispositivo e servidor simulados. Sem assinatura junto a um provedor externo.
+  await page.addInitScript(() => {
+    Object.defineProperty(Notification, 'permission', { configurable: true, get: () => 'granted' });
+    const endpoint = 'https://device.invalid/simulado';
+    const sub = { endpoint, toJSON: () => ({ endpoint, keys: { auth: 'fake', p256dh: 'fake' } }) };
+    navigator.serviceWorker.getRegistration = async () => ({ active: true, pushManager: { getSubscription: async () => sub } });
+  });
+  let confirmado = false;
+  const pedidos = [];
+  await page.route('**/push/subscription-status', r => r.fulfill({ json: { subscribed: true, id: 11 } }));
+  await page.route('**/ponto/intervalo/lembrete*', r => {
+    if (r.request().method() === 'POST') {
+      pedidos.push(r.request().postDataJSON());
+      confirmado = true;
+    }
+    return r.fulfill({ json: confirmado ? { id: 'sintetico', pausaId: 17, subscriptionId: 11, dueAt: iso(due),
+      expiresAt: iso(due + 120000), status: 'PENDENTE', serverNow: iso(estado.agora) } : null });
+  });
+  const dispositivo = page.waitForResponse(r => r.url().includes('push/subscription-status'));
+  await page.reload();
+  await dispositivo;
+  await page.getByText(/Aviso local ativo/).waitFor();
+  await page.getByRole('button', { name: 'Lembrar neste aparelho' }).click();
+  await page.getByText(/Lembrete confirmado/).waitFor();
+  assert.deepEqual(pedidos, [{ pausaId: 17, subscriptionId: 11, duracaoMinutos: 15 }]);
+  await tempo(due);
+  await banner.getByText(/horário confirmado pelo servidor/).waitFor();
+  await modal.waitFor();
+  assert.equal(await modal.count(), 1);
 });

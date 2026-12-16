@@ -38,8 +38,9 @@ export default function IntervaloLembreteBanner() {
       const pedido = ++revisao;
       setReconciliado(null);
       if (!online || document.visibilityState !== 'visible') return;
-      void carregar().then(ok => {
-        if (ok && revisao === pedido && document.visibilityState === 'visible') setReconciliado(etapa);
+      const vigente = () => revisao === pedido && document.visibilityState === 'visible';
+      void carregar(false, etapa ? vigente : undefined).then(ok => {
+        if (ok && vigente()) setReconciliado(etapa);
       });
     };
     if (etapa) atualizar();
