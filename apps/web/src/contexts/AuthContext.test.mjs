@@ -275,3 +275,19 @@ test('aba personificada e contagem em andamento não escrevem pela conta aberta 
   localStorage.setItem('sessao', JSON.stringify({ id: 'sessao-2' }));
   assert.throws(send, /conta mudou/);
 });
+
+test('duas respostas 401 do mesmo acesso causam uma única saída', async () => {
+  const localStorage = storage({ accessToken: 'sintetico', user: '{"id":9}' });
+  const sessionStorage = storage();
+  let reject, cleanups = 0, redirects = 0;
+  const window = { location: { pathname: '/collaborator/listas/1', set href(v) { assert.equal(v, '/login'); redirects++; } } };
+  const client = { interceptors: { request: { use() {} }, response: { use(_ok, fail) { reject = fail; } } } };
+  load('lib/api.ts', {
+    axios: { create: () => client }, './impersonation-context': load('lib/impersonation-context.ts'),
+    './push-subscription': { ...pushModule, clearPushSubscription: async () => { cleanups++; return true; } },
+  }, { localStorage, sessionStorage, window, process: { env: {} } });
+  const stale = { response: { status: 401 }, config: { headers: { Authorization: 'Bearer sintetico' } } };
+  await Promise.all([assert.rejects(reject(stale)), assert.rejects(reject(stale))]);
+  assert.equal(cleanups, 1);
+  assert.equal(redirects, 1);
+});

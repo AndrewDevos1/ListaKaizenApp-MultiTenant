@@ -100,8 +100,15 @@ export async function verificarNavegador(db: PrismaClient, user: Usuario, other:
     const newId = await enter(desktop, user, config, 'curta');
     await desktop.locator('#pessoal').waitFor();
     await db.sessaoAcesso.update({ where: { id: newId }, data: { criadaEm: new Date(Date.now() - 61000) } });
-    await p.evaluate(() => window.dispatchEvent(new Event('online')));
-    await p.waitForURL(host + '/login');
+    const navigations: string[] = [];
+    p.on('request', r => { if (r.isNavigationRequest()) navigations.push(new URL(r.url()).pathname); });
+    await Promise.all([
+      p.waitForURL(host + '/login'),
+      p.evaluate(() => window.dispatchEvent(new Event('online'))),
+    ]);
+    await p.locator('#email').waitFor();
+    expect(navigations).toEqual(['/login']);
+    expect(await p.evaluate(() => localStorage.getItem('accessToken'))).toBeNull();
     await enter(p, user, path);
     await p.locator(input).waitFor();
     expect(await p.locator(input).inputValue()).toBe('4');

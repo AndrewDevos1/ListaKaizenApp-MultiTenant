@@ -60,13 +60,17 @@ export default function SessionMonitor() {
       if (Date.now() >= sendAt) tick();
     }
     function check() {
+      // Ocultar a página também ocorre ao navegar para o login após um 401.
+      if (document.hidden) return;
+      checkAt = 0;
+      tick();
+    }
+    function restore(event: PageTransitionEvent) {
+      if (!event.persisted) return;
       if (currentSession()?.id !== id) {
         window.dispatchEvent(new Event('kaizen-guardar'));
         window.location.replace('/');
-        return;
-      }
-      checkAt = 0;
-      tick();
+      } else check();
     }
     function storage(event: StorageEvent) {
       if (event.key !== 'sessao' && event.key !== 'accessToken' && event.key !== null) return;
@@ -79,7 +83,7 @@ export default function SessionMonitor() {
     events.forEach(name => document.addEventListener(name, activity, { capture: true, passive: true }));
     document.addEventListener('visibilitychange', check);
     window.addEventListener('online', check);
-    window.addEventListener('pageshow', check);
+    window.addEventListener('pageshow', restore);
     window.addEventListener('storage', storage);
     window.addEventListener('kaizen-sessao', tick);
     const timer = window.setInterval(tick, 1000);
@@ -91,7 +95,7 @@ export default function SessionMonitor() {
       events.forEach(name => document.removeEventListener(name, activity, true));
       window.removeEventListener('storage', storage);
       window.removeEventListener('online', check);
-      window.removeEventListener('pageshow', check);
+      window.removeEventListener('pageshow', restore);
       window.removeEventListener('kaizen-sessao', tick);
       document.removeEventListener('visibilitychange', check);
     };

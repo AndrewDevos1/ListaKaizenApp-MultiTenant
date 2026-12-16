@@ -110,7 +110,8 @@ api.interceptors.response.use((response) => response, async (error) => {
     const rejectedAuthorization = error.config?.headers?.Authorization ?? error.config?.headers?.authorization;
     const currentToken = localStorage.getItem('accessToken') ?? sessionStorage.getItem('accessToken');
     // A delayed rejection from account A must not clear account B's newer session.
-    if (currentToken && rejectedAuthorization !== `Bearer ${currentToken}`) {
+    // Só a primeira recusa da credencial atual pode iniciar a navegação.
+    if ((!currentToken && rejectedAuthorization) || (currentToken && rejectedAuthorization !== `Bearer ${currentToken}`)) {
       return Promise.reject(error);
     }
     let actorId = 0;
