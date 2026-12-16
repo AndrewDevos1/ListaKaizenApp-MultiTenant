@@ -78,7 +78,7 @@ jobs:
           NEXT_TELEMETRY_DISABLED: '1'
         run: |
           export CFT_BROWSER_EXECUTABLE="$(command -v google-chrome)"
-          node --test --test-concurrency=1 apps/web/src/app/admin/ponto/page.ui.test.mjs
+          node --test --test-concurrency=1 apps/web/src/app/admin/ponto/page.ui.test.mjs apps/web/src/app/collaborator/ponto/page.test.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: dashboard-ponto-200

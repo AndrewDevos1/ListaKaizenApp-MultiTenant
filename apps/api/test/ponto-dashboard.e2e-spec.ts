@@ -103,7 +103,7 @@ describeDb('Dashboard do Ponto #200', () => {
     const db = new PrismaClient({ log: [{ level: 'query', emit: 'event' }] });
     const servico = new EspelhoService(db as unknown as PrismaService);
     const consultas: string[] = [];
-    db.$on('query', e => consultas.push(e.query));
+    db.$on('query', e => consultas.push(e.query.trimStart()));
     const medir = async (id: number) => {
       consultas.length = 0;
       await servico.dashboardRh(id);
