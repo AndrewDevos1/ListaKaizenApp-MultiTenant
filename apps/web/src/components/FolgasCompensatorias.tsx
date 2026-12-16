@@ -118,7 +118,7 @@ function Painel({ gestor = false, aoDecidir }: Props) {
       else await api.post(base, { data, assinatura: previa?.assinatura });
       setData('');
       atualizar(mensagem);
-      aoDecidir?.();
+      if (caminho?.endsWith('/estornar') || caminho?.endsWith('/efetivar')) aoDecidir?.();
     } catch (e) {
       setPrevia(null);
       setErro(getApiErrorMessage(e, 'Não foi possível concluir. Atualize os pedidos antes de tentar novamente.'));

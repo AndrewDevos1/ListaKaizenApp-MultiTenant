@@ -95,10 +95,8 @@ export class FolgasService implements OnApplicationBootstrap, OnModuleDestroy {
     if (!await db.usuario.findFirst({ where: { id: usuarioId, restauranteId, role: 'COLLABORATOR', ativo: true }, select: { id: true } })) {
       throw new ConflictException('Colaborador sem vínculo ativo no restaurante.');
     }
-    // Em uma retomada tardia, o turno ainda sem folga poderia aparecer também como dívida.
-    const { dias, acumulado } = await this.espelho.consultar(restauranteId, usuarioId, data.slice(0, 7), {
-      db, comAcumulado: true, ate: efetivar ? adicionarDias(data, -1) : undefined,
-    });
+    const mes = data.slice(0, 7), atual = hoje().slice(0, 7);
+    const { dias, acumulado } = await this.espelho.consultar(restauranteId, usuarioId, mes, { db, comAcumulado: true });
     const dia = dias.find(d => d.data === data);
     if (!acumulado) throw new ConflictException('Defina a admissão no espelho de ponto.');
     if (!dia || dia.foraDoVinculo) throw new ConflictException('Data fora do vínculo.');
@@ -117,6 +115,14 @@ export class FolgasService implements OnApplicationBootstrap, OnModuleDestroy {
       throw new ConflictException('A jornada mudou. O colaborador precisa confirmar um novo pedido.');
     }
     const fim = dia.overnight ? adicionarDias(data, 1) : data;
+    if (dia.overnight) {
+      const seguintes = await db.registroPonto.findMany({
+        where: { ...chave, dataOperacional: dataUtc(fim), removidoEm: null }, select: { registradoEm: true },
+      });
+      if (seguintes.some(b => instanteLocal(b.registradoEm).hora < saida)) {
+        throw new ConflictException('Há batida no trecho do turno após a meia-noite.');
+      }
+    }
     const vizinhos = await db.pedidoFolga.findMany({
       where: { ...chave, situacao: { in: ativas }, ...(pedido && { id: { not: pedido.id } }),
         data: { gte: dataUtc(adicionarDias(data, -1)), lte: dataUtc(fim) } },
@@ -132,7 +138,15 @@ export class FolgasService implements OnApplicationBootstrap, OnModuleDestroy {
       select: { inicio: true, fim: true, horaInicio: true, horaFim: true },
     });
     if (atestados.some(a => sobrepoeAtestado(a, data, entrada, saida))) throw new ConflictException('Há um atestado para esse turno.');
-    const saldo = await this.resumo(db, restauranteId, usuarioId, acumulado, pedido?.id);
+    // Uma nova tentativa pode ocorrer depois da saída ou em outra competência.
+    // Simula só a retirada da carga do turno. Preserva ajustes do dia e débitos posteriores.
+    const posicao = mes < atual
+      ? (await this.espelho.consultar(restauranteId, usuarioId, atual, { db, comAcumulado: true })).acumulado
+      : acumulado;
+    const projetado = efetivar && posicao?.saldoMinutos != null
+      ? { ...posicao, saldoMinutos: posicao.saldoMinutos - (dia.saldoOperacionalMinutos ?? 0) + dia.minutosBancoHoras }
+      : posicao;
+    const saldo = await this.resumo(db, restauranteId, usuarioId, projetado, pedido?.id);
     const cargaMinutos = dia.minutosPrevistos;
     const depois = conferirCarga(saldo, cargaMinutos);
     return { data, entrada, saida, intervaloMinutos: dia.intervaloPrevistoMinutos ?? 0, cargaMinutos, assinatura, saldo, depois };

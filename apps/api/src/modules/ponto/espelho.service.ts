@@ -140,8 +140,8 @@ export class EspelhoService {
   }
 
   async consultar(restauranteId: number, usuarioId: number, competencia: string, {
-    comAcumulado = false, db = this.prisma, ate,
-  }: { comAcumulado?: boolean; db?: Prisma.TransactionClient; ate?: string } = {}) {
+    comAcumulado = false, db = this.prisma,
+  }: { comAcumulado?: boolean; db?: Prisma.TransactionClient } = {}) {
     const { inicio, fim } = competenciaMes(competencia);
     // Só consultas individuais de saldo precisam estender a leitura até a admissão.
     // O intervalo do lembrete e o resumo de equipe mantêm o recorte mensal.
@@ -153,7 +153,7 @@ export class EspelhoService {
     const desde = admissao && admissao < primeiraSemana ? admissao : primeiraSemana;
     const [registros, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, periodos] =
       await this.consultarDados(restauranteId, usuarioId, desde, dataUtc(domingo(dataIso(fim))), vinculos, db);
-    return this.apurarEspelho(competencia, registros, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, periodos[0], comAcumulado, ate);
+    return this.apurarEspelho(competencia, registros, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, periodos[0], comAcumulado);
   }
 
   async intervaloDaPausa(restauranteId: number, usuarioId: number, pausa: Pick<RegistroEspelho, 'id' | 'tipo' | 'dataOperacional'>, duracaoMinutos?: number) {
@@ -182,7 +182,7 @@ export class EspelhoService {
     ]);
   }
 
-  private apurarEspelho(competencia: string, registros: RegistroEspelho[], escalas: EscalaComDias[], atribuicoes: AtribuicaoComDias[], excecoes: ExcecaoEspelho[], atestados: AtestadoEspelho[], ausencias: AusenciaEspelho[], bancoHoras: BancoHorasEspelho[], vinculo?: VinculoPonto, comAcumulado = false, ate?: string) {
+  private apurarEspelho(competencia: string, registros: RegistroEspelho[], escalas: EscalaComDias[], atribuicoes: AtribuicaoComDias[], excecoes: ExcecaoEspelho[], atestados: AtestadoEspelho[], ausencias: AusenciaEspelho[], bancoHoras: BancoHorasEspelho[], vinculo?: VinculoPonto, comAcumulado = false) {
     const { inicio, fim } = competenciaMes(competencia);
     const agora = instanteLocal(new Date(Date.now()));
     const porDia = agruparRegistros(registros);
@@ -194,7 +194,7 @@ export class EspelhoService {
       competencia, vinculo: descreverVinculo(vinculo), dias,
       semanas: apurarSemanas(periodo, agora.data), totais: totalizar(dias),
       ...(comAcumulado && {
-        acumulado: calcularAcumulado(vinculo, dataIso(fim), ate && ate < agora.data ? ate : agora.data, periodo, apurarDia),
+        acumulado: calcularAcumulado(vinculo, dataIso(fim), agora.data, periodo, apurarDia),
       }),
     };
   }

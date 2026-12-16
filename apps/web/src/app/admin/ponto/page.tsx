@@ -312,7 +312,9 @@ export default function AdminPontoPage() {
       {ok && <Alert variant="success">{ok}</Alert>}
       <FolgasCompensatorias gestor aoDecidir={() => {
         setRevisaoEspelho(v => v + 1);
-        void carregar();
+        void api.get<Lancamento[]>('/v1/admin/banco-horas/lancamentos')
+          .then(({ data }) => setLancamentos(data))
+          .catch(() => setErro('Atualize a página para conferir os lançamentos.'));
       }} />
       <Card id="espelho" className="mb-3">
         <Card.Body>

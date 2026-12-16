@@ -1062,6 +1062,37 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
       await put(token, col + '/' + pendente + '/retirar').expect(200);
     });
 
+    it('na retomada, respeita ajustes do dia e preserva batidas posteriores à efetivação', async () => {
+      const { u, token, admin, consultar, solicitar, pedido, aprovar, servico, configurar } = await preparar('B4 Retomada');
+      const id = await solicitar();
+      await aprovar(id).expect(200);
+      const ajuste = (minutosDelta: number) => post(admin, '/admin/banco-horas/lancamentos', {
+        usuarioId: u.id, dataReferencia: data, tipo: 'AJUSTE_MANUAL', minutosDelta, ...motivo,
+      }).expect(201);
+      await ajuste(-76);
+      mover('2026-11-30T03:01:00Z');
+      await servico.processarVencidas();
+      expect((await consultar()).pedidos[0]).toMatchObject({ situacao: 'REVISAO', debitoId: null });
+      await ajuste(76);
+      await configurar(false).expect(200);
+      await put(admin, pedido(id) + '/efetivar').expect(200);
+      await batida(token, '2026-11-30T21:00:00Z', { tipo: 'ENTRADA' }).expect(201);
+      await batida(token, '2026-11-30T22:00:00Z', { tipo: 'SAIDA' }).expect(201);
+      expect((await consultar()).saldo.disponivel).toBe(135);
+      const antes = await dbBatidas(u.id);
+      await put(admin, pedido(id) + '/estornar', motivo).expect(200);
+      expect((await consultar()).saldo.disponivel).toBe(540);
+      expect(await dbBatidas(u.id)).toEqual(antes);
+    });
+
+    it('recupera uma aprovação atrasada sem descontar a jornada duas vezes', async () => {
+      const { consultar, solicitar, aprovar, servico } = await preparar('B4 Virada');
+      await aprovar(await solicitar()).expect(200);
+      mover('2026-12-01T04:05:00Z');
+      await servico.processarVencidas();
+      expect((await consultar()).saldo).toMatchObject({ apurado: 75, reservado: 0, disponivel: 75 });
+    });
+
     it('revalida vínculo, jornada, atestado e saldo e encaminha mudança para revisão', async () => {
       const { t, u, token, admin, consultar, previa, solicitar, pedido, aprovar, servico, vinculo, turno } = await preparar('B4 Escala');
       await put(admin, vinculo, { admissao: '2026-11-29', encerramento: '2026-12-04', versao: 1 }).expect(200);
