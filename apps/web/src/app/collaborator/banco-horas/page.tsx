@@ -7,7 +7,7 @@ import api from '@/lib/api';
 import { dataBR } from '@/lib/formatar';
 
 type Lancamento = { id: number; tipo: string; minutosDelta: number; dataReferencia: string; motivo: string };
-type Semana = { inicio: string; fim: string; foraDoVinculo?: boolean; pendente?: boolean; minutosPrevistos: number | null; minutosRealizados: number; minutosAbonados: number; minutosBancoHoras: number; saldoOperacionalMinutos: number | null };
+type Semana = { inicio: string; fim: string; foraDoVinculo?: boolean; pendente?: boolean; diasPendentes?: number; minutosPrevistos: number | null; minutosRealizados: number; minutosAbonados: number; minutosBancoHoras: number; saldoOperacionalMinutos: number | null };
 type Resposta = { competencia: string; lancamentos: Lancamento[]; minutosMes: number; minutosTotalLancado: number; semanas?: Semana[] };
 
 const horas = (v: number) => `${v < 0 ? '-' : '+'}${String(Math.floor(Math.abs(v) / 60)).padStart(2, '0')}:${String(Math.abs(v) % 60).padStart(2, '0')}`;
@@ -49,7 +49,7 @@ export default function BancoHorasColaboradorPage() {
               <span>Total lançado (todos os meses): <strong>{horas(dados.minutosTotalLancado)}</strong></span>
             </div>
             {!!dados.semanas?.length && <Table responsive hover size="sm" className="mb-4">
-              <caption>De segunda a domingo, conforme a jornada vigente em cada dia do vínculo.</caption>
+              <caption>De segunda a domingo, conforme a jornada vigente em cada dia do vínculo. O saldo soma os dias apurados, incluindo tolerâncias e ajustes.</caption>
               <thead><tr><th>Semana</th><th>Previsto</th><th>Realizado</th><th>Abono</th><th>Saldo</th></tr></thead>
               <tbody>
                 {dados.semanas.map((semana) => (
@@ -60,7 +60,8 @@ export default function BancoHorasColaboradorPage() {
                     <td>{horas(semana.minutosAbonados)}</td>
                     <td>{semana.foraDoVinculo ? 'Fora do vínculo'
                       : semana.saldoOperacionalMinutos !== null ? horas(semana.saldoOperacionalMinutos)
-                      : semana.pendente === false ? 'Não apurável' : 'Pendente'}</td>
+                      : semana.diasPendentes ? 'Pendente · batidas incompletas'
+                      : semana.pendente === false ? 'Não apurável' : 'Aguardando fim da semana'}</td>
                   </tr>
                 ))}
               </tbody>

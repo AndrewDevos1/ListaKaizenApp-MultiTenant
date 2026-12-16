@@ -22,6 +22,7 @@ type Dia = {
   classificacao: { tipo: 'FALTA' | 'FOLGA'; motivo?: string | null } | null;
   lancamentos: Lancamento[];
   pendente: boolean;
+  aguardandoJornada?: boolean;
   saldoOperacionalMinutos: number | null;
 };
 type Espelho = {
@@ -53,21 +54,25 @@ function horaBatida(iso: string, dataOperacional: string) {
 }
 
 function situacao(dia: Dia) {
+  if (dia.foraDoVinculo) return '—';
+  if (dia.pendente) return 'BATIDAS INCOMPLETAS';
   if (dia.classificacao) return dia.classificacao.tipo;
   if (dia.minutosAbonados > 0) return 'ATESTADO APROVADO';
-  if (dia.pendente) return 'PENDENTE';
   if (dia.batidas.length > 0) return 'FECHADO';
+  if (dia.minutosPrevistos === 0) return 'FOLGA';
+  if (dia.aguardandoJornada && dia.minutosPrevistos) return 'PREVISTO';
+  if (dia.minutosPrevistos && dia.saldoOperacionalMinutos !== null) return 'SEM BATIDAS';
   if (dia.lancamentos.length > 0) return 'AJUSTE';
   return '—';
 }
 
 const dicas = {
-  Previsto: 'Tempo de trabalho definido na escala do dia, já descontado o intervalo previsto. “Sem referência” indica que não há uma escala para comparar.',
+  Previsto: 'Tempo de trabalho definido na escala do dia, já descontado o intervalo previsto. Em folga, a carga é zero. “Sem referência” indica que falta uma escala para comparar.',
   Realizado: 'Tempo trabalhado entre as batidas, sem contar os intervalos. Cada período é arredondado para o minuto mais próximo.',
-  Abonado: 'Tempo de ausência coberto por atestado aprovado. Conta a favor do saldo até completar as horas previstas.',
+  Abonado: 'Tempo de ausência coberto por atestado aprovado. Cobre apenas o tempo previsto que ficou sem trabalho, sem contar duas vezes o mesmo período.',
   Banco: 'Créditos e débitos lançados pelo administrador para esta data. Aqui aparece só o ajuste do dia.',
-  Saldo: 'Realizado + abono + ajustes − previsto, com a tolerância da escala. Positivo indica horas a mais e negativo, a menos. O valor não entra automaticamente no banco.',
-  Status: 'Fechado indica que a saída foi registrada, mesmo que o saldo seja negativo. Pendente indica que faltam batidas para concluir a jornada.',
+  Saldo: 'Do realizado com abono, descontamos o previsto. Aplicamos a tolerância e somamos os ajustes. Positivo indica horas a mais e negativo, a menos. O valor não entra automaticamente no banco.',
+  Status: 'Fechado indica que a saída foi registrada, mesmo que o saldo seja negativo. Sem batidas, a diferença aparece ao fim do turno e não registra falta. Batidas incompletas deixam o saldo pendente.',
 };
 
 function CabecalhoEspelho() {
@@ -153,7 +158,9 @@ export default function EspelhoPontoPage() {
                   <td>{horas(dia.minutosRealizados)}</td>
                   <td>{horas(dia.minutosAbonados)}</td>
                   <td>{horas(dia.minutosBancoHoras)}</td>
-                  <td>{dia.saldoOperacionalMinutos === null ? 'Não apurável' : horas(dia.saldoOperacionalMinutos)}</td>
+                  <td>{dia.pendente ? 'Pendente'
+                    : dia.aguardandoJornada ? '—'
+                    : dia.saldoOperacionalMinutos === null ? 'Não apurável' : horas(dia.saldoOperacionalMinutos)}</td>
                   <td>{situacao(dia)}</td>
                 </tr>)}
               </tbody>
@@ -163,11 +170,12 @@ export default function EspelhoPontoPage() {
               <span>Previsto: <strong>{espelho.totais.minutosPrevistos === null ? 'Sem referência' : horas(espelho.totais.minutosPrevistos)}</strong></span>
               <span>Abonado: <strong>{horas(espelho.totais.minutosAbonados)}</strong></span>
               <span>Ajustes do banco: <strong>{horas(espelho.totais.minutosBancoHoras)}</strong></span>
-              <span>Saldo operacional: <strong>{espelho.totais.saldoOperacionalMinutos === null ? 'Não apurável' : horas(espelho.totais.saldoOperacionalMinutos)}</strong></span>
+              <span>Saldo operacional: <strong>{espelho.totais.diasPendentes > 0 ? 'Pendente'
+                : espelho.totais.saldoOperacionalMinutos === null ? 'Não apurável' : horas(espelho.totais.saldoOperacionalMinutos)}</strong></span>
             </div>
             <p className="text-muted mt-3 mb-0">
               As batidas após a meia-noite permanecem vinculadas à data da entrada. Horários em Brasília.
-              Os ajustes de banco de horas são exibidos somente quando registrados.
+              {' '}O total considera os turnos já apurados. Sem batidas, a diferença aparece ao fim do turno e não gera falta automática.
             </p>
           </>
         )}
