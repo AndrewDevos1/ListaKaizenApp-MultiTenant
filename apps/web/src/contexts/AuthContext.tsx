@@ -59,18 +59,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    setUser(storedUser);
+    // Exibir o nome do restaurante só após confirmar o perfil desta sessão.
+    setUser({ ...storedUser, restaurante: null });
     void api.get<AuthUser>('/v1/auth/profile')
       .then(({ data }) => {
         if (readStoredToken() !== token) return;
-        const refreshed = { ...storedUser, ...data };
+        const refreshed = { ...storedUser, ...data, restaurante: data.restaurante ?? null };
         const storage = localStorage.getItem('user') ? localStorage : sessionStorage;
         storage.setItem('user', JSON.stringify(refreshed));
         setUser(refreshed);
       })
-      .catch(() => undefined)
-      // A rejected profile request can clear this token in the 401 interceptor.
-      // The auth gate must still settle; otherwise protected routes remain on the spinner.
+      .catch(() => {
+        // A 401 can expire the cached identity without navigating away from the login form.
+        if (!readStoredToken()) setUser(null);
+      })
       .finally(() => { setLoading(false); });
   }, []);
 
@@ -176,7 +178,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           nome: data.nome ?? prev.nome,
           email: data.email ?? prev.email,
           role: data.role ?? prev.role,
-          restauranteId: data.restauranteId ?? prev.restauranteId,
+          restauranteId: data.restauranteId === undefined ? prev.restauranteId : data.restauranteId,
+          restaurante: data.restaurante ?? null,
           avatarUrl: data.avatarUrl ?? prev.avatarUrl,
           modulos: data.modulos ?? prev.modulos,
         };

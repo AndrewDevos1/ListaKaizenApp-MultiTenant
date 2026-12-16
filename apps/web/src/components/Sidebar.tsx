@@ -5,7 +5,7 @@ import ImpersonationBanner from './ImpersonationBanner';
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import {
   FaMapMarkerAlt,
@@ -38,7 +38,7 @@ import {
   FaArchive,
   FaChartBar,
 } from 'react-icons/fa';
-import { UserRole } from 'shared';
+import { UserRole, type AuthUser } from 'shared';
 import styles from './Sidebar.module.css';
 import Breadcrumbs from './Breadcrumbs';
 import NotificationBell from './NotificationBell';
@@ -51,6 +51,7 @@ import {
   normalizeNavbarStyle,
 } from '@/lib/navbarStyle';
 import api from '@/lib/api';
+import { resolveSidebarRestauranteId } from '@/lib/impersonation-context';
 
 interface MenuItem {
   key?: string;
@@ -103,9 +104,41 @@ function normalizeNavbarCustomization(raw: unknown): NavbarCustomizationState {
   return base;
 }
 
+function useRestaurantName(user: AuthUser | null, pathname: string) {
+  const selected = useSearchParams().get('restauranteId');
+  const global = user?.role === UserRole.SUPER_ADMIN;
+  const stored = global && selected === null && typeof window !== 'undefined'
+    ? sessionStorage.getItem('restauranteId') : null;
+  const id = global ? resolveSidebarRestauranteId(pathname, selected, stored) : null;
+  const [restaurant, setRestaurant] = useState<AuthUser['restaurante']>(null);
+
+  useEffect(() => {
+    setRestaurant(null);
+    if (!id) return;
+    const request = new AbortController();
+    api.get<{ id: number; nome: string }>(`/restaurantes/${id}`, { signal: request.signal })
+      .then(({ data }) => {
+        if (!request.signal.aborted && data.id === id) setRestaurant({ id, nome: data.nome });
+      })
+      .catch(() => { /* Mantém o título neutro se a consulta falhar. */ });
+    return () => request.abort();
+  }, [id, user?.id]);
+
+  if (global && !id) return 'Gestão Kaizen';
+  const active = global ? restaurant : user?.restaurante;
+  const expected = global ? id : user?.restauranteId;
+  return expected && active?.id === expected && active.nome?.trim() ? active.nome.trim() : 'Restaurante';
+}
+
 export default function Sidebar({ children }: { children: React.ReactNode }) {
   const { user, logout, isSuperAdmin, refreshUser } = useAuth();
   const pathname = usePathname();
+  const restaurantName = useRestaurantName(user, pathname);
+  useEffect(() => {
+    const previous = document.title;
+    document.title = restaurantName === 'Gestão Kaizen' ? restaurantName : `${restaurantName} | Gestão Kaizen`;
+    return () => { document.title = previous; };
+  }, [restaurantName, pathname]);
   const userId = user?.id;
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isToggled, setIsToggled] = useState(false);
@@ -859,10 +892,12 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
     <div
       className={`${styles.wrapper} ${isMenuCollapsed ? styles.collapsed : ''} ${isToggled ? styles.toggled : ''}`}
       data-navbar-style={navbarStyle}
+      data-assisted={user.impersonating || undefined}
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
     >
+      <ImpersonationBanner restaurante={restaurantName} />
       {/* Overlay for mobile */}
       <div className={styles.overlay} onClick={closeMobileMenu} />
 
@@ -870,7 +905,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
       <nav id="kaizen-sidebar-navigation" className={styles.sidebarWrapper} onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
         {/* Header */}
         <div className={styles.sidebarHeader}>
-          <h1>Kaizen</h1>
+          <h1 title={restaurantName}>{restaurantName}</h1>
           <div className={styles.sidebarHeaderActions}>
             <NotificationBell inactive={isSuperAdmin} />
             <button
@@ -1192,7 +1227,6 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
 
       {/* Page Content Wrapper */}
       <div className={styles.pageContentWrapper}>
-        <ImpersonationBanner />
         <Breadcrumbs />
         {children}
       </div>

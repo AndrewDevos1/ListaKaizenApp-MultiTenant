@@ -6,6 +6,7 @@ export interface AuthUser {
   email: string;
   role: UserRole;
   restauranteId: number | null;
+  restaurante?: Pick<Restaurante, 'id' | 'nome'> | null;
   avatarUrl?: string | null;
   impersonating?: boolean;
   impersonationSessionId?: number;
