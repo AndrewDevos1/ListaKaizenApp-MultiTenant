@@ -168,6 +168,7 @@ model Restaurante {
   escalasTrabalho                     EscalaTrabalho[]
   modelosJornada                      ModeloJornada[]
   atribuicoesJornada                  AtribuicaoJornada[]
+  vinculosPonto                       VinculoPonto[]
   lotesAtribuicaoJornada              LoteAtribuicaoJornada[]
   jornadaExcecoes                     JornadaExcecao[]
   lancamentosBancoHoras               LancamentoBancoHoras[]
@@ -296,6 +297,7 @@ model Usuario {
   escalasTrabalhoCriadas              EscalaTrabalho[]                     @relation("EscalaTrabalhoCriadaPor")
   modelosJornadaCriados               ModeloJornada[]                      @relation("ModeloJornadaCriadoPor")
   atribuicoesJornada                  AtribuicaoJornada[]
+  vinculosPonto                       VinculoPonto[]
   atribuicoesJornadaCriadas           AtribuicaoJornada[]                  @relation("AtribuicaoJornadaCriadaPor")
   jornadaExcecoes                     JornadaExcecao[]
   jornadaExcecoesCriadas              JornadaExcecao[]                     @relation("JornadaExcecaoCriadaPor")
@@ -361,6 +363,20 @@ model CorrecaoPonto {
 
   @@index([restauranteId, registroPontoId])
   @@map("correcoes_ponto")
+}
+
+/// Limites inclusivos de apuração por data operacional. Ausência preserva o histórico.
+model VinculoPonto {
+  restauranteId Int         @map("restaurante_id")
+  usuarioId     Int         @map("usuario_id")
+  admissao      DateTime    @db.Date
+  encerramento  DateTime?   @db.Date
+  versao        Int         @default(1)
+  usuario       Usuario     @relation(fields: [usuarioId], references: [id])
+  restaurante   Restaurante @relation(fields: [restauranteId], references: [id])
+
+  @@id([restauranteId, usuarioId])
+  @@map("vinculos_ponto")
 }
 
 model EscalaTrabalho {

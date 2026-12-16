@@ -742,4 +742,75 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
       return { http: '403/403/200', efeito: 'flags independentes; 0 atestados criados' };
     });
   });
+
+  it('B1 limita a semana à admissão e ao último dia, inclusive na virada da noite', async () => {
+    const { u, token } = await colaborador('B1 Noturno', A.id);
+    const caminho = '/admin/espelho-ponto/vinculo/' + u.id;
+    const dados = { admissao: '2026-11-04', encerramento: '2026-11-06', versao: 0 };
+    const dias = [1, 2, 3, 4, 5, 6].map(diaSemana => ({
+      diaSemana, trabalha: true, entradaPrevista: '17:45', saidaPrevista: '01:00',
+      modalidadeIntervalo: 'HORARIO_PLANEJADO', intervaloInicio: '23:45', intervaloFim: '00:15',
+    }));
+    const modelo = await post(adminA, '/admin/modelos-jornada', { nome: 'B1 noite', dias }).expect(201);
+    await post(adminA, '/admin/modelos-jornada/atribuicoes', {
+      modeloId: modelo.body.id, usuarioIds: [u.id], vigenciaInicio: '2026-11-01', chaveIdempotencia: 'b1-' + u.id,
+    }).expect(201);
+    const href = '/admin/espelho-ponto?competencia=2026-11&usuarioId=' + u.id;
+    expect((await get(adminA, href).expect(200)).body.vinculo).toBeNull();
+    for (const d of [4, 5, 6]) {
+      await batida(token, '2026-11-0' + d + 'T20:45:00Z', { tipo: 'ENTRADA' }).expect(201);
+      await batida(token, '2026-11-0' + (d + 1) + 'T02:45:00Z', { tipo: 'PAUSA' }).expect(201);
+      await batida(token, '2026-11-0' + (d + 1) + 'T03:15:00Z', { tipo: 'RETORNO' }).expect(201);
+      await batida(token, '2026-11-0' + (d + 1) + 'T04:00:00Z', { tipo: 'SAIDA' }).expect(201);
+    }
+    const batidas = await dbBatidas(u.id);
+    expect(batidas).toHaveLength(12);
+    await put(adminA, caminho, dados).expect(200);
+    const semanaAberta = (await get(token, '/collaborator/banco-horas?competencia=2026-11').expect(200)).body.semanas[1];
+    expect(semanaAberta).toMatchObject({ pendente: true, saldoOperacionalMinutos: null });
+    mover('2026-11-09T12:00:00Z');
+    const rh = (await get(adminA, href).expect(200)).body;
+    const proprio = (await get(token, '/collaborator/espelho-ponto?competencia=2026-11').expect(200)).body;
+    const banco = (await get(token, '/collaborator/banco-horas?competencia=2026-11').expect(200)).body;
+    const esperado = { minutosPrevistos: 1215, minutosRealizados: 1215, saldoOperacionalMinutos: 0 };
+    expect(rh.vinculo).toEqual({ ...dados, versao: 1 });
+    expect(rh.totais).toMatchObject(esperado);
+    expect(proprio.totais).toEqual(rh.totais);
+    expect(proprio.dias[1]).toMatchObject({ foraDoVinculo: true, saldoOperacionalMinutos: null });
+    expect(proprio.dias[5]).toMatchObject({ foraDoVinculo: false, minutosRealizados: 405, overnight: true });
+    expect(proprio.dias[6]).toMatchObject({ foraDoVinculo: true, minutosPrevistos: null, batidas: [] });
+    expect(banco.semanas[1]).toMatchObject({ ...esperado, inicio: '2026-11-02', fim: '2026-11-08' });
+    expect(banco.semanas[2]).toMatchObject({ foraDoVinculo: true, pendente: false, saldoOperacionalMinutos: null });
+    const resumo = await get(adminA, '/admin/espelho-ponto/resumo?competencia=2026-11').expect(200);
+    expect(resumo.body.colaboradores).toContainEqual(expect.objectContaining({ usuarioId: u.id, ...esperado }));
+    expect(await dbBatidas(u.id)).toEqual(batidas);
+  });
+
+  it('B1 exige gestor do restaurante, módulo, datas válidas e versão atual, com auditoria', async () => {
+    const { u, token } = await colaborador('B1 Isolamento', A.id);
+    const caminho = '/admin/espelho-ponto/vinculo/' + u.id;
+    const dados = { admissao: '2026-11-04', encerramento: null, versao: 0 };
+    await put(token, caminho, dados).expect(403);
+    await put(adminB, caminho, dados).expect(404);
+    await put(adminA, '/admin/espelho-ponto/vinculo/' + adminAId, dados).expect(404);
+    await put(superT, caminho + '?restauranteId=' + C.id, dados).expect(403);
+    await put(adminA, caminho, { ...dados, encerramento: '2026-11-03' }).expect(400);
+    await put(adminA, caminho, { ...dados, admissao: '2026-02-29' }).expect(400);
+    await put(adminA, caminho, { ...dados, encerramento: '2026-12-01T00:00:00Z' }).expect(400);
+    await put(adminA, caminho, { ...dados, restauranteId: B.id }).expect(400);
+    const tentativas = await Promise.all([put(adminA, caminho, dados), put(adminA, caminho, dados)]);
+    expect(tentativas.map(r => r.status).sort()).toEqual([200, 409]);
+    const alteracao = { ...dados, encerramento: dados.admissao, versao: 1 };
+    await put(adminA, caminho, alteracao).expect(200);
+    await put(adminA, caminho, alteracao).expect(409);
+    const logs = await prisma.appLog.findMany({
+      where: { acao: 'DEFINIR_VINCULO_PONTO', restauranteId: A.id, entidadeId: u.id }, orderBy: { id: 'asc' },
+    });
+    expect(logs).toHaveLength(2);
+    expect(logs[1]).toMatchObject({ usuarioId: adminAId, detalhes: {
+      usuarioId: u.id, anterior: { ...dados, versao: 1 }, atual: { ...alteracao, versao: 2 },
+    } });
+    expect(await prisma.vinculoPonto.count({ where: { usuarioId: u.id } })).toBe(1);
+  });
+
 });

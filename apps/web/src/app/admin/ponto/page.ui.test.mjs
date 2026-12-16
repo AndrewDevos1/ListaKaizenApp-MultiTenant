@@ -20,6 +20,8 @@ import { after, before, beforeEach, test } from 'node:test';
 
 const webPort = 31000 + (process.pid % 1000);
 const apiCalls = [];
+let vinculo = null;
+const vinculosSalvos = [];
 let falharEspelho = false;
 let espelhoSemReferencia = false;
 let falharBatidas = false;
@@ -50,7 +52,7 @@ function iniciarApi() {
   return new Promise((resolve) => {
     apiServer = createServer((req, res) => {
       if (req.method === 'OPTIONS') {
-        res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST, PATCH, DELETE, OPTIONS' });
+        res.writeHead(204, { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type', 'access-control-allow-methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS' });
         return res.end();
       }
       const url = new URL(req.url, 'http://localhost');
@@ -76,7 +78,17 @@ function iniciarApi() {
       if (url.pathname === '/api/v1/admin/escalas-trabalho' && req.method === 'GET') return resposta(res, 200, escalas);
       if (url.pathname.startsWith('/api/v1/admin/escalas-trabalho/') && req.method === 'DELETE') { const index = escalas.findIndex((item) => item.id === Number(url.pathname.split('/').pop())); if (index < 0) return resposta(res, 404, { message: 'not found' }); const [cancelada] = escalas.splice(index, 1); const anterior = escalas.find((item) => item.usuario.id === cancelada.usuario.id); if (anterior) anterior.vigenciaFim = null; return resposta(res, 200, { restaurada: true }); }
       if (url.pathname === '/api/v1/admin/banco-horas/lancamentos') return resposta(res, 200, []);
-      if (url.pathname === '/api/v1/admin/espelho-ponto') return resposta(res, 200, { totais: { minutosRealizados: 480, minutosPrevistos: espelhoSemReferencia ? null : 480, saldoOperacionalMinutos: espelhoSemReferencia ? null : 0, diasPendentes: 0 } });
+      if (url.pathname === '/api/v1/admin/espelho-ponto/vinculo/7' && req.method === 'PUT') {
+        let body = '';
+        req.on('data', chunk => { body += chunk; });
+        return req.on('end', () => {
+          const payload = JSON.parse(body);
+          vinculosSalvos.push(payload);
+          vinculo = { ...payload, versao: payload.versao + 1 };
+          resposta(res, 200, vinculo);
+        });
+      }
+      if (url.pathname === '/api/v1/admin/espelho-ponto') return resposta(res, 200, { usuarioId: 7, vinculo, totais: { minutosRealizados: 480, minutosPrevistos: espelhoSemReferencia ? null : 480, saldoOperacionalMinutos: espelhoSemReferencia ? null : 0, diasPendentes: 0 } });
       if (url.pathname === '/api/v1/admin/espelho-ponto/resumo') return resposta(res, 200, { colaboradores: [{ usuarioId: 7, nome: 'Ana', pendente: false, minutosRealizados: 480, minutosPrevistos: espelhoSemReferencia ? null : 480, saldoOperacionalMinutos: espelhoSemReferencia ? null : 0, diasPendentes: 0 }] });
       if (url.pathname === '/api/v1/admin/ponto/batidas' && req.method === 'GET') return resposta(res, 200, batidas.filter((b) => b.usuarioId === Number(url.searchParams.get('usuarioId'))));
       if (url.pathname.startsWith('/api/v1/admin/ponto/batidas') && ['POST', 'PATCH', 'DELETE'].includes(req.method)) { let body = ''; req.on('data', (chunk) => { body += chunk; }); return req.on('end', () => { const payload = body ? JSON.parse(body) : {}; mutacoes.push({ method: req.method, path: url.pathname, payload }); if (req.method === 'POST') { const row = { id: proximaBatida++, versao: 1, ...payload }; batidas.push(row); return resposta(res, 201, row); } const id = Number(url.pathname.split('/').pop()), index = batidas.findIndex((b) => b.id === id); if (conflitarPatch && req.method === 'PATCH') { conflitarPatch = false; return resposta(res, 409, { message: 'conflito' }); } if (index < 0) return resposta(res, 404, { message: 'not found' }); if (req.method === 'PATCH') { batidas[index] = { ...batidas[index], ...payload, versao: batidas[index].versao + 1 }; return resposta(res, 200, batidas[index]); } batidas.splice(index, 1); return resposta(res, 200, { id }); }); }
@@ -198,6 +210,7 @@ after(async () => {
 });
 
 beforeEach(async () => {
+  vinculo = null; vinculosSalvos.length = 0;
   falharEspelho = false; espelhoSemReferencia = false; falharBatidas = false; batidas = []; mutacoes.length = 0; logins.length = 0; conflitarPatch = false; falharAtribuicao = false; falharExcecao = false; excecoes.length = 0; excecaoMutacoes.length = 0; escalas = []; atribuicoesModelo.length = 0; modelosCriados.length = 0;
   await page.goto(`http://127.0.0.1:${webPort}/admin/ponto`);
   await page.waitForLoadState('networkidle');
@@ -479,4 +492,58 @@ test('atribuição pela UI reutiliza chave após erro e limpa após sucesso', as
   for (let i = 0; i < 100 && atribuicoesModelo.length < 3; i++) await new Promise((r) => setTimeout(r, 50));
   assert.equal(atribuicoesModelo.length, 3);
   assert.notEqual(atribuicoesModelo[2].chaveIdempotencia, atribuicoesModelo[1].chaveIdempotencia);
+});
+
+test('recalcula jornada e nova versão localmente e retira o total incompleto', async () => {
+  const previa = page.locator('#previa-jornada');
+  const antes = apiCalls.length;
+  await preencher('#modelo-entrada', '17:45');
+  await preencher('#modelo-saida', '01:00');
+  assert.match(await previa.innerText(), /36h15 por semana[\s\S]+5 dias × 7h15 por dia · Saída no dia seguinte/);
+  await clicarReal('#modelo-dia-5');
+  assert.match(await previa.innerText(), /29h00/);
+  await clicarReal('#modelo-dia-5');
+  await clicarReal('#modelo-dia-6');
+  assert.match(await previa.innerText(), /43h30/);
+  await clicarReal('#modelo-dia-6');
+  await selecionarOpcao('[aria-label="Versionar modelo"]', '9');
+  await selecionarOpcao('#modelo-modalidade-intervalo', 'HORARIO_PLANEJADO');
+  await preencher('#modelo-intervalo-inicio', '23:45');
+  assert.doesNotMatch(await previa.innerText(), /36h15/);
+  await preencher('#modelo-intervalo-fim', '00:15');
+  assert.match(await previa.innerText(), /33h45 por semana[\s\S]+Turno bruto de 7h15/);
+  await selecionarOpcao('#modelo-modalidade-intervalo', 'DURACAO_FLEXIVEL');
+  for (const [campo, valor] of [['minimo', '15'], ['referencia', '30'], ['maximo', '45']]) {
+    await preencher('#modelo-intervalo-' + campo, valor);
+  }
+  assert.match(await previa.innerText(), /Estimativa semanal de 33h45/);
+  await preencher('#modelo-intervalo-referencia', '');
+  assert.doesNotMatch(await previa.innerText(), /33h45/);
+  await preencher('#modelo-intervalo-referencia', '30');
+  assert.match(await previa.innerText(), /33h45/);
+  await selecionarOpcao('#modelo-modalidade-intervalo', 'SEM_INTERVALO');
+  for (const dia of [1, 2, 3, 4, 5]) await clicarReal('#modelo-dia-' + dia);
+  assert.equal(await previa.innerText(), 'Selecione pelo menos um dia');
+  await clicarReal('#modelo-dia-0');
+  assert.match(await previa.innerText(), /7h15 por semana/);
+  assert.deepEqual(apiCalls.slice(antes), []);
+  assert.equal(modelosCriados.length, 0);
+});
+
+test('edita as datas do colaborador selecionado, valida a ordem e recarrega o vínculo', async () => {
+  await selecionarOpcao('#espelho-colaborador', '7');
+  await preencher('#vinculo-admissao', '2026-12-16');
+  await preencher('#vinculo-encerramento', '2026-12-15');
+  const botao = page.getByRole('button', { name: 'Salvar vínculo' });
+  assert.equal(await botao.isDisabled(), true);
+  await preencher('#vinculo-encerramento', '');
+  await botao.click();
+  await esperarDom('Vínculo salvo.');
+  await page.waitForFunction(() => document.querySelector('#vinculo-admissao')?.value === '2026-12-16');
+  assert.deepEqual(vinculosSalvos, [{ admissao: '2026-12-16', encerramento: null, versao: 0 }]);
+  await preencher('#vinculo-encerramento', '2026-12-18');
+  await Promise.all([page.waitForResponse(r => r.url().includes('/espelho-ponto/resumo?')), botao.click()]);
+  assert.deepEqual(vinculosSalvos[1], { admissao: '2026-12-16', encerramento: '2026-12-18', versao: 1 });
+  await selecionarOpcao('#espelho-colaborador', '');
+  assert.equal(await page.locator('#vinculo-admissao').count(), 0);
 });

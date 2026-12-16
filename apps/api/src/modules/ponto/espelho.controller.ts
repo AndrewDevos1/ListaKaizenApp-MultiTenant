@@ -1,8 +1,9 @@
-import { Controller, ForbiddenException, Get, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Param, ParseIntPipe, Put, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Modulo, Roles, TenantId } from '../../common/decorators';
 import { ModuloGuard, RolesGuard, TenantGuard } from '../../common/guards';
+import { VinculoPontoDto } from './dto/vinculo-ponto.dto';
 import { EspelhoService } from './espelho.service';
 
 @ApiTags('Colaborador — Espelho de ponto')
@@ -30,6 +31,17 @@ export class EspelhoController {
 @ApiBearerAuth()
 export class EspelhoRhController {
   constructor(private readonly service: EspelhoService) {}
+
+  @Put('vinculo/:usuarioId')
+  @ApiOperation({ summary: 'Definir o período de apuração do colaborador, incluindo o último dia' })
+  salvarVinculo(
+    @TenantId() restauranteId: number,
+    @CurrentUser('id') adminId: number,
+    @Param('usuarioId', ParseIntPipe) usuarioId: number,
+    @Body() dto: VinculoPontoDto,
+  ) {
+    return this.service.salvarVinculo(restauranteId, adminId, usuarioId, dto);
+  }
 
   @Get('cobertura-jornadas')
   @ApiOperation({ summary: 'Cobertura efetiva de jornadas do tenant' })
