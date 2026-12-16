@@ -1,0 +1,41 @@
+.coluna {
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
+  min-height: 2rem;
+  padding: 0;
+  border-radius: .25rem;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  cursor: help;
+}
+
+.coluna svg {
+  color: var(--link-color, #3666bf);
+}
+
+.coluna:hover,
+.coluna:focus-visible {
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+.coluna:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.dica {
+  --bs-tooltip-max-width: min(18rem, calc(100vw - 1.5rem));
+  --bs-tooltip-padding-x: .875rem;
+  --bs-tooltip-padding-y: .625rem;
+  --bs-tooltip-bg: var(--text-primary);
+  --bs-tooltip-color: var(--bg-primary);
+  --bs-tooltip-opacity: 1;
+}
+
+.dica :global(.tooltip-inner) {
+  text-align: left;
+  line-height: 1.45;
+}

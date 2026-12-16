@@ -4,8 +4,10 @@ import { rotuloPonto } from '@/lib/rotulos';
 import SeletorMes from '@/components/SeletorMes';
 import { dataBR } from '@/lib/formatar';
 import { useEffect, useState } from 'react';
-import { Alert, Card, Form, Spinner, Table } from 'react-bootstrap';
+import { Alert, Card, Form, OverlayTrigger, Spinner, Table, Tooltip } from 'react-bootstrap';
+import { FiInfo } from 'react-icons/fi';
 import api from '@/lib/api';
+import styles from './EspelhoPonto.module.css';
 
 type Batida = { id: number; tipo: 'ENTRADA' | 'PAUSA' | 'RETORNO' | 'SAIDA'; registradoEm: string };
 type Lancamento = { tipo: string; minutosDelta: number; motivo: string };
@@ -58,6 +60,49 @@ function situacao(dia: Dia) {
   return '—';
 }
 
+const dicas = {
+  Previsto: 'Tempo de trabalho definido na escala do dia, já descontado o intervalo previsto. “Sem referência” indica que não há uma escala para comparar.',
+  Realizado: 'Tempo trabalhado entre as batidas, sem contar os intervalos. Cada período é arredondado para o minuto mais próximo.',
+  Abonado: 'Tempo de ausência coberto por atestado aprovado. Conta a favor do saldo até completar as horas previstas.',
+  Banco: 'Créditos e débitos lançados pelo administrador para esta data. Aqui aparece só o ajuste do dia.',
+  Saldo: 'Realizado + abono + ajustes − previsto, com a tolerância da escala. Positivo indica horas a mais e negativo, a menos. O valor não entra automaticamente no banco.',
+  Status: 'Fechado indica que a saída foi registrada, mesmo que o saldo seja negativo. Pendente indica que faltam batidas para concluir a jornada.',
+};
+
+function CabecalhoEspelho() {
+  const [ativa, setAtiva] = useState<string | null>(null);
+  const ocultar = (titulo: string) => setAtiva(atual => atual === titulo ? null : atual);
+  return (
+    <thead>
+      <tr>
+        <th scope="col">Data operacional</th>
+        <th scope="col">Batidas reais</th>
+        {Object.entries(dicas).map(([titulo, texto]) => (
+          <th key={titulo} scope="col">
+            <OverlayTrigger
+              placement="top" flip rootClose rootCloseEvent="mousedown" transition={false}
+              trigger="focus"
+              show={ativa === titulo}
+              onToggle={abrir => abrir ? setAtiva(titulo) : ocultar(titulo)}
+              overlay={<Tooltip id={`espelho-${titulo}`} className={styles.dica}>{texto}</Tooltip>}
+            >
+              <button
+                className={styles.coluna}
+                type="button"
+                onPointerEnter={event => { if (event.pointerType === 'mouse') setAtiva(titulo); }}
+                onPointerLeave={event => { if (event.pointerType === 'mouse') ocultar(titulo); }}
+                onClick={() => setAtiva(titulo)}
+              >
+                {titulo}<FiInfo aria-hidden="true" />
+              </button>
+            </OverlayTrigger>
+          </th>
+        ))}
+      </tr>
+    </thead>
+  );
+}
+
 export default function EspelhoPontoPage() {
   const [competencia, setCompetencia] = useState(() => dataBrasilia(new Date()).slice(0, 7));
   const [espelho, setEspelho] = useState<Espelho | null>(null);
@@ -90,10 +135,7 @@ export default function EspelhoPontoPage() {
         {!carregando && espelho && (
           <>
             <Table responsive hover>
-              <thead><tr>
-                <th>Data operacional</th><th>Batidas reais</th><th>Previsto</th><th>Realizado</th>
-                <th>Abonado</th><th>Banco</th><th>Saldo</th><th>Status</th>
-              </tr></thead>
+              <CabecalhoEspelho />
               <tbody>
                 {espelho.dias.map((dia) => <tr key={dia.data}>
                   <td>{dataBR(dia.data)}</td>
