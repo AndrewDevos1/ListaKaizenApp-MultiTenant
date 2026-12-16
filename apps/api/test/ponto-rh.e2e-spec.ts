@@ -1,10 +1,12 @@
 import { INestApplication } from '@nestjs/common';
 import { PrismaClient, UserRole } from '@prisma/client';
 import { createHash } from 'crypto';
-import { api, bearer, bootApp, describeDb, login, mkTenant, mkUser, mover, relogio, reporter } from './helpers/e2e-app';
+import { api, bearer, bootApp, dbDisponivel, describeDb, login, mkTenant, mkUser, mover, relogio, reporter } from './helpers/e2e-app';
 
 // E2E de PONTO / RH: API NestJS real + JWT real + PostgreSQL descartável.
 // Relógio controlado só para Date (nunca altera o horário do SO). BRT = UTC-3.
+const navegador = process.env.PONTO_WEB_E2E === '1';
+if (navegador && !dbDisponivel) throw new Error('O teste Web de Ponto exige PostgreSQL local descartável.');
 const rep = reporter('ponto-rh', 'Relatório E2E — Ponto e RH');
 const dia = (iso: string) => iso.slice(0, 10);
 
@@ -42,7 +44,7 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
     prisma.registroPonto.findMany({ where: { usuarioId }, orderBy: [{ registradoEm: 'asc' }, { id: 'asc' }] });
 
   beforeAll(async () => {
-    ({ app, prisma } = await bootApp());
+    ({ app, prisma } = await bootApp(navegador ? 3011 : 0));
     relogio('2026-10-01T12:00:00Z');
     A = await mkTenant(prisma, 'E2E Ponto A');
     B = await mkTenant(prisma, 'E2E Ponto B');
@@ -975,7 +977,31 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
       const turno = (await previa().expect(200)).body;
       expect(turno).toMatchObject({ entrada: '17:45', saida: '01:00', intervaloMinutos: 30, cargaMinutos: 405,
         saldo: { apurado: 480, reservado: 0, disponivel: 480 }, depois: 75 });
-      return { t, u, token, admin, configurar, consultar, previa, solicitar, pedido, aprovar, servico, vinculo, turno };
+      return { t, u, gestor, token, admin, configurar, consultar, previa, solicitar, pedido, aprovar, servico, vinculo, turno };
+    }
+
+    if (navegador) {
+      it.each([1365, 375])('Web integrada a %i px — pedido, reserva, débito e estorno', async largura => {
+        const { conferirFolgaWeb } = await import('./helpers/folga-web');
+        const { t, u, gestor, configurar, servico } = await preparar('B4 Web ' + largura);
+        const where = { restauranteId: t.id, usuarioId: u.id };
+        await configurar(false).expect(200);
+        const id = await conferirFolgaWeb(largura, gestor.email, u.email, async () => {
+          expect(await prisma.lancamentoBancoHoras.count({ where })).toBe(0);
+          mover('2026-11-30T03:00:01Z');
+          await servico.processarVencidas();
+        });
+        const lancamentos = await prisma.lancamentoBancoHoras.findMany({ where, orderBy: { id: 'asc' } });
+        const dataTurno = new Date(data);
+        const comum = { dataReferencia: dataTurno, criadoPorId: gestor.id, tipo: 'FOLGA_COMPENSATORIA' };
+        expect(lancamentos).toMatchObject([{ ...comum, minutosDelta: -405 }, { ...comum, minutosDelta: 405 }]);
+        expect(await prisma.pedidoFolga.findUnique({ where: { id } })).toMatchObject({
+          ...where, data: dataTurno, gestorId: gestor.id, debitoId: lancamentos[0].id, estornoId: lancamentos[1].id,
+        });
+        expect(await prisma.classificacaoAusencia.findMany({ where })).toEqual([
+          expect.objectContaining({ data: dataTurno, tipo: 'FOLGA', pedidoFolgaId: null }),
+        ]);
+      });
     }
 
     it('reserva uma vez sob concorrência, efetiva na virada do mês e estorna sem duplicar', async () => {

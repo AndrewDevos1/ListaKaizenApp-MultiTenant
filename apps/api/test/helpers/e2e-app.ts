@@ -19,7 +19,7 @@ if (!dbDisponivel && process.env.REQUIRE_DB_INTEGRATION === '1') {
 }
 export const describeDb = dbDisponivel ? describe : describe.skip;
 
-export async function bootApp() {
+export async function bootApp(port = 0) {
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL!;
   process.env.JWT_SECRET = randomBytes(32).toString('hex');
   process.env.JWT_EXPIRATION = '3650d'; // relógio controlado atravessa semanas
@@ -28,7 +28,7 @@ export async function bootApp() {
   const app: INestApplication = moduleRef.createNestApplication();
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   app.setGlobalPrefix('api');
-  await app.listen(0, '127.0.0.1'); // listener único: evita porta efêmera por requisição (ECONNRESET/EADDRINUSE no WSL)
+  await app.listen(port, '127.0.0.1'); // listener único: evita porta efêmera por requisição (ECONNRESET/EADDRINUSE no WSL)
   const prisma = new PrismaClient({ datasources: { db: { url: process.env.TEST_DATABASE_URL! } } });
   await prisma.$connect();
   const [{ db }] = await prisma.$queryRaw<{ db: string }[]>`SELECT current_database() AS db`;
