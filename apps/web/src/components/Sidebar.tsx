@@ -51,6 +51,7 @@ import {
   normalizeNavbarStyle,
 } from '@/lib/navbarStyle';
 import api from '@/lib/api';
+import { resolveSidebarRestauranteId } from '@/lib/impersonation-context';
 
 interface MenuItem {
   key?: string;
@@ -103,11 +104,12 @@ function normalizeNavbarCustomization(raw: unknown): NavbarCustomizationState {
   return base;
 }
 
-function useRestaurantName(user: AuthUser | null) {
+function useRestaurantName(user: AuthUser | null, pathname: string) {
   const selected = useSearchParams().get('restauranteId');
   const global = user?.role === UserRole.SUPER_ADMIN;
-  const id = global && selected && /^[1-9]\d*$/.test(selected) && Number.isSafeInteger(Number(selected))
-    ? Number(selected) : null;
+  const stored = global && selected === null && typeof window !== 'undefined'
+    ? sessionStorage.getItem('restauranteId') : null;
+  const id = global ? resolveSidebarRestauranteId(pathname, selected, stored) : null;
   const [restaurant, setRestaurant] = useState<AuthUser['restaurante']>(null);
 
   useEffect(() => {
@@ -131,7 +133,7 @@ function useRestaurantName(user: AuthUser | null) {
 export default function Sidebar({ children }: { children: React.ReactNode }) {
   const { user, logout, isSuperAdmin, refreshUser } = useAuth();
   const pathname = usePathname();
-  const restaurantName = useRestaurantName(user);
+  const restaurantName = useRestaurantName(user, pathname);
   useEffect(() => {
     const previous = document.title;
     document.title = restaurantName === 'Gestão Kaizen' ? restaurantName : `${restaurantName} | Gestão Kaizen`;
