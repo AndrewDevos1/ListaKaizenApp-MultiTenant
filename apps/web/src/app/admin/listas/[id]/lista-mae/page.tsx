@@ -1,6 +1,7 @@
 'use client';
 
 import { useTenantHref } from '@/lib/useTenantHref';
+import { useSessaoCatalogo } from '@/lib/useSessaoCatalogo';
 
 import {
   useState,
@@ -9,7 +10,10 @@ import {
   useCallback,
   KeyboardEvent,
 } from 'react';
-import { useParams, useRouter } from 'next/navigation';
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { useAuth } from '@/contexts/AuthContext';
+import CatalogoListaSelector from '@/components/CatalogoListaSelector';
+import { SelecaoCatalogo, payloadCatalogo, selecaoCatalogoValida, precoCatalogo } from '@/lib/catalogo-listas';
 import { Modal, Button, Form, Alert, Spinner } from 'react-bootstrap';
 import api, { getApiErrorMessage } from '@/lib/api';
 import styles from './ListaMae.module.css';
@@ -45,6 +49,9 @@ interface ItemRef {
     id: number;
     nome: string;
     unidadeMedida: string;
+    fornecedor?: { id: number; nome: string } | null;
+    vinculadoFornecedor?: boolean;
+    precoAtual?: number | string | null;
   };
 }
 
@@ -54,12 +61,6 @@ interface ListaMaeData {
   criadoEm: string;
   area: { id: number; nome: string } | null;
   itensRef: ItemRef[];
-}
-
-interface CatalogItem {
-  id: number;
-  nome: string;
-  unidadeMedida: string;
 }
 
 type SortField = 'nome' | 'unidadeMedida' | 'quantidadeAtual' | 'quantidadeMinima' | 'pedido';
@@ -83,6 +84,11 @@ export default function ListaMaePage() {
   const params = useParams<{ id: string }>();
   const listaId = Number(params.id);
   const router = useRouter();
+  const { user } = useAuth();
+  useSessaoCatalogo(user);
+  const contextoCatalogo = JSON.stringify([user?.id, user?.role, user?.restauranteId, user?.impersonating, user?.impersonationSessionId, useSearchParams().get('restauranteId'), listaId]);
+  const contextoRef = useRef(contextoCatalogo);
+  contextoRef.current = contextoCatalogo;
 
   const [lista, setLista] = useState<ListaMaeData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -139,12 +145,23 @@ export default function ListaMaePage() {
 
   // Buscar no catálogo
   const [showCatalog, setShowCatalog] = useState(false);
-  const [catalogSearch, setCatalogSearch] = useState('');
-  const [catalogItems, setCatalogItems] = useState<CatalogItem[]>([]);
-  const [catalogLoading, setCatalogLoading] = useState(false);
-  const [catalogSelected, setCatalogSelected] = useState<Set<number>>(new Set());
-  const [catalogQtdMin, setCatalogQtdMin] = useState<Record<number, string>>({});
+  const [catalogSelected, setCatalogSelected] = useState<SelecaoCatalogo[]>([]);
   const [addingCatalog, setAddingCatalog] = useState(false);
+  const [catalogError, setCatalogError] = useState('');
+  const [catalogMessage, setCatalogMessage] = useState('');
+  const catalogBusy = useRef(false);
+  const contextoSelecaoRef = useRef<string | null>(null);
+  const contextoListaRef = useRef<string | null>(null);
+  useEffect(() => {
+    setShowCatalog(false);
+    setCatalogSelected([]);
+    setCatalogError('');
+    setCatalogMessage('');
+    contextoSelecaoRef.current = null;
+    contextoListaRef.current = null;
+    setLista(null);
+    setLoading(true);
+  }, [contextoCatalogo]);
 
   // Copiar/Mover
   const [showCopyMove, setShowCopyMove] = useState(false);
@@ -172,16 +189,18 @@ export default function ListaMaePage() {
   // ── Data fetching ──────────────────────────────────────────────────────
 
   const fetchLista = useCallback(async () => {
+    const contexto = contextoCatalogo;
+    if (contextoRef.current !== contexto) return;
     try {
       setLoading(true);
       const { data } = await api.get(`/v1/listas/${listaId}/lista-mae`);
-      setLista(data);
+      if (contextoRef.current === contexto) { contextoListaRef.current = contexto; setLista(data); }
     } catch {
-      setError('Erro ao carregar lista');
+      if (contextoRef.current === contexto) setError('Erro ao carregar lista');
     } finally {
-      setLoading(false);
+      if (contextoRef.current === contexto) setLoading(false);
     }
-  }, [listaId]);
+  }, [listaId, contextoCatalogo]);
 
   useEffect(() => {
     fetchLista();
@@ -260,6 +279,8 @@ export default function ListaMaePage() {
   // ── Inline nome edit ──────────────────────────────────────────────────
 
   const startEditNome = (ref: ItemRef) => {
+    if (ref.item.vinculadoFornecedor) { setError('Este item vinculado não pode ser renomeado na lista.'); return; }
+    if (ref.item.fornecedor) { setError('Edite o nome deste item no catálogo do fornecedor.'); return; }
     setEditingId(ref.id);
     setEditNome(ref.item.nome);
     setTimeout(() => inlineInputRef.current?.focus(), 0);
@@ -406,45 +427,34 @@ export default function ListaMaePage() {
 
   // ── Buscar no catálogo ──────────────────────────────────────────────────
 
-  const searchCatalog = async (q: string) => {
-    if (!q.trim()) { setCatalogItems([]); return; }
-    setCatalogLoading(true);
-    try {
-      const { data } = await api.get('/v1/items', { params: { nome: q } });
-      setCatalogItems(data.items ?? data);
-    } catch {
-      setCatalogItems([]);
-    } finally {
-      setCatalogLoading(false);
-    }
-  };
-
-  const toggleCatalogItem = (id: number) => {
-    setCatalogSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
+  const abrirCatalogo = () => {
+    if (catalogBusy.current || contextoListaRef.current !== contextoRef.current) return;
+    contextoSelecaoRef.current = contextoRef.current;
+    setCatalogSelected([]);
+    setCatalogError('');
+    setCatalogMessage('');
+    setShowCatalog(true);
   };
 
   const addFromCatalog = async () => {
+    if (catalogBusy.current || contextoSelecaoRef.current !== contextoRef.current || contextoListaRef.current !== contextoRef.current || !catalogSelected.length || !selecaoCatalogoValida(catalogSelected)) return;
+    const contexto = contextoRef.current;
+    catalogBusy.current = true;
     setAddingCatalog(true);
+    setCatalogError('');
     try {
-      for (const item of catalogItems.filter((i) => catalogSelected.has(i.id))) {
-        await api.post(`/v1/listas/${listaId}/mae-itens`, {
-          nome: item.nome,
-          unidadeMedida: item.unidadeMedida,
-          quantidadeAtual: 0,
-          quantidadeMinima: Number(catalogQtdMin[item.id] ?? 0),
-        }).catch(() => {}); // Ignora duplicados
-      }
+      const { data } = await api.post<{ adicionados: number; duplicados: number }>(
+        `/v1/listas/${listaId}/itens-catalogo`, { itens: payloadCatalogo(catalogSelected) },
+      );
+      if (contextoRef.current !== contexto) return;
       setShowCatalog(false);
-      setCatalogSelected(new Set());
-      setCatalogSearch('');
-      setCatalogItems([]);
-      fetchLista();
+      setCatalogSelected([]);
+      setCatalogMessage(`${data.adicionados} item(ns) adicionado(s). ${data.duplicados} já estava(m) na lista; quantidades existentes preservadas.`);
+      await fetchLista();
+    } catch (err) {
+      if (contextoRef.current === contexto) setCatalogError(getApiErrorMessage(err, 'Não foi possível incluir os itens. A seleção foi preservada.'));
     } finally {
+      catalogBusy.current = false;
       setAddingCatalog(false);
     }
   };
@@ -554,7 +564,10 @@ export default function ListaMaePage() {
               onKeyDown={(e) => { if (e.key === 'Enter') saveEditNome(ref); if (e.key === 'Escape') setEditingId(null); }}
             />
           ) : (
-            <span title="Duplo clique para editar">{ref.item.nome}</span>
+            <div>
+              <span title={ref.item.fornecedor || ref.item.vinculadoFornecedor ? 'Nome mantido no catálogo do fornecedor' : 'Duplo clique para editar'}>{ref.item.nome}</span>
+              {!ref.item.vinculadoFornecedor && <div className="small text-muted">{ref.item.fornecedor?.nome ?? 'Sem fornecedor vinculado'} · {precoCatalogo(ref.item.precoAtual)}{ref.item.precoAtual != null ? ' / ' + ref.item.unidadeMedida : ''}</div>}
+            </div>
           )}
         </td>
 
@@ -703,12 +716,14 @@ export default function ListaMaePage() {
           )}
         </div>
 
+        {catalogMessage && <Alert variant="success" dismissible onClose={() => setCatalogMessage('')}>{catalogMessage}</Alert>}
+
         {/* Tools bar */}
         <div className={styles.toolsBar}>
           <button className={styles.toolBtn} onClick={() => setShowImport(true)}>
             <FaFileImport /> Importar em Lote
           </button>
-          <button className={styles.toolBtn} onClick={() => { setShowCatalog(true); setCatalogSearch(''); setCatalogItems([]); setCatalogSelected(new Set()); }}>
+          <button className={styles.toolBtn} onClick={abrirCatalogo}>
             <FaSearch /> Buscar no Catálogo
           </button>
           {selected.size > 0 && (
@@ -952,55 +967,22 @@ export default function ListaMaePage() {
       </Modal>
 
       {/* ── Modal Buscar no Catálogo ── */}
-      <Modal show={showCatalog} onHide={() => setShowCatalog(false)} size="lg">
-        <Modal.Header closeButton>
+      <Modal show={showCatalog} onHide={() => { if (!addingCatalog) setShowCatalog(false); }} size="xl" scrollable
+        backdrop={addingCatalog ? 'static' : true} keyboard={!addingCatalog}>
+        <Modal.Header closeButton={!addingCatalog}>
           <Modal.Title>Buscar no Catálogo</Modal.Title>
         </Modal.Header>
         <Modal.Body>
-          <Form.Group className="mb-3">
-            <Form.Control
-              type="text"
-              placeholder="Buscar item no catálogo..."
-              value={catalogSearch}
-              onChange={(e) => { setCatalogSearch(e.target.value); searchCatalog(e.target.value); }}
-            />
-          </Form.Group>
-          {catalogLoading && <div className="text-center"><Spinner animation="border" size="sm" /></div>}
-          {catalogItems.map((item) => (
-            <div key={item.id} style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.5rem 0', borderBottom: '1px solid var(--border-color)' }}>
-              <Form.Check
-                type="checkbox"
-                checked={catalogSelected.has(item.id)}
-                onChange={() => toggleCatalogItem(item.id)}
-                id={`cat-${item.id}`}
-              />
-              <label htmlFor={`cat-${item.id}`} style={{ flex: 1, cursor: 'pointer', margin: 0 }}>
-                {item.nome} <span className="text-muted">({item.unidadeMedida})</span>
-              </label>
-              {catalogSelected.has(item.id) && (
-                <Form.Control
-                  type="number"
-                  min="0"
-                  placeholder="QtdMín"
-                  value={catalogQtdMin[item.id] ?? ''}
-                  onChange={(e) => setCatalogQtdMin((prev) => ({ ...prev, [item.id]: e.target.value }))}
-                  style={{ width: 80 }}
-                />
-              )}
-            </div>
-          ))}
-          {catalogItems.length === 0 && catalogSearch && !catalogLoading && (
-            <p className="text-muted text-center py-3">Nenhum item encontrado</p>
-          )}
+          {catalogError && <Alert variant="danger">{catalogError}</Alert>}
+          {showCatalog && contextoSelecaoRef.current === contextoCatalogo && <CatalogoListaSelector key={contextoCatalogo} contexto={contextoCatalogo}
+            selecao={catalogSelected} onChange={setCatalogSelected} disabled={addingCatalog}
+            idsIncluidos={lista.itensRef.map(ref => ref.itemId)} />}
         </Modal.Body>
         <Modal.Footer>
-          <Button variant="secondary" onClick={() => setShowCatalog(false)}>Cancelar</Button>
-          <Button
-            variant="primary"
-            onClick={addFromCatalog}
-            disabled={addingCatalog || catalogSelected.size === 0}
-          >
-            {addingCatalog ? <Spinner size="sm" animation="border" /> : `Adicionar (${catalogSelected.size})`}
+          <Button variant="secondary" disabled={addingCatalog} onClick={() => setShowCatalog(false)}>Cancelar</Button>
+          <Button variant="primary" onClick={addFromCatalog}
+            disabled={addingCatalog || !catalogSelected.length || !selecaoCatalogoValida(catalogSelected)}>
+            {addingCatalog ? <Spinner size="sm" animation="border" /> : `Adicionar (${catalogSelected.length})`}
           </Button>
         </Modal.Footer>
       </Modal>

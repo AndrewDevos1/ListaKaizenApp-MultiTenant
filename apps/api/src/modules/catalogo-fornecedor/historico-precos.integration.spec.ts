@@ -1,3 +1,4 @@
+import { randomBytes } from 'crypto';
 import { isDisposableTestDatabaseUrl } from '../../../test/disposable-test-db';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
@@ -21,7 +22,7 @@ d('histórico de preços (HTTP + PostgreSQL real)', () => {
   const hist = (t: string, q = '') => request(app.getHttpServer()).get(`/api/v1/admin/fornecedores/${fA}/itens/${item}/historico-precos${q}`).set(auth(t));
 
   beforeAll(async () => {
-    process.env.DATABASE_URL = url; process.env.JWT_SECRET = 'int-test-secret';
+    process.env.DATABASE_URL = url; process.env.JWT_SECRET = randomBytes(32).toString('hex');
     const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = mod.createNestApplication(); app.setGlobalPrefix('api');
     app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));

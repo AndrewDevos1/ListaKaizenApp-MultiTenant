@@ -1,10 +1,14 @@
 'use client';
 
 import { useTenantHref } from '@/lib/useTenantHref';
+import { useIdempotencyKey } from '@/lib/useIdempotencyKey';
+import { useSessaoCatalogo } from '@/lib/useSessaoCatalogo';
 
 import { useState, useEffect, FormEvent, useRef } from 'react';
 import { Button, Modal, Form, Alert, Spinner, Dropdown } from 'react-bootstrap';
 import { useRouter, useSearchParams } from 'next/navigation';
+import CatalogoListaSelector from '@/components/CatalogoListaSelector';
+import { SelecaoCatalogo, payloadCatalogo, selecaoCatalogoValida } from '@/lib/catalogo-listas';
 import { useAuth } from '@/contexts/AuthContext';
 import api, { getApiErrorMessage } from '@/lib/api';
 import styles from './Listas.module.css';
@@ -75,8 +79,9 @@ const normalizeText = (t: string) =>
 export default function ListasPage() {
   const tenantHref = useTenantHref();
   const { user } = useAuth();
+  useSessaoCatalogo(user);
   const selectedTenant = useSearchParams().get('restauranteId');
-  const context = `${user?.id ?? ''}:${user?.role ?? ''}:${user?.restauranteId ?? ''}:${selectedTenant ?? ''}:${user?.impersonating ?? false}`;
+  const context = `${user?.id ?? ''}:${user?.role ?? ''}:${user?.restauranteId ?? ''}:${selectedTenant ?? ''}:${user?.impersonating ?? false}:${user?.impersonationSessionId ?? ''}`;
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const loadGeneration = useRef(0);
@@ -99,6 +104,26 @@ export default function ListasPage() {
   const [nome, setNome] = useState('');
   const [descricao, setDescricao] = useState('');
   const [areaIdCriar, setAreaIdCriar] = useState<number | ''>('');
+  const [selecaoCriar, setSelecaoCriar] = useState<SelecaoCatalogo[]>([]);
+  const [etapaCriar, setEtapaCriar] = useState<'info' | 'itens'>('info');
+  const [criando, setCriando] = useState(false);
+  const [erroCriar, setErroCriar] = useState('');
+  const criandoRef = useRef(false);
+  const { obter: obterChave, descartar: descartarChave } = useIdempotencyKey();
+  const contextoCriacaoRef = useRef<string | null>(null);
+  useEffect(() => {
+    criandoRef.current = false;
+    setCriando(false);
+    setShowModalCriar(false);
+    setNome('');
+    setDescricao('');
+    setAreaIdCriar('');
+    setSelecaoCriar([]);
+    setEtapaCriar('info');
+    setErroCriar('');
+    descartarChave();
+    contextoCriacaoRef.current = null;
+  }, [context, descartarChave]);
 
   // Modal editar
   const [showModalEditar, setShowModalEditar] = useState(false);
@@ -266,24 +291,53 @@ export default function ListasPage() {
       ? null
       : grupos.find((grupo) => grupo.id === grupoEdicaoId) || null;
 
-  // Criar
+  // Criar: a seleção inicial é gravada na mesma transação que a lista.
+  const abrirCriar = () => {
+    if (criandoRef.current || !listasLoaded) return;
+    contextoCriacaoRef.current = contextRef.current;
+    descartarChave();
+    setShowModalCriar(true);
+  };
+  const fecharCriar = () => {
+    if (criandoRef.current) return;
+    setShowModalCriar(false);
+    setNome('');
+    setDescricao('');
+    setAreaIdCriar('');
+    setSelecaoCriar([]);
+    setEtapaCriar('info');
+    setErroCriar('');
+    descartarChave();
+    contextoCriacaoRef.current = null;
+  };
   const handleCreate = async (e: FormEvent) => {
     e.preventDefault();
-    if (areaIdCriar && !areasLoaded) { setError('Áreas indisponíveis. Tente novamente.'); return; }
+    if (areaIdCriar && !areasLoaded) { setErroCriar('Áreas indisponíveis. Tente novamente.'); return; }
+    if (!listasLoaded || criandoRef.current || contextoCriacaoRef.current !== contextRef.current || !nome.trim() || !selecaoCatalogoValida(selecaoCriar)) return;
+    const contexto = contextRef.current;
+    criandoRef.current = true;
+    setCriando(true);
+    setErroCriar('');
     setError('');
     try {
-      await api.post('/v1/listas', {
-        nome,
+      await api.post('/v1/listas/com-catalogo', {
+        chaveIdempotencia: obterChave(),
+        nome: nome.trim(),
         descricao: descricao || undefined,
         areaId: areaIdCriar || undefined,
+        itens: payloadCatalogo(selecaoCriar),
       });
-      setShowModalCriar(false);
-      setNome('');
-      setDescricao('');
-      setAreaIdCriar('');
-      fetchListas();
+      if (contextRef.current !== contexto) return;
+      criandoRef.current = false;
+      fecharCriar();
+      await fetchListas();
     } catch (err) {
-      setError(getApiErrorMessage(err, 'Erro ao criar lista'));
+      if (contextRef.current === contexto) setErroCriar(getApiErrorMessage(err, 'Não foi possível confirmar a criação. Confira as listas antes de repetir o envio.'));
+    } finally {
+      if (contextRef.current === contexto) {
+        criandoRef.current = false;
+        setCriando(false);
+      }
     }
   };
 
@@ -742,7 +796,7 @@ export default function ListasPage() {
             <Button variant="outline-primary" onClick={abrirCriarPorCsv} disabled={!listasLoaded}>
               <FaUpload className="me-1" /> Nova por CSV
             </Button>
-            <Button variant="primary" onClick={() => setShowModalCriar(true)} disabled={!listasLoaded}>
+            <Button variant="primary" onClick={abrirCriar} disabled={!listasLoaded}>
               <FaPlus /> Nova Lista
             </Button>
           </div>
@@ -784,7 +838,7 @@ export default function ListasPage() {
         {listasLoaded && <div className={styles.listsGrid}>
           <div
             className={`${styles.listCard} ${styles.cardCriar}`}
-            onClick={() => setShowModalCriar(true)}
+            onClick={abrirCriar}
           >
             <div className={styles.criarContent}>
               <div className={styles.criarIcon}>
@@ -880,7 +934,7 @@ export default function ListasPage() {
                   >
                     Ações
                   </Dropdown.Toggle>
-                  <Dropdown.Menu>
+                  <Dropdown.Menu align="end" className={styles.acoesMenu}>
                     <Dropdown.Item onClick={() => router.push(tenantHref(`/collaborator/listas/${lista.id}`))}>
                       <FaShoppingCart className="me-2" />
                       Preencher Estoque
@@ -950,45 +1004,51 @@ export default function ListasPage() {
         )}
 
         {/* Modal Criar */}
-        <Modal show={showModalCriar} onHide={() => { setShowModalCriar(false); setNome(''); setDescricao(''); setAreaIdCriar(''); }}>
+        <Modal show={showModalCriar} onHide={fecharCriar} size="xl" scrollable
+          backdrop={criando ? 'static' : true} keyboard={!criando}>
           <Form onSubmit={handleCreate}>
-            <Modal.Header closeButton>
+            <Modal.Header closeButton={!criando}>
               <Modal.Title>Nova Lista</Modal.Title>
             </Modal.Header>
-            <Modal.Body>
-              <Form.Group className="mb-3">
-                <Form.Label>Nome</Form.Label>
-                <Form.Control
-                  value={nome}
-                  onChange={(e) => setNome(e.target.value)}
-                  placeholder="Ex: Lista Semanal"
-                  required
-                />
-              </Form.Group>
-              <Form.Group className="mb-3">
-                <Form.Label>Descrição <span className="text-muted">(opcional)</span></Form.Label>
-                <Form.Control
-                  as="textarea"
-                  rows={2}
-                  value={descricao}
-                  onChange={(e) => setDescricao(e.target.value)}
-                  placeholder="Ex: Lista de itens para reposição semanal"
-                />
-              </Form.Group>
-              <Form.Group>
-                <Form.Label>Área <span className="text-muted">(opcional)</span></Form.Label>
-                <Form.Select value={areaIdCriar} onChange={(e) => setAreaIdCriar(e.target.value ? Number(e.target.value) : '')}>
-                  <option value="">Sem área</option>
-                  {areas.map((a) => <option key={a.id} value={a.id}>{a.nome}</option>)}
-                </Form.Select>
-              </Form.Group>
+            <Modal.Body style={{ maxHeight: '70vh', overflowY: 'auto' }}>
+              {erroCriar && <Alert variant="danger">{erroCriar}</Alert>}
+              <div className="d-flex flex-wrap gap-2 mb-3" role="group" aria-label="Etapas da nova lista">
+                <Button type="button" disabled={criando} variant={etapaCriar === 'info' ? 'primary' : 'outline-secondary'}
+                  onClick={() => setEtapaCriar('info')}>Informações</Button>
+                <Button type="button" disabled={criando} variant={etapaCriar === 'itens' ? 'primary' : 'outline-secondary'}
+                  onClick={() => setEtapaCriar('itens')}>Itens ({selecaoCriar.length})</Button>
+              </div>
+              <div hidden={etapaCriar !== 'info'}>
+                <Form.Group className="mb-3" controlId="nova-lista-nome">
+                  <Form.Label>Nome</Form.Label>
+                  <Form.Control value={nome} onChange={e => setNome(e.target.value)} placeholder="Ex: Lista Semanal"
+                    disabled={criando} required={etapaCriar === 'info'} />
+                </Form.Group>
+                <Form.Group className="mb-3" controlId="nova-lista-descricao">
+                  <Form.Label>Descrição <span className="text-muted">(opcional)</span></Form.Label>
+                  <Form.Control as="textarea" rows={2} value={descricao} onChange={e => setDescricao(e.target.value)}
+                    disabled={criando} placeholder="Ex: Lista de itens para reposição semanal" />
+                </Form.Group>
+                <Form.Group controlId="nova-lista-area">
+                  <Form.Label>Área <span className="text-muted">(opcional)</span></Form.Label>
+                  <Form.Select value={areaIdCriar} disabled={criando || !areasLoaded} onChange={e => setAreaIdCriar(e.target.value ? Number(e.target.value) : '')}>
+                    <option value="">Sem área</option>
+                    {areas.map(a => <option key={a.id} value={a.id}>{a.nome}</option>)}
+                  </Form.Select>
+                </Form.Group>
+              </div>
+              {showModalCriar && contextoCriacaoRef.current === context && etapaCriar === 'itens' && <>
+                <Alert variant="info">Selecione os itens iniciais ou crie uma lista vazia.</Alert>
+                {!nome.trim() && <Alert variant="warning">Informe o nome da lista na etapa Informações antes de criar.</Alert>}
+                <CatalogoListaSelector key={context} contexto={context}
+                  selecao={selecaoCriar} onChange={setSelecaoCriar} disabled={criando} />
+              </>}
             </Modal.Body>
             <Modal.Footer>
-              <Button variant="secondary" onClick={() => { setShowModalCriar(false); setNome(''); setDescricao(''); setAreaIdCriar(''); }}>
-                Cancelar
-              </Button>
-              <Button variant="primary" type="submit">
-                Criar
+              <Button type="button" variant="secondary" disabled={criando} onClick={fecharCriar}>Cancelar</Button>
+              {etapaCriar === 'info' && <Button type="button" variant="outline-primary" disabled={criando} onClick={() => setEtapaCriar('itens')}>Selecionar itens</Button>}
+              <Button variant="primary" type="submit" disabled={criando || !listasLoaded || !nome.trim() || !selecaoCatalogoValida(selecaoCriar)}>
+                {criando ? <Spinner size="sm" animation="border" /> : selecaoCriar.length ? `Criar lista (${selecaoCriar.length} ${selecaoCriar.length === 1 ? 'item' : 'itens'})` : 'Criar'}
               </Button>
             </Modal.Footer>
           </Form>

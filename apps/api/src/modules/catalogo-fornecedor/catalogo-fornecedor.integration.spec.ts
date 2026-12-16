@@ -2,7 +2,7 @@ import { isDisposableTestDatabaseUrl } from '../../../test/disposable-test-db';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
-import { randomUUID } from 'crypto';
+import { randomUUID, randomBytes } from 'crypto';
 import * as request from 'supertest';
 import { AppModule } from '../../app.module';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -26,7 +26,7 @@ d('catálogo por fornecedor (HTTP + PostgreSQL real)', () => {
 
   beforeAll(async () => {
     process.env.DATABASE_URL = url;
-    process.env.JWT_SECRET = 'int-test-secret';
+    process.env.JWT_SECRET = randomBytes(32).toString('hex');
     const mod = await Test.createTestingModule({ imports: [AppModule] }).compile();
     app = mod.createNestApplication();
     app.setGlobalPrefix('api');
