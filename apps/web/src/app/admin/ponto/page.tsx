@@ -5,8 +5,9 @@ import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Col, Form, Row, Spinner, Table } from 'react-bootstrap';
 import { calcularPreviaJornada, formatarDuracao, minutosEntre } from '@/lib/previa-jornada';
 import api from '@/lib/api';
+import SaldoAcumulado from '@/components/SaldoAcumulado';
 import VinculoPontoForm from './VinculoPontoForm';
-import { consultarEspelhoRh as consultarEspelho, type VinculoPonto } from '@/lib/espelho-rh';
+import { consultarEspelhoRh as consultarEspelho, type EspelhoIndividual } from '@/lib/espelho-rh';
 import { dataHoraSaoPaulo } from '@/lib/ponto-hora';
 import { criarConsultaAtual } from '@/lib/consulta-atual';
 import { amanhaSaoPaulo } from '@/lib/amanha-sao-paulo';
@@ -20,7 +21,6 @@ type Escala = {
   vigenciaFim: string | null;
 };
 type EspelhoResumo = { usuarioId: number; nome: string; pendente: boolean; minutosRealizados: number; minutosPrevistos: number | null; saldoOperacionalMinutos: number | null; diasPendentes: number };
-type Espelho = { usuarioId: number; vinculo: VinculoPonto | null; totais: { minutosRealizados: number; minutosPrevistos: number | null; saldoOperacionalMinutos: number | null; diasPendentes: number }; dias?: { data: string; pendente: boolean; fonteJornada?: { tipo: string; modeloId?: number; versao?: number } | null }[] };
 
 type ModalidadeIntervalo = 'SEM_INTERVALO' | 'HORARIO_PLANEJADO' | 'DURACAO_FLEXIVEL';
 type ModeloJornada = { ativo?: boolean; id: number; nome: string; versao: number; dias: { diaSemana: number; trabalha: boolean; entradaPrevista: string | null; saidaPrevista: string | null; modalidadeIntervalo?: ModalidadeIntervalo; intervaloInicio: string | null; intervaloFim: string | null; intervaloMinimoMinutos?: number | null; intervaloReferenciaMinutos?: number | null; intervaloMaximoMinutos?: number | null }[] };
@@ -82,8 +82,8 @@ export default function AdminPontoPage() {
   const chaveExcecao = useRef<{ payload: string; chave: string } | null>(null);
   const [competencia, setCompetencia] = useState(dataHojeLocal().slice(0, 7));
   const [resumo, setResumo] = useState<EspelhoResumo[]>([]);
-  const [revisaoVinculo, setRevisaoVinculo] = useState(0);
-  const [espelho, setEspelho] = useState<Espelho | null>(null);
+  const [revisaoEspelho, setRevisaoEspelho] = useState(0);
+  const [espelho, setEspelho] = useState<EspelhoIndividual | null>(null);
   const [erro, setErro] = useState('');
   const [ok, setOk] = useState('');
   const [carregando, setCarregando] = useState(true);
@@ -166,11 +166,13 @@ export default function AdminPontoPage() {
     setEspelho(null);
     setBatidas([]);
     if (!usuarioId) consultaAtual.current.iniciar();
-  }, [usuarioId, revisaoVinculo]);
+  }, [usuarioId, revisaoEspelho]);
+
+  useEffect(() => { setResumo([]); }, [competencia, revisaoEspelho]);
 
   useEffect(() => {
     if (usuarioId) void consultarEspelhoRh(Number(usuarioId));
-  }, [usuarioId, consultarEspelhoRh, revisaoVinculo]);
+  }, [usuarioId, consultarEspelhoRh, revisaoEspelho]);
 
   const corrigirBatida = async (id: number, versao: number, remover = false) => {
     if (!motivo.trim()) { setErro('Informe o motivo da correção.'); return; }
@@ -228,6 +230,7 @@ export default function AdminPontoPage() {
       });
       setOk('Ajuste auditado criado.');
       await carregar();
+      setRevisaoEspelho(v => v + 1);
     } catch (erroEnvio: unknown) {
       const resposta = erroEnvio as { response?: { data?: { message?: string } } };
       setErro(resposta.response?.data?.message || 'Operação recusada.');
@@ -317,10 +320,13 @@ export default function AdminPontoPage() {
               usuarioId={espelho.usuarioId} vinculo={espelho.vinculo}
               aoSalvar={() => {
                 setOk('Vínculo salvo. As batidas foram preservadas.');
-                setRevisaoVinculo(v => v + 1);
+                setRevisaoEspelho(v => v + 1);
               }} />
           )}
-          {espelho && espelho.usuarioId === Number(usuarioId) && (
+          {espelho?.usuarioId === Number(usuarioId) && espelho.competencia === competencia && (
+            <SaldoAcumulado dados={espelho.acumulado} gestor />
+          )}
+          {espelho && espelho.usuarioId === Number(usuarioId) && (!espelho.competencia || espelho.competencia === competencia) && (
             <Alert className="mt-3 mb-0" variant="info">
               Espelho individual: realizado {horas(espelho.totais.minutosRealizados)}, previsto {espelho.totais.minutosPrevistos === null ? 'Sem referência' : horas(espelho.totais.minutosPrevistos)},
               {' '}saldo {espelho.totais.diasPendentes > 0 ? 'Pendente' : espelho.totais.saldoOperacionalMinutos === null ? 'Não apurável' : horas(espelho.totais.saldoOperacionalMinutos)}, pendências {espelho.totais.diasPendentes}.

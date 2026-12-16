@@ -10,10 +10,18 @@ const dia = { ...totais, data: '2026-12-15', classificacao: null, lancamentos: [
   { id: 1, tipo: 'ENTRADA', registradoEm: '2026-12-15T21:51:00-03:00' },
   { id: 2, tipo: 'SAIDA', registradoEm: '2026-12-15T21:55:00-03:00' },
 ] };
+const acumulado = {
+  inicio: '2026-11-30', fim: '2026-12-15', diasApurados: 2, diasPendentes: 0, diasSemReferencia: 0,
+  minutosPositivos: 120, minutosNegativos: -401, minutosAjustes: -30, saldoMinutos: -311,
+};
 const respostas = {
   '/api/v1/auth/profile': user,
   '/api/v1/auth/navbar-style': { style: 'current' },
-  '/api/v1/collaborator/espelho-ponto': { dias: [dia], totais },
+  '/api/v1/collaborator/espelho-ponto': { dias: [dia], totais, acumulado },
+  '/api/v1/collaborator/banco-horas': {
+    lancamentos: [], semanas: [], minutosMes: 0, minutosTotalLancado: -30,
+    acumulado: { ...acumulado, minutosNegativos: 0, saldoMinutos: 90, fim: '2026-11-30' },
+  },
   '/api/v1/collaborator/ponto/status': { registrosHoje: [], tiposDisponiveis: ['ENTRADA'] },
   '/api/v1/collaborator/ponto/intervalo/lembrete': null,
 };
@@ -39,6 +47,9 @@ try {
     }, { user, theme });
     await page.goto(new URL('/collaborator/espelho-ponto', base).href, { waitUntil: 'networkidle', timeout: 60000 });
     await page.getByRole('cell', { name: '-06:41' }).waitFor();
+    const saldo = page.getByRole('region', { name: 'Saldo acumulado' });
+    assert.match(await saldo.innerText(), /-05:11\s+a compensar/);
+    assert.match(await saldo.innerText(), /\+02:00[\s\S]+-06:41[\s\S]+-00:30/);
     const tabela = page.getByRole('table');
     const antes = await tabela.locator('tbody').innerText();
     const dica = page.getByRole('tooltip');
@@ -78,6 +89,8 @@ try {
         { ...dia, data: '2026-12-18', batidas: [{ ...dia.batidas[0], registradoEm: '2026-12-18T21:51:00-03:00' }], pendente: true, saldoOperacionalMinutos: null, minutosRealizados: 0 },
         { ...vazio, data: '2026-12-19', aguardandoJornada: true, saldoOperacionalMinutos: null },
       ],
+      acumulado: { ...acumulado, fim: '2026-12-18', diasPendentes: 1, primeiraPendencia: '2026-12-18',
+        minutosNegativos: -405, saldoMinutos: -315 },
       totais: { ...totais, minutosRealizados: 0, minutosPrevistos: 810, saldoOperacionalMinutos: null, diasPendentes: 1 },
     };
     await page.reload({ waitUntil: 'networkidle' });
@@ -88,7 +101,18 @@ try {
     assert.match(await linhas.nth(2).innerText(), /Pendente\s+BATIDAS INCOMPLETAS/);
     assert.match(await linhas.nth(3).innerText(), /—\s+PREVISTO/);
     assert.match(await page.getByLabel('Totais do mês').innerText(), /Saldo operacional:\s*Pendente/);
-    respostas['/api/v1/collaborator/espelho-ponto'] = { dias: [dia], totais };
+    assert.match(await saldo.innerText(), /parcial[\s\S]+-05:15[\s\S]+18\/12\/2026/);
+    respostas['/api/v1/collaborator/espelho-ponto'] = { dias: [dia], totais, acumulado };
+    await page.goto(new URL('/collaborator/banco-horas', base).href, { waitUntil: 'networkidle' });
+    assert.match(await saldo.innerText(), /\+01:30\s+a favor/);
+    const extrato = await page.getByLabel('Totais lançados').innerText();
+    assert.match(extrato, /-00:30/);
+    const banco = respostas['/api/v1/collaborator/banco-horas'];
+    respostas['/api/v1/collaborator/banco-horas'] = { ...banco, acumulado: null };
+    await page.reload({ waitUntil: 'networkidle' });
+    assert.match(await saldo.innerText(), /data de admissão/);
+    assert.equal(await page.getByLabel('Totais lançados').innerText(), extrato);
+    respostas['/api/v1/collaborator/banco-horas'] = banco;
     await page.close();
     console.log('Espelho de ponto OK', width, theme);
   }

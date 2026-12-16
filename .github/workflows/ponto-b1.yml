@@ -1,7 +1,7 @@
-name: Ponto B1 e B2
+name: Ponto B1 a B3
 on:
   push:
-    branches: [feat/ponto-b1-vigencia, feat/ponto-b2-apuracao]
+    branches: [feat/ponto-b1-vigencia, feat/ponto-b2-apuracao, feat/ponto-b3-saldo-acumulado]
 permissions:
   contents: read
 concurrency:

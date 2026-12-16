@@ -17,9 +17,14 @@ export class EspelhoController {
 
   @Get()
   @ApiOperation({ summary: 'Consultar espelho mensal sem mutar registros' })
-  consultar(@TenantId() restauranteId: number | null, @CurrentUser('id') usuarioId: number, @Query('competencia') competencia: string) {
+  consultar(
+    @TenantId() restauranteId: number | null,
+    @CurrentUser('id') usuarioId: number,
+    @Query('competencia') competencia: string,
+    @Query('acumulado') acumulado?: string,
+  ) {
     if (!restauranteId) throw new ForbiddenException('Usuário não está vinculado a nenhum restaurante');
-    return this.service.consultar(restauranteId, usuarioId, competencia);
+    return this.service.consultar(restauranteId, usuarioId, competencia, { comAcumulado: acumulado === 'true' });
   }
 }
 
