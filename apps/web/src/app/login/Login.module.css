@@ -256,6 +256,7 @@
   color: #adb5bd;
 }
 
+[data-theme='dark'] .checkboxLabel,
 [data-theme='dark'] .formLabel {
   color: #f8f9fa;
 }
@@ -271,8 +272,12 @@
   box-shadow: 0 0 0 4px rgba(102, 179, 255, 0.2);
 }
 
+[data-theme='dark'] select.formInput {
+  color-scheme: dark;
+}
+
 [data-theme='dark'] .formInput::placeholder {
-  color: #6c757d;
+  color: #bbc3cc;
 }
 
 [data-theme='dark'] .formLink {

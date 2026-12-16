@@ -37,20 +37,20 @@ function Policy({ scope, value, save }: { scope: Scope; value: number | null; sa
     <div className="d-flex flex-wrap gap-2">
       <select className="form-select w-auto mw-100" id={scope} value={mode} onChange={e => setMode(e.target.value)}>
         {scope !== 'global' && <option value="padrao">{scope === 'pessoal' ? 'Usar padrão' : 'Usar padrão global'}</option>}
-        <option value="nunca">Nunca sair por inatividade</option>
-        <option value="tempo">Sair por inatividade após</option>
+        <option value="nunca">Nunca sair</option>
+        <option value="tempo">Sair após</option>
       </select>
       {mode === 'tempo' && <>
         <input className="form-control" style={{ maxWidth: 112 }} aria-label={`Duração · ${label[scope]}`}
           type="number" min={Math.ceil(15 / size)} max={43200 / size} step="1" required value={amount}
           onChange={e => setAmount(e.target.value)} />
         <select className="form-select w-auto" aria-label={`Unidade · ${label[scope]}`} value={size} onChange={e => setSize(Number(e.target.value))}>
-          {units.map(u => <option key={u.size} value={u.size}>{u.name}</option>)}
+          {units.map(u => <option key={u.size} value={u.size}>{Number(amount) === 1 ? u.name.slice(0, -1) : u.name}</option>)}
         </select>
       </>}
       <button className="btn btn-primary" disabled={busy || !valid || value === minutes}>Salvar</button>
     </div>
-    {mode === 'tempo' && <small className={valid ? 'text-body-secondary' : 'text-danger'}>De 15 minutos a 30 dias. Aviso 1 minuto antes de sair.</small>}
+    {mode === 'tempo' && <small className={valid ? 'text-body-secondary' : 'text-danger'}>De 15 minutos a 30 dias sem atividade. Aviso 1 minuto antes de sair.</small>}
   </form>;
 }
 

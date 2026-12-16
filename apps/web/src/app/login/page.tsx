@@ -129,15 +129,17 @@ export default function LoginPage() {
               Salvar email
             </label>
           </div>
-          <label htmlFor="tipoSessao" className="small fw-semibold text-dark">Sessão neste dispositivo</label>
-          <select id="tipoSessao" className="form-select form-select-sm bg-white text-dark" value={sessao}
+          <label htmlFor="tipoSessao" className={styles.formLabel}>Sessão neste dispositivo</label>
+          <select id="tipoSessao" className={styles.formInput} value={sessao}
             onChange={event => setSessao(event.target.value)} aria-describedby="ajudaSessao">
-            <option value="padrao">Usar minha preferência ou o padrão</option>
-            <option value="nunca">Nunca sair · Manter conectado neste dispositivo</option>
-            <option value="curta">Aparelho compartilhado · Sair após 15 min</option>
+            <option value="padrao">Minha preferência</option>
+            <option value="nunca">Nunca sair</option>
+            <option value="curta">Sair após 15 min</option>
           </select>
-          <small id="ajudaSessao" className="d-block text-secondary mb-3 mt-1">
-            O padrão inicial mantém você conectado. Em aparelho compartilhado, escolha 15 minutos.
+          <small id="ajudaSessao" className="d-block mb-3 mt-1" style={{ color: 'var(--text-secondary)' }}>
+            {sessao === 'curta' ? 'Em aparelho compartilhado, saia também ao terminar de usar.'
+              : sessao === 'nunca' ? 'Manter conectado neste dispositivo. Use apenas em aparelho pessoal.'
+              : 'O padrão inicial mantém você conectado. Em aparelho compartilhado, escolha 15 min.'}
           </small>
 
           <button
