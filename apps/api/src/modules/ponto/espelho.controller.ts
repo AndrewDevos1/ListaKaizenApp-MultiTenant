@@ -24,7 +24,7 @@ export class EspelhoController {
     @Query('acumulado') acumulado?: string,
   ) {
     if (!restauranteId) throw new ForbiddenException('Usuário não está vinculado a nenhum restaurante');
-    return this.service.consultar(restauranteId, usuarioId, competencia, { comAcumulado: acumulado === 'true' });
+    return this.service.consultarColaborador(restauranteId, usuarioId, competencia, acumulado === 'true');
   }
 }
 

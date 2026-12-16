@@ -21,7 +21,8 @@ type Dia = {
   minutosRealizados: number;
   minutosAbonados: number;
   minutosBancoHoras: number;
-  classificacao: { tipo: 'FALTA' | 'FOLGA'; motivo?: string | null } | null;
+  folga?: 'PENDENTE' | 'APROVADA' | 'REVISAO';
+  classificacao: { pedidoFolgaId?: number | null; tipo: 'FALTA' | 'FOLGA'; motivo?: string | null } | null;
   lancamentos: Lancamento[];
   pendente: boolean;
   aguardandoJornada?: boolean;
@@ -59,6 +60,10 @@ function horaBatida(iso: string, dataOperacional: string) {
 function situacao(dia: Dia) {
   if (dia.foraDoVinculo) return '—';
   if (dia.pendente) return 'BATIDAS INCOMPLETAS';
+  if (dia.classificacao?.pedidoFolgaId) return 'FOLGA COMPENSATÓRIA';
+  if (dia.folga === 'REVISAO') return 'FOLGA EM CONFERÊNCIA';
+  if (dia.folga === 'APROVADA') return 'FOLGA APROVADA · HORAS RESERVADAS';
+  if (dia.folga === 'PENDENTE' && dia.aguardandoJornada) return 'FOLGA SOLICITADA';
   if (dia.classificacao) return dia.classificacao.tipo;
   if (dia.minutosAbonados > 0) return 'ATESTADO APROVADO';
   if (dia.batidas.length > 0) return 'FECHADO';
@@ -73,7 +78,7 @@ const dicas = {
   Previsto: 'Tempo de trabalho definido na escala do dia, já descontado o intervalo previsto. Em folga, a carga é zero. “Sem referência” indica que falta uma escala para comparar.',
   Realizado: 'Tempo trabalhado entre as batidas, sem contar os intervalos. Cada período é arredondado para o minuto mais próximo.',
   Abonado: 'Tempo de ausência coberto por atestado aprovado. Cobre apenas o tempo previsto que ficou sem trabalho, sem contar duas vezes o mesmo período.',
-  Banco: 'Créditos e débitos lançados pelo administrador para esta data. Aqui aparece só o ajuste do dia.',
+  Banco: 'Créditos e débitos desta data, incluindo folgas compensatórias efetivadas e estornos. Uma reserva ainda não é um débito.',
   Saldo: 'Do realizado com abono, descontamos o previsto. Aplicamos a tolerância e somamos os ajustes. Positivo indica horas a mais e negativo, a menos. O valor não entra automaticamente no banco.',
   Status: 'Fechado indica que a saída foi registrada, mesmo que o saldo seja negativo. Sem batidas, a diferença aparece ao fim do turno e não registra falta. Batidas incompletas deixam o saldo pendente.',
 };

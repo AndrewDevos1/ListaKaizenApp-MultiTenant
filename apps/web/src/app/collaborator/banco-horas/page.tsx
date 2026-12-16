@@ -1,5 +1,7 @@
 'use client';
 
+import FolgasCompensatorias from '@/components/FolgasCompensatorias';
+
 import SaldoAcumulado from '@/components/SaldoAcumulado';
 import type { AcumuladoPonto } from '@/lib/espelho-rh';
 import SeletorMes from '@/components/SeletorMes';
@@ -47,6 +49,7 @@ export default function BancoHorasColaboradorPage() {
         {!carregando && dados && (
           <>
             <SaldoAcumulado dados={dados.acumulado} />
+            <FolgasCompensatorias />
             <h2 className="h6">Apuração semanal</h2>
             {!!dados.semanas?.length && <Table responsive hover size="sm" className="mb-4">
               <caption>De segunda a domingo, conforme a jornada vigente em cada dia do vínculo. O saldo soma os dias apurados, incluindo tolerâncias e ajustes.</caption>
@@ -66,7 +69,7 @@ export default function BancoHorasColaboradorPage() {
                 ))}
               </tbody>
             </Table>}
-            <h2 className="h6">Lançamentos do administrador</h2>
+            <h2 className="h6">Lançamentos e compensações</h2>
             <div className="d-flex flex-wrap gap-3 mb-3" aria-label="Totais lançados">
               <span>No mês <strong>{horas(dados.minutosMes)}</strong></span>
               <span>Em todos os meses <strong>{horas(dados.minutosTotalLancado)}</strong></span>
@@ -74,7 +77,7 @@ export default function BancoHorasColaboradorPage() {
             <Table responsive hover size="sm">
               <thead><tr><th>Data</th><th className="d-none d-sm-table-cell">Tipo</th><th>Saldo</th><th>Motivo</th></tr></thead>
               <tbody>
-                {dados.lancamentos.map((l) => <tr key={l.id}><td>{dataBR(l.dataReferencia)}</td><td className="d-none d-sm-table-cell">{l.tipo}</td><td>{horas(l.minutosDelta)}</td><td>{l.motivo}</td></tr>)}
+                {dados.lancamentos.map((l) => <tr key={l.id}><td>{dataBR(l.dataReferencia)}</td><td className="d-none d-sm-table-cell">{l.tipo === 'FOLGA_COMPENSATORIA' ? 'Folga compensatória' : l.tipo}</td><td>{horas(l.minutosDelta)}</td><td>{l.motivo}</td></tr>)}
                 {!dados.lancamentos.length && <tr><td colSpan={4}>Nenhum lançamento neste mês.</td></tr>}
               </tbody>
             </Table>

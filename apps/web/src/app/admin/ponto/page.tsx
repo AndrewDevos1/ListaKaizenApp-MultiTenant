@@ -1,5 +1,7 @@
 'use client';
 
+import FolgasCompensatorias from '@/components/FolgasCompensatorias';
+
 import { dataBR } from '@/lib/formatar';
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Col, Form, Row, Spinner, Table } from 'react-bootstrap';
@@ -303,10 +305,15 @@ export default function AdminPontoPage() {
         <a className="btn btn-outline-primary" href="#jornadas">Jornadas e atribuições</a>
         <a className="btn btn-outline-primary" href="#espelho">Espelho</a>
         <a className="btn btn-outline-primary" href="#banco">Banco</a>
+        <a className="btn btn-outline-primary" href="#folgas">Folgas</a>
       </nav>
       <section id="visao-geral"><Alert variant="light">Selecione um colaborador no Espelho para informar a admissão. Em Jornadas e atribuições, defina os horários e os dias de trabalho.</Alert></section>
       {erro && <Alert variant="danger">{erro}</Alert>}
       {ok && <Alert variant="success">{ok}</Alert>}
+      <FolgasCompensatorias gestor aoDecidir={() => {
+        setRevisaoEspelho(v => v + 1);
+        void carregar();
+      }} />
       <Card id="espelho" className="mb-3">
         <Card.Body>
           <Card.Title>Espelho RH por período</Card.Title>

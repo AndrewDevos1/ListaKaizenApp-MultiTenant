@@ -15,6 +15,19 @@ type ExcecaoEspelho = { usuarioId: number; data: Date; trabalha: boolean; entrad
 export class EspelhoService {
   constructor(private readonly prisma: PrismaService) {}
 
+  async consultarColaborador(restauranteId: number, usuarioId: number, competencia: string, comAcumulado: boolean) {
+    const { inicio, fim } = competenciaMes(competencia);
+    return this.prisma.$transaction(async db => {
+      const espelho = await this.consultar(restauranteId, usuarioId, competencia, { comAcumulado, db });
+      const pedidos = await db.pedidoFolga.findMany({
+        where: { restauranteId, usuarioId, data: { gte: inicio, lte: fim }, situacao: { in: ['PENDENTE', 'APROVADA', 'REVISAO'] } },
+        select: { data: true, situacao: true },
+      });
+      const porData = new Map(pedidos.map(p => [dataIso(p.data), p.situacao]));
+      return { ...espelho, dias: espelho.dias.map(d => ({ ...d, folga: porData.get(d.data) })) };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
+
   async consultarRh(restauranteId: number, usuarioId: number, competencia: string) {
     await this.exigirColaborador(restauranteId, usuarioId);
     return { usuarioId, ...await this.consultar(restauranteId, usuarioId, competencia, { comAcumulado: true }) };

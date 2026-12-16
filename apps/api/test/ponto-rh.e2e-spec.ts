@@ -992,6 +992,8 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
       expect((await consultar()).saldo.disponivel).toBe(480);
       const id = ganhou === um ? await solicitar() : um;
       await aprovar(id).expect(200);
+      const reservado = await get(token, '/collaborator/espelho-ponto?competencia=2026-11').expect(200);
+      expect(reservado.body.dias.at(-1)).toMatchObject({ folga: 'APROVADA', minutosPrevistos: 405, minutosBancoHoras: 0 });
       mover('2026-11-30T03:00:01Z');
       await consultar();
       const where = { restauranteId: t.id, usuarioId: u.id };
@@ -1006,6 +1008,8 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
       const espelho = async () => (await get(token, '/collaborator/espelho-ponto?competencia=2026-11').expect(200)).body.dias.at(-1);
       expect(await espelho()).toMatchObject({ minutosPrevistos: 0, minutosBancoHoras: -405, classificacao: { tipo: 'FOLGA', pedidoFolgaId: id } });
       const falta = () => post(admin, '/admin/ausencias/classificar', { usuarioId: u.id, data, tipo: 'FALTA' });
+      await falta().expect(403); // A compensação funciona sem Funcionários. A classificação comum depende dele.
+      await prisma.restaurante.update({ where: { id: t.id }, data: { moduloFuncionarios: true } });
       await falta().expect(400);
       const estornar = () => put(admin, pedido(id) + '/estornar', motivo);
       const duplo = await Promise.all([estornar(), estornar()]);
@@ -1059,9 +1063,10 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
     });
 
     it('revalida vínculo, jornada, atestado e saldo e encaminha mudança para revisão', async () => {
-      const { u, token, admin, consultar, previa, solicitar, pedido, aprovar, servico, vinculo, turno } = await preparar('B4 Escala');
+      const { t, u, token, admin, consultar, previa, solicitar, pedido, aprovar, servico, vinculo, turno } = await preparar('B4 Escala');
       await put(admin, vinculo, { admissao: '2026-11-29', encerramento: '2026-12-04', versao: 1 }).expect(200);
       await previa('2026-12-05').expect(409);
+      await prisma.restaurante.update({ where: { id: t.id }, data: { moduloFuncionarios: true } });
       await post(admin, '/admin/atestados', { usuarioId: u.id, inicio: '2026-12-04', fim: '2026-12-04', motivo: 'Teste' }).expect(201);
       await previa('2026-12-03').expect(409);
       const ajustar = (minutosDelta: number) => post(admin, '/admin/banco-horas/lancamentos', {
