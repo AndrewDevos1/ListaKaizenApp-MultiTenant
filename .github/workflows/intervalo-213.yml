@@ -1,0 +1,82 @@
+name: Intervalo 213
+on:
+  push:
+    branches: [test/intervalo-213]
+permissions:
+  contents: read
+concurrency:
+  group: intervalo-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  intervalo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17.12
+        env:
+          POSTGRES_USER: kaizen_test
+          POSTGRES_PASSWORD: kaizen_local_only
+          POSTGRES_DB: kaizen_intervalo_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U kaizen_test -d kaizen_intervalo_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      DATABASE_URL: postgresql://kaizen_test:kaizen_local_only@127.0.0.1:5432/kaizen_intervalo_test
+      TEST_DATABASE_URL: postgresql://kaizen_test:kaizen_local_only@127.0.0.1:5432/kaizen_intervalo_test
+      REQUIRE_DB_INTEGRATION: '1'
+      INTERVALO_LEMBRETE_ENABLED: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.2'
+          cache: npm
+      - name: Instalar dependências
+        run: |
+          npm install --global npm@11.7.0
+          npm ci --include=dev
+      - run: npm run build --workspace=shared
+      - name: Aplicar migrações em Postgres descartável
+        run: npm exec --workspace=api -- prisma migrate deploy
+      - name: Ponto, notificações e sessões
+        run: npm run test --workspace=api -- --maxWorkers=2 'src/modules/(ponto|push|auth)/'
+      - name: Regressão de ponto por HTTP
+        run: |
+          export JWT_SECRET="$(openssl rand -hex 32)"
+          npm run test:e2e --workspace=api -- --runInBand ponto-rh
+      - name: Compilar Web com proxy local para a API de teste
+        if: ${{ !cancelled() }}
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+          NEXT_PUBLIC_API_URL: /api
+          INTERNAL_API_URL: http://127.0.0.1:3011
+        run: npm run build --workspace=web
+      - name: Intervalo com pg-boss, PostgreSQL e Chrome
+        if: ${{ !cancelled() }}
+        env:
+          INTERVALO_WEB: '1'
+          INTERVALO_LEMBRETE_ENABLED: 'true'
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          export CFT_BROWSER_EXECUTABLE="$(command -v google-chrome)"
+          "$CFT_BROWSER_EXECUTABLE" --version
+          node_modules/.bin/next start apps/web -H 127.0.0.1 -p 3034 &
+          web_pid=$!
+          trap 'kill "$web_pid" 2>/dev/null || true' EXIT
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:3034/login -o /dev/null
+          NODE_OPTIONS=--experimental-vm-modules npm run test:e2e --workspace=api -- --runInBand intervalo-integrado
+      - name: Alertas e estados no navegador com API simulada
+        if: ${{ !cancelled() }}
+        run: |
+          export CFT_BROWSER_EXECUTABLE="$(command -v google-chrome)"
+          node_modules/.bin/next start apps/web -H 127.0.0.1 -p 3034 &
+          web_pid=$!
+          trap 'kill "$web_pid" 2>/dev/null || true' EXIT
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:3034/login -o /dev/null
+          cd apps/web
+          node --test --test-concurrency=1 src/app/collaborator/ponto/{page,intervalo.browser}.test.mjs src/app/collaborator/dashboard/ponto-card.test.mjs src/components/IntervaloLembrete.test.mjs src/lib/{intervalo-alerta,push-subscription,push-worker}.test.mjs

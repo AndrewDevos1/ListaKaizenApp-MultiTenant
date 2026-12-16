@@ -25,13 +25,21 @@ export class PontoController {
 
   @Get('intervalo/lembrete')
   @ApiOperation({ summary: 'Consultar lembrete persistido da pausa neste aparelho' })
-  lembreteAtual(@CurrentUser('id') usuarioId: number, @TenantId() restauranteId: number, @Query() query: ConsultarIntervaloLembreteDto) {
+  lembreteAtual(
+    @CurrentUser('id') usuarioId: number, @TenantId() restauranteId: number, @Query() query: ConsultarIntervaloLembreteDto,
+    @CurrentUser('impersonating') assistido = false,
+  ) {
+    if (assistido) throw new ForbiddenException('Durante a personificação use apenas o teste do operador');
     return this.lembretes.atual(usuarioId, this.requireTenant(restauranteId), query.subscriptionId);
   }
 
   @Post('intervalo/lembrete')
   @ApiOperation({ summary: 'Agendar lembrete opcional da pausa neste aparelho' })
-  agendarLembrete(@CurrentUser('id') usuarioId: number, @TenantId() restauranteId: number, @Body() dto: AgendarIntervaloLembreteDto) {
+  agendarLembrete(
+    @CurrentUser('id') usuarioId: number, @TenantId() restauranteId: number, @Body() dto: AgendarIntervaloLembreteDto,
+    @CurrentUser('impersonating') assistido = false,
+  ) {
+    if (assistido) throw new ForbiddenException('Durante a personificação use apenas o teste do operador');
     return this.lembretes.agendar(usuarioId, this.requireTenant(restauranteId), dto);
   }
 
