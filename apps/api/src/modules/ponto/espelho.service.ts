@@ -4,7 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { VinculoPontoDto } from './dto/vinculo-ponto.dto';
 import { calcularIntervaloPrevistoMinutos } from './intervalo-previsto';
 
-type FolgaEspelho = Pick<Prisma.PedidoFolgaGetPayload<Record<string, never>>, 'usuarioId' | 'data' | 'situacao'>;
+type FolgaEspelho = Pick<Prisma.PedidoFolgaGetPayload<Record<string, never>>, 'usuarioId' | 'data' | 'situacao' | 'estornoId'>;
 type UsuarioIdFiltro = number | Prisma.IntFilter;
 type RegistroEspelho = Pick<Prisma.RegistroPontoGetPayload<Record<string, never>>, 'id' | 'usuarioId' | 'restauranteId' | 'tipo' | 'registradoEm' | 'dataOperacional'>;
 type AtestadoEspelho = Pick<Prisma.AtestadoGetPayload<Record<string, never>>, 'usuarioId' | 'inicio' | 'fim' | 'horaInicio' | 'horaFim'>;
@@ -174,8 +174,11 @@ export class EspelhoService {
       db.lancamentoBancoHoras.findMany({ where: { restauranteId, usuarioId, dataReferencia: { gte: inicio, lte: fim } }, select: { usuarioId: true, dataReferencia: true, tipo: true, minutosDelta: true, motivo: true } }),
       vinculos ?? db.vinculoPonto.findMany({ where: { restauranteId, usuarioId } }),
       db.pedidoFolga.findMany({
-        where: { restauranteId, usuarioId, data: { gte: inicio, lte: fim }, situacao: { in: ['PENDENTE', 'APROVADA', 'REVISAO'] } },
-        select: { usuarioId: true, data: true, situacao: true },
+        where: { restauranteId, usuarioId, data: { gte: inicio, lte: fim }, OR: [
+          { situacao: { in: ['PENDENTE', 'APROVADA', 'REVISAO'] } },
+          { situacao: 'CANCELADA', estornoId: { not: null } },
+        ] },
+        select: { usuarioId: true, data: true, situacao: true, estornoId: true },
       }),
     ]);
   }
@@ -184,7 +187,7 @@ export class EspelhoService {
     const { inicio, fim } = competenciaMes(competencia);
     const agora = instanteLocal(new Date(Date.now()));
     const porDia = agruparRegistros(registros);
-    const folgas = new Map(pedidos.map(p => [dataIso(p.data), p.situacao]));
+    const folgas = new Map(pedidos.map(p => [dataIso(p.data), p]));
     const apurarDia = (data: string) =>
       apurarDiaEspelho(data, porDia, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, agora, vinculo, folgas.get(data));
     const periodo = diasDoIntervalo(segunda(dataIso(inicio)), domingo(dataIso(fim))).map(apurarDia);
@@ -317,7 +320,8 @@ function agruparRegistros(registros: RegistroEspelho[]) {
   for (const registro of registros) { const data = dataCivil(registro.dataOperacional); porDia.set(data, [...(porDia.get(data) ?? []), registro]); }
   return porDia;
 }
-function apurarDiaEspelho(data: string, porDia: Map<string, RegistroEspelho[]>, escalas: EscalaComDias[], atribuicoes: AtribuicaoComDias[], excecoes: ExcecaoEspelho[], atestados: AtestadoEspelho[], ausencias: AusenciaEspelho[], bancoHoras: BancoHorasEspelho[], agora: ReturnType<typeof instanteLocal>, vinculo?: VinculoPonto, folga?: FolgaEspelho['situacao']) {
+function apurarDiaEspelho(data: string, porDia: Map<string, RegistroEspelho[]>, escalas: EscalaComDias[], atribuicoes: AtribuicaoComDias[], excecoes: ExcecaoEspelho[], atestados: AtestadoEspelho[], ausencias: AusenciaEspelho[], bancoHoras: BancoHorasEspelho[], agora: ReturnType<typeof instanteLocal>, vinculo?: VinculoPonto, pedido?: FolgaEspelho) {
+  const folga = pedido?.estornoId ? undefined : pedido?.situacao;
   const foraDoVinculo = foraDoPeriodo(data, vinculo);
   const batidas = porDia.get(data) ?? [];
   const atribuicoesVigentes = foraDoVinculo ? [] : atribuicoes.filter((item) => vigente([item], data));
@@ -328,8 +332,11 @@ function apurarDiaEspelho(data: string, porDia: Map<string, RegistroEspelho[]>, 
   const diaJornada = excecao ? { ...excecao, diaSemana: weekday(data), toleranciaMinutos: 0 } : base;
   const classificacao = ausencias.find(item => dataCivil(item.data) === data) ?? null;
   const lancamentos = bancoHoras.filter(item => dataCivil(item.dataReferencia) === data);
-  const minutosPrevistos = !foraDoVinculo && classificacao?.tipo === 'FOLGA' ? 0
-    : !diaJornada ? null : !diaJornada.trabalha ? 0
+  // Se a escala for removida, só a troca vinculada (ou estornada) comprova o turno.
+  // Uma folga antiga sem referência continua fora do saldo disponível.
+  const folgaComTurno = classificacao?.tipo === 'FOLGA' && (classificacao.pedidoFolgaId || pedido?.estornoId);
+  const minutosPrevistos = !foraDoVinculo && folgaComTurno ? 0
+    : !diaJornada ? null : !diaJornada.trabalha || classificacao?.tipo === 'FOLGA' ? 0
     : minutosPrevistosDaJornada(diaJornada);
   const apuracao = apurar(batidas);
   const minutosAbonados = minutosPrevistos && diaJornada

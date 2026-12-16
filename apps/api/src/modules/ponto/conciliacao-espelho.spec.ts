@@ -10,6 +10,7 @@ const saida = ['SAIDA', '16:00'];
 function ambiente(batidas: string[][], opcoes: {
   jornada?: Partial<typeof modelo> | null;
   ajuste?: number;
+  estorno?: boolean;
   classificacao?: 'FALTA' | 'FOLGA';
   atestados?: Array<[string | null, string | null]>;
   pausa?: boolean;
@@ -23,7 +24,7 @@ function ambiente(batidas: string[][], opcoes: {
   const db = {
     usuario: { findMany: async () => [{ id: 7, nome: 'Teste', areas: [] }], findFirst: async () => ({ id: 7 }) },
     vinculoPonto: tabela([{ admissao: new Date(data), encerramento: new Date(data), versao: 1 }]),
-    pedidoFolga: tabela([]),
+    pedidoFolga: tabela(opcoes.estorno ? [{ data: new Date(data), situacao: 'CANCELADA', estornoId: 42 }] : []),
     registroPonto: tabela(registros),
     escalaTrabalho: tabela(opcoes.pausa ? [] : escala),
     atribuicaoJornada: tabela(opcoes.pausa ? escala : []),
@@ -144,8 +145,15 @@ describe('B2 · dia, semana, mês e RH', () => {
     expect(depois.semanas[1]).toMatchObject({ pendente: true, minutosPrevistos: 480, saldoOperacionalMinutos: null });
   });
 
-  it('preserva a folga comum e ajustes após a remoção da única jornada do dia', async () => {
-    const service = ambiente([], { jornada: null, classificacao: 'FOLGA', ajuste: 45 });
+  it('mantém os ajustes antigos de folga sem escala fora do crédito disponível', async () => {
+    const service = ambiente([], { jornada: null, classificacao: 'FOLGA', ajuste: 405 });
+    const rh = await service.consultarRh(3, 7, '2026-11');
+    expect(rh.acumulado).toMatchObject({ diasSemReferencia: 1, saldoMinutos: null });
+    expect(rh.dias[2]).toMatchObject({ minutosPrevistos: null, saldoOperacionalMinutos: null });
+  });
+
+  it('preserva a folga comum e ajustes após estorno e remoção da única jornada do dia', async () => {
+    const service = ambiente([], { jornada: null, classificacao: 'FOLGA', ajuste: 45, estorno: true });
     const rh = await service.consultarRh(3, 7, '2026-11');
     expect(rh.acumulado).toMatchObject({ diasSemReferencia: 0, saldoMinutos: 45 });
     expect(rh.dias[2]).toMatchObject({ minutosPrevistos: 0, saldoOperacionalMinutos: 45 });
