@@ -17,7 +17,7 @@ export class EspelhoService {
 
   async consultarRh(restauranteId: number, usuarioId: number, competencia: string) {
     await this.exigirColaborador(restauranteId, usuarioId);
-    return { usuarioId, ...await this.consultar(restauranteId, usuarioId, competencia) };
+    return { usuarioId, ...await this.consultar(restauranteId, usuarioId, competencia, { comAcumulado: true }) };
   }
 
   async salvarVinculo(restauranteId: number, adminId: number, usuarioId: number, dto: VinculoPontoDto) {
@@ -126,10 +126,19 @@ export class EspelhoService {
     if (!usuario) throw new NotFoundException('Colaborador não encontrado');
   }
 
-  async consultar(restauranteId: number, usuarioId: number, competencia: string) {
+  async consultar(restauranteId: number, usuarioId: number, competencia: string, { comAcumulado = false } = {}) {
     const { inicio, fim } = competenciaMes(competencia);
-    const [registros, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, vinculos] = await this.consultarDados(restauranteId, usuarioId, dataUtc(segunda(dataIso(inicio))), dataUtc(domingo(dataIso(fim))));
-    return this.apurarEspelho(competencia, registros, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, vinculos[0]);
+    // Só consultas individuais de saldo precisam estender a leitura até a admissão.
+    // O intervalo do lembrete e o resumo de equipe mantêm o recorte mensal.
+    const vinculos = comAcumulado
+      ? await this.prisma.vinculoPonto.findMany({ where: { restauranteId, usuarioId } })
+      : undefined;
+    const admissao = vinculos?.[0]?.admissao;
+    const primeiraSemana = dataUtc(segunda(dataIso(inicio)));
+    const desde = admissao && admissao < primeiraSemana ? admissao : primeiraSemana;
+    const [registros, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, periodos] =
+      await this.consultarDados(restauranteId, usuarioId, desde, dataUtc(domingo(dataIso(fim))), vinculos);
+    return this.apurarEspelho(competencia, registros, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, periodos[0], comAcumulado);
   }
 
   async intervaloDaPausa(restauranteId: number, usuarioId: number, pausa: Pick<RegistroEspelho, 'id' | 'tipo' | 'dataOperacional'>, duracaoMinutos?: number) {
@@ -145,7 +154,7 @@ export class EspelhoService {
     return minutos;
   }
 
-  private consultarDados(restauranteId: number, usuarioId: UsuarioIdFiltro, inicio: Date, fim: Date): Promise<[RegistroEspelho[], EscalaComDias[], AtribuicaoComDias[], ExcecaoEspelho[], AtestadoEspelho[], AusenciaEspelho[], BancoHorasEspelho[], VinculoPonto[]]> {
+  private consultarDados(restauranteId: number, usuarioId: UsuarioIdFiltro, inicio: Date, fim: Date, vinculos?: VinculoPonto[]): Promise<[RegistroEspelho[], EscalaComDias[], AtribuicaoComDias[], ExcecaoEspelho[], AtestadoEspelho[], AusenciaEspelho[], BancoHorasEspelho[], VinculoPonto[]]> {
     return Promise.all([
       this.prisma.registroPonto.findMany({ where: { restauranteId, usuarioId, removidoEm: null, dataOperacional: { gte: inicio, lte: fim } }, select: { id: true, usuarioId: true, restauranteId: true, tipo: true, registradoEm: true, dataOperacional: true }, orderBy: [{ dataOperacional: 'asc' }, { registradoEm: 'asc' }, { id: 'asc' }] }),
       this.prisma.escalaTrabalho.findMany({ where: { restauranteId, usuarioId, vigenciaInicio: { lte: fim }, OR: [{ vigenciaFim: null }, { vigenciaFim: { gte: inicio } }] }, select: { usuarioId: true, vigenciaInicio: true, vigenciaFim: true, dias: { select: { diaSemana: true, trabalha: true, entradaPrevista: true, saidaPrevista: true, toleranciaMinutos: true } } }, orderBy: { vigenciaInicio: 'desc' } }),
@@ -154,21 +163,24 @@ export class EspelhoService {
       this.prisma.atestado.findMany({ where: { restauranteId, usuarioId, situacao: 'APROVADO', inicio: { lte: dataUtc(adicionarDias(dataIso(fim), 1)) }, fim: { gte: inicio } }, select: { usuarioId: true, inicio: true, fim: true, horaInicio: true, horaFim: true } }),
       this.prisma.classificacaoAusencia.findMany({ where: { restauranteId, usuarioId, data: { gte: inicio, lte: fim } }, select: { usuarioId: true, data: true, tipo: true, motivo: true } }),
       this.prisma.lancamentoBancoHoras.findMany({ where: { restauranteId, usuarioId, dataReferencia: { gte: inicio, lte: fim } }, select: { usuarioId: true, dataReferencia: true, tipo: true, minutosDelta: true, motivo: true } }),
-      this.prisma.vinculoPonto.findMany({ where: { restauranteId, usuarioId } }),
+      vinculos ?? this.prisma.vinculoPonto.findMany({ where: { restauranteId, usuarioId } }),
     ]);
   }
 
-  private apurarEspelho(competencia: string, registros: RegistroEspelho[], escalas: EscalaComDias[], atribuicoes: AtribuicaoComDias[], excecoes: ExcecaoEspelho[], atestados: AtestadoEspelho[], ausencias: AusenciaEspelho[], bancoHoras: BancoHorasEspelho[], vinculo?: VinculoPonto) {
+  private apurarEspelho(competencia: string, registros: RegistroEspelho[], escalas: EscalaComDias[], atribuicoes: AtribuicaoComDias[], excecoes: ExcecaoEspelho[], atestados: AtestadoEspelho[], ausencias: AusenciaEspelho[], bancoHoras: BancoHorasEspelho[], vinculo?: VinculoPonto, comAcumulado = false) {
     const { inicio, fim } = competenciaMes(competencia);
     const agora = instanteLocal(new Date(Date.now()));
     const porDia = agruparRegistros(registros);
-    const periodo = diasDoIntervalo(segunda(dataIso(inicio)), domingo(dataIso(fim))).map(data =>
-      apurarDiaEspelho(data, porDia, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, agora, vinculo),
-    );
+    const apurarDia = (data: string) =>
+      apurarDiaEspelho(data, porDia, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, agora, vinculo);
+    const periodo = diasDoIntervalo(segunda(dataIso(inicio)), domingo(dataIso(fim))).map(apurarDia);
     const dias = periodo.filter(dia => dia.data.startsWith(competencia + '-'));
     return {
       competencia, vinculo: descreverVinculo(vinculo), dias,
       semanas: apurarSemanas(periodo, agora.data), totais: totalizar(dias),
+      ...(comAcumulado && {
+        acumulado: calcularAcumulado(vinculo, dataIso(fim), agora.data, periodo, apurarDia),
+      }),
     };
   }
 }
@@ -358,12 +370,60 @@ function apurarDiaEspelho(data: string, porDia: Map<string, RegistroEspelho[]>, 
 
 type DiaApurado = ReturnType<typeof apurarDiaEspelho>;
 
+function temReferenciaOuMovimento(dia: DiaApurado) {
+  return dia.minutosPrevistos !== null || dia.batidas.length > 0 || dia.lancamentos.length > 0 || !!dia.classificacao;
+}
+
+// Só dias apurados entram no subtotal. O extrato de lançamentos é independente
+// e continua mostrando todos os ajustes, inclusive os de datas sem referência.
+function calcularAcumulado(
+  vinculo: VinculoPonto | undefined, fimMes: string, hoje: string,
+  periodo: DiaApurado[], apurarDia: (data: string) => DiaApurado,
+) {
+  if (!vinculo) return null;
+  const inicio = dataIso(vinculo.admissao);
+  const limite = fimMes < hoje ? fimMes : hoje;
+  const encerramento = vinculo.encerramento && dataIso(vinculo.encerramento);
+  const fim = encerramento && encerramento < limite ? encerramento : limite;
+  const mensal = new Map(periodo.map(dia => [dia.data, dia]));
+  let minutosPositivos = 0, minutosNegativos = 0, minutosAjustes = 0;
+  let diasApurados = 0, diasPendentes = 0, diasSemReferencia = 0;
+  let primeiraPendencia: string | null = null;
+  let primeiroSemReferencia: string | null = null;
+
+  // Não somar semanas inteiras. A semana que cruza a competência aparece em dois meses.
+  for (let data = inicio; data <= fim; data = adicionarDias(data, 1)) {
+    const dia = mensal.get(data) ?? apurarDia(data);
+    if (dia.aguardandoJornada || !temReferenciaOuMovimento(dia)) continue;
+    if (dia.pendente) {
+      diasPendentes++;
+      primeiraPendencia ??= data;
+      continue;
+    }
+    if (dia.saldoOperacionalMinutos === null) {
+      diasSemReferencia++;
+      primeiroSemReferencia ??= data;
+      continue;
+    }
+    // O saldo diário já inclui tolerância e ajustes. Separar antes de dividir por sinal.
+    const jornada = dia.saldoOperacionalMinutos - dia.minutosBancoHoras;
+    minutosPositivos += Math.max(0, jornada);
+    minutosNegativos += Math.min(0, jornada);
+    minutosAjustes += dia.minutosBancoHoras;
+    diasApurados++;
+  }
+  return {
+    inicio, fim: inicio <= fim ? fim : null,
+    diasApurados, diasPendentes, primeiraPendencia, diasSemReferencia, primeiroSemReferencia,
+    minutosPositivos, minutosNegativos, minutosAjustes,
+    saldoMinutos: diasApurados ? minutosPositivos + minutosNegativos + minutosAjustes : null,
+  };
+}
+
 function totalizar(dias: DiaApurado[]) {
   // Mesmo recorte e mesmos saldos para as duas visões. Uma data vazia sem
   // escala não invalida o período. Se houver movimento sem escala, não há saldo.
-  const considerados = dias.filter(dia => !dia.foraDoVinculo && !dia.aguardandoJornada && (
-    dia.minutosPrevistos !== null || dia.batidas.length || dia.lancamentos.length || dia.classificacao
-  ));
+  const considerados = dias.filter(dia => !dia.foraDoVinculo && !dia.aguardandoJornada && temReferenciaOuMovimento(dia));
   return {
     minutosRealizados: considerados.reduce((total, d) => total + d.minutosRealizados, 0),
     minutosAbonados: considerados.reduce((total, d) => total + d.minutosAbonados, 0),

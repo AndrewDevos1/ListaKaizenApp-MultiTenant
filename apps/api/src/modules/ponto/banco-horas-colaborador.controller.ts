@@ -16,13 +16,13 @@ export class BancoHorasColaboradorController {
   constructor(private readonly service: BancoHorasService, private readonly espelho: EspelhoService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Lançamentos e apuração semanal do próprio banco de horas (somente leitura)' })
+  @ApiOperation({ summary: 'Lançamentos, semanas e saldo acumulado do próprio colaborador' })
   async consultar(@TenantId() restauranteId: number | null, @CurrentUser('id') usuarioId: number, @Query('competencia') competencia: string) {
     if (!restauranteId) throw new ForbiddenException('Usuário não está vinculado a nenhum restaurante');
     const [banco, espelho] = await Promise.all([
       this.service.listarProprios(restauranteId, usuarioId, competencia),
-      this.espelho.consultar(restauranteId, usuarioId, competencia),
+      this.espelho.consultar(restauranteId, usuarioId, competencia, { comAcumulado: true }),
     ]);
-    return { ...banco, semanas: espelho.semanas };
+    return { ...banco, semanas: espelho.semanas, acumulado: espelho.acumulado };
   }
 }

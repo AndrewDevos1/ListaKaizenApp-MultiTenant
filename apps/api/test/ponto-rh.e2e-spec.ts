@@ -874,4 +874,61 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
     expect(await dbBatidas(u.id)).toEqual(registros);
     expect(await prisma.lancamentoBancoHoras.count({ where })).toBe(0);
   });
+
+  it('B3 acumula só os dias apurados do vínculo e mantém o extrato separado e isolado por restaurante', async () => {
+    const { u, token } = await colaborador('B3 Saldo', A.id);
+    const externo = await colaborador('B3 Outro restaurante', B.id);
+    const banco = async (mes: string) =>
+      (await get(token, '/collaborator/banco-horas?competencia=' + mes).expect(200)).body;
+    const caminho = '/admin/espelho-ponto?competencia=2026-11&usuarioId=' + u.id;
+    const proprio = '/collaborator/espelho-ponto?competencia=2026-11';
+    await post(adminA, '/admin/escalas-trabalho', {
+      usuarioId: u.id, ...escalaSemana('2026-10-01', '08:00', '16:00'),
+    }).expect(201);
+    await batida(token, '2026-10-30T11:00:00Z', { tipo: 'ENTRADA' }).expect(201);
+    await batida(token, '2026-10-30T21:00:00Z', { tipo: 'SAIDA' }).expect(201);
+    expect((await banco('2026-10')).acumulado).toBeNull();
+    await put(adminA, '/admin/espelho-ponto/vinculo/' + u.id, {
+      admissao: '2026-10-30', encerramento: '2026-11-04', versao: 0,
+    }).expect(200);
+    const ajustar = (dataReferencia: string, minutosDelta: number) =>
+      post(adminA, '/admin/banco-horas/lancamentos', {
+        usuarioId: u.id, tipo: 'AJUSTE_MANUAL', minutosDelta, dataReferencia, motivo: 'Teste B3',
+      }).expect(201);
+    await ajustar('2026-10-30', -30);
+    await ajustar('2026-11-06', 180);
+    await batida(token, '2026-11-02T11:00:00Z', { tipo: 'ENTRADA' }).expect(201);
+    const parcial = (await banco('2026-11')).acumulado;
+    expect(parcial).toMatchObject({ diasPendentes: 1, primeiraPendencia: '2026-11-02', saldoMinutos: 90 });
+    await batida(token, '2026-11-02T18:00:00Z', { tipo: 'SAIDA' }).expect(201);
+    await post(adminA, '/admin/ausencias/classificar', { usuarioId: u.id, data: '2026-11-03', tipo: 'FOLGA' }).expect(201);
+    mover('2026-11-04T15:00:00Z');
+    expect((await banco('2026-11')).acumulado).toMatchObject({
+      minutosPositivos: 120, minutosNegativos: -60, minutosAjustes: -30, diasPendentes: 0, saldoMinutos: 30,
+    });
+    mover('2026-11-12T12:00:00Z');
+    const batidasAntes = await dbBatidas(u.id);
+    const outubro = await banco('2026-10');
+    expect(outubro.acumulado).toMatchObject({ inicio: '2026-10-30', fim: '2026-10-31', saldoMinutos: 90 });
+    const novembro = await banco('2026-11');
+    expect(novembro).toMatchObject({ minutosMes: 180, minutosTotalLancado: 150 });
+    expect(novembro.acumulado).toMatchObject({
+      inicio: '2026-10-30', fim: '2026-11-04', minutosPositivos: 120, minutosNegativos: -540,
+      minutosAjustes: -30, diasApurados: 6, diasPendentes: 0, diasSemReferencia: 0, saldoMinutos: -450,
+    });
+    const rh = (await get(adminA, caminho).expect(200)).body;
+    expect(rh.totais.saldoOperacionalMinutos).toBe(-540);
+    expect(rh.acumulado).toEqual(novembro.acumulado);
+    expect((await get(token, proprio + '&acumulado=true').expect(200)).body.acumulado).toEqual(rh.acumulado);
+    expect((await get(token, proprio).expect(200)).body).not.toHaveProperty('acumulado');
+    expect((await banco('2026-12')).acumulado).toEqual(rh.acumulado);
+    await get(adminB, caminho).expect(404);
+    await get(externo.token, caminho).expect(403);
+    const alheio = await get(externo.token, '/collaborator/banco-horas?competencia=2026-11&usuarioId=' + u.id).expect(200);
+    expect(alheio.body).toMatchObject({ acumulado: null, lancamentos: [], minutosTotalLancado: 0 });
+    expect(await dbBatidas(u.id)).toEqual(batidasAntes);
+    expect(await prisma.lancamentoBancoHoras.count({ where: { usuarioId: u.id } })).toBe(2);
+    await ajustar('2026-10-30', 30);
+    expect((await banco('2026-11')).acumulado).toMatchObject({ minutosAjustes: 0, saldoMinutos: -420 });
+  });
 });

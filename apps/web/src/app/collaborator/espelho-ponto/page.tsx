@@ -1,6 +1,8 @@
 'use client';
 
 import { rotuloPonto } from '@/lib/rotulos';
+import SaldoAcumulado from '@/components/SaldoAcumulado';
+import type { AcumuladoPonto } from '@/lib/espelho-rh';
 import SeletorMes from '@/components/SeletorMes';
 import { dataBR } from '@/lib/formatar';
 import { useEffect, useState } from 'react';
@@ -26,6 +28,7 @@ type Dia = {
   saldoOperacionalMinutos: number | null;
 };
 type Espelho = {
+  acumulado?: AcumuladoPonto | null;
   competencia: string;
   dias: Dia[];
   totais: {
@@ -119,7 +122,7 @@ export default function EspelhoPontoPage() {
     let ativo = true;
     setCarregando(true);
     setErro('');
-    api.get<Espelho>('/v1/collaborator/espelho-ponto', { params: { competencia } })
+    api.get<Espelho>('/v1/collaborator/espelho-ponto', { params: { competencia, acumulado: true } })
       .then(({ data }) => { if (ativo) setEspelho(data); })
       .catch(() => { if (ativo) { setEspelho(null); setErro('Não foi possível carregar o espelho do mês selecionado.'); } })
       .finally(() => { if (ativo) setCarregando(false); });
@@ -140,6 +143,7 @@ export default function EspelhoPontoPage() {
         {carregando && <div role="status"><Spinner animation="border" /> Carregando espelho...</div>}
         {!carregando && espelho && (
           <>
+            <SaldoAcumulado dados={espelho.acumulado} />
             <Table responsive hover>
               <CabecalhoEspelho />
               <tbody>
