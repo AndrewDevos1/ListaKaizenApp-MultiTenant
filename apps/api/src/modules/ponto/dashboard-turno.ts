@@ -1,8 +1,10 @@
+import type { TipoPonto } from '@prisma/client';
+import { proximoTipos } from './sequencia-ponto';
 import type { PessoaTurno } from 'shared';
 
 const MIN = 60_000;
 export type DadosTurno = Pick<PessoaTurno, 'usuarioId' | 'nome' | 'data' | 'inicio' | 'fim' | 'toleranciaMinutos'> & {
-  batidas: { tipo: string; instante: number }[];
+  batidas: { tipo: TipoPonto; instante: number }[];
   inconsistente: boolean;
   intervalo: null | { inicio: number | null; fim: number | null; referencia: number; maximo: number | null };
 };
@@ -16,7 +18,9 @@ export function classificarTurno(dados: DadosTurno, agora: number): PessoaTurno 
   const limiteEntrada = inicio === null ? null : inicio + toleranciaMinutos * MIN;
   const base = { ...turno, entrada, desde: ultima?.instante ?? null, pausa: null,
     entradaTardia: entrada !== null && limiteEntrada !== null && entrada > limiteEntrada };
-  if (inconsistente || (ultima && ultima.instante > agora)) {
+  const invalida = batidas.some((batida, i) =>
+    !proximoTipos[batidas[i - 1]?.tipo ?? 'INICIAL'].includes(batida.tipo));
+  if (inconsistente || invalida || (ultima && ultima.instante > agora)) {
     return { ...base, situacao: 'PENDENTE', alerta: 'INCONSISTENCIA' };
   }
   if (!ultima) {
@@ -45,10 +49,13 @@ export function escolherTurno(anterior: PessoaTurno | null, atual: PessoaTurno |
   agora: number, meiaNoite: number): PessoaTurno | null {
   if (!anterior) return atual;
   const emAberto = anterior.entrada !== null && anterior.situacao !== 'ENCERRADO';
-  if (emAberto && atual?.desde != null && atual.entrada !== null) {
-    return { ...atual, situacao: 'PENDENTE', alerta: 'INCONSISTENCIA', pausa: null };
+  if (emAberto && atual && (atual.entrada !== null || atual.situacao === 'PENDENTE')) {
+    // Uma correção isolada no dia civil seguinte não comprova o encerramento do turno anterior.
+    const origem = atual.entrada === null ? anterior : atual;
+    return { ...origem, situacao: 'PENDENTE', alerta: 'INCONSISTENCIA', pausa: null };
   }
   if (emAberto) return anterior;
+  if (atual?.situacao === 'PENDENTE') return atual;
   if (atual?.desde != null || (atual?.inicio != null && agora >= atual.inicio)) return atual;
   // A saída depois da meia-noite continua no turno de origem até o próximo turno.
   if ((anterior.fim !== null && anterior.fim > agora) ||

@@ -1,5 +1,7 @@
 'use client';
 
+import { useSearchParams } from 'next/navigation';
+import { resolveRestauranteId } from '@/lib/impersonation-context';
 import DashboardPonto from './DashboardPonto';
 import FolgasCompensatorias from '@/components/FolgasCompensatorias';
 import { useAuth } from '@/contexts/AuthContext';
@@ -61,7 +63,22 @@ const horas = (valor: number) =>
 
 export default function AdminPontoPage() {
   const { user } = useAuth();
-  const gestorLocal = user?.role === 'ADMIN' && !!user.restauranteId;
+  const selecionado = useSearchParams().get('restauranteId');
+  const global = user?.role === 'SUPER_ADMIN';
+  const id = global
+    ? resolveRestauranteId(selecionado, typeof window === 'undefined' ? null : sessionStorage.getItem('restauranteId'))
+    : user?.restauranteId;
+  if (!user) return <Spinner animation="border" />;
+  if (!id) return <p>Selecione o restaurante para consultar a equipe.</p>;
+
+  // A sincronização do turno não mexe nos formulários. Trocar de equipe limpa a página inteira.
+  return <div key={[user.id, user.role, user.impersonationSessionId, id].join('-')}>
+    <DashboardPonto restauranteId={id} gestor={user.role === 'ADMIN'} />
+    <GestaoPonto gestorLocal={user.role === 'ADMIN'} />
+  </div>;
+}
+
+function GestaoPonto({ gestorLocal }: { gestorLocal: boolean }) {
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [escalas, setEscalas] = useState<Escala[]>([]);
   const [modelos, setModelos] = useState<ModeloJornada[]>([]);
@@ -302,7 +319,6 @@ export default function AdminPontoPage() {
 
   return (
     <>
-      <DashboardPonto gestor={gestorLocal} />
       <h2 className="h4">Ponto e banco de horas</h2>
       <p>Selecione um colaborador no Espelho para informar a admissão. Em Jornadas e atribuições, defina os horários e os dias de trabalho.</p>
       {erro && <Alert variant="danger">{erro}</Alert>}

@@ -1,12 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
 import { FiAlertTriangle, FiCheckCircle, FiChevronDown, FiClock, FiCoffee, FiRefreshCw, FiSearch, FiUser, FiUsers } from 'react-icons/fi';
 import { LuHourglass } from 'react-icons/lu';
 import type { AlertaTurno, PessoaTurno } from 'shared';
-import { useAuth } from '@/contexts/AuthContext';
-import { resolveRestauranteId } from '@/lib/impersonation-context';
 import { useDashboardPonto } from './useDashboardPonto';
 import s from './DashboardPonto.module.css';
 
@@ -32,6 +29,7 @@ const fuso = 'America/Sao_Paulo';
 const horaLocal = new Intl.DateTimeFormat('pt-BR', { timeZone: fuso, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 const segundo = new Intl.DateTimeFormat('pt-BR', { timeZone: fuso, timeStyle: 'medium', hourCycle: 'h23' });
 const dataLocal = new Intl.DateTimeFormat('pt-BR', { timeZone: fuso, day: 'numeric', month: 'short', year: 'numeric' });
+const diaLocal = new Intl.DateTimeFormat('sv-SE', { timeZone: fuso, year: 'numeric', month: '2-digit', day: '2-digit' });
 const hora = (n: number | null) => n === null ? '—' : horaLocal.format(n);
 const min = (v: number) => Math.max(0, Math.floor(v / 60_000));
 const duracao = (v: number) => min(v) < 60 ? min(v) + ' min' : Math.floor(min(v) / 60) + 'h' + String(min(v) % 60).padStart(2, '0');
@@ -56,6 +54,7 @@ function detalhe(p: PessoaTurno, agora: number, alerta = false) {
 }
 
 function Equipe({ pessoas, agora }: { pessoas: PessoaTurno[]; agora: number }) {
+  const hoje = diaLocal.format(agora);
   return <table className={s.tabela} aria-label="Pessoas do turno">
     <thead><tr>{['Nome', 'Jornada', 'Entrada', 'Situação', 'Detalhe'].map(t => <th key={t} scope="col">{t}</th>)}</tr></thead>
     <tbody>{pessoas.map(p => {
@@ -63,7 +62,10 @@ function Equipe({ pessoas, agora }: { pessoas: PessoaTurno[]; agora: number }) {
       const noturno = p.inicio !== null && p.fim !== null && hora(p.fim) < hora(p.inicio);
       return <tr key={p.usuarioId} id={'turno-' + p.usuarioId} tabIndex={-1}>
         <td><div className={s.nome}><span aria-hidden="true">{iniciais(p.nome)}</span><strong>{p.nome}</strong></div></td>
-        <td data-label="Jornada">{p.inicio === null ? 'Sem escala' : <>{hora(p.inicio)}–{hora(p.fim)}{noturno && <small> +1 dia</small>}</>}</td>
+        <td data-label="Jornada">
+          {p.data !== hoje && <small>Dia {p.data.slice(5).split('-').reverse().join('/')}</small>}
+          {p.inicio === null ? 'Sem escala' : <>{hora(p.inicio)}–{hora(p.fim)}{noturno && <small> +1 dia</small>}</>}
+        </td>
         <td data-label="Entrada">{hora(p.entrada)}{p.entradaTardia && <small>Com atraso</small>}</td>
         <td><span className={s.estado} data-cor={p.situacao}><Icone aria-hidden="true" />{situacao}</span></td>
         <td className={p.alerta === 'EXCESSO' ? s.excesso : ''}>{detalhe(p, agora)}</td>
@@ -80,6 +82,7 @@ function Pausa({ pessoa: p, agora }: { pessoa: PessoaTurno; agora: number }) {
     <div><strong>{p.nome}</strong><span className={excedeu ? s.excesso : ''}>
       {min(agora - inicio)}{previsto ? ' / ' + min(previsto) : ''} min
     </span></div>
+    {p.inicio === null && <small>Sem escala · fora dos totais</small>}
     {previsto && <progress aria-label={'Intervalo de ' + p.nome} max={previsto} value={Math.max(0, Math.min(agora - inicio, previsto))}
       className={excedeu ? s.excedido : ''} />}
     <small>Início às {hora(inicio)}{retorno !== null && ' · Retorno previsto às ' + hora(retorno)}
@@ -168,11 +171,7 @@ function Painel({ restauranteId }: { restauranteId: number }) {
   </>;
 }
 
-export default function DashboardPonto({ gestor }: { gestor: boolean }) {
-  const { user } = useAuth();
-  const selecionado = useSearchParams().get('restauranteId');
-  const global = user?.role === 'SUPER_ADMIN';
-  const id = global ? resolveRestauranteId(selecionado, typeof window === 'undefined' ? null : sessionStorage.getItem('restauranteId')) : user?.restauranteId;
+export default function DashboardPonto({ gestor, restauranteId }: { gestor: boolean; restauranteId: number }) {
   const [ativa, setAtiva] = useState('#visao-geral');
   useEffect(() => {
     const hash = () => setAtiva(location.hash || '#visao-geral');
@@ -181,14 +180,13 @@ export default function DashboardPonto({ gestor }: { gestor: boolean }) {
     return () => window.removeEventListener('hashchange', hash);
   }, []);
   const abas = [['#visao-geral', 'Dashboard'], ['#jornadas', 'Jornadas e atribuições'],
-    ['/admin/calendario-equipe' + (global && id ? '?restauranteId=' + id : ''), 'Calendário'],
+    ['/admin/calendario-equipe' + (!gestor ? '?restauranteId=' + restauranteId : ''), 'Calendário'],
     ['#espelho', 'Espelho'], ['#banco', 'Banco de horas']];
   if (gestor) abas.push(['#folgas', 'Folgas']);
   return <section id="visao-geral" className={s.painel}>
     <nav aria-label="Áreas do ponto">
       {abas.map(([href, nome]) => <a key={href} href={href} aria-current={href === ativa ? 'location' : undefined}>{nome}</a>)}
     </nav>
-    {id && user ? <Painel key={[user.id, user.impersonationSessionId, id].join('-')} restauranteId={id} />
-      : <p>Selecione o restaurante para consultar a equipe.</p>}
+    <Painel restauranteId={restauranteId} />
   </section>;
 }

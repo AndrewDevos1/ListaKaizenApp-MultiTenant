@@ -14,7 +14,7 @@ const repoDir = resolve(appDir, '../..');
 const browserExecutable = process.env.CFT_BROWSER_EXECUTABLE
   ?? '/home/andrew_devos/.hermes/tools/chromium-1254/chrome-linux64/chrome';
 await access(browserExecutable, constants.X_OK);
-assert.match(browserExecutable, /chromium-[\d]+\/chrome-linux64\/chrome$/);
+assert.match(browserExecutable, /(?:chromium-\d+\/chrome-linux64\/chrome|^\/usr\/bin\/google-chrome)$/);
 const nextBin = resolve(repoDir, 'node_modules/next/dist/bin/next');
 import { after, before, beforeEach, test } from 'node:test';
 
@@ -57,7 +57,7 @@ const funcionario = {
 const quadro = { restauranteId: 3, agora, fuso: 'America/Sao_Paulo', pessoas: [funcionario,
   { ...funcionario, usuarioId: 77, nome: 'Lucas Lima', entrada: null, desde: null, situacao: 'ATRASADO', alerta: 'ATRASO' },
 ] };
-let dashboard;
+let dashboard = res => resposta(res, 200, quadro);
 
 function iniciarApi() {
   return new Promise((resolve) => {
@@ -78,7 +78,10 @@ function iniciarApi() {
         });
       }
       if (url.pathname === '/api/v1/auth/profile') return resposta(res, 200, { id: 1, nome: 'Admin', email: 'admin@teste.local', role: 'ADMIN', restauranteId: 3 });
-      if (url.pathname === '/api/v1/admin/usuarios') return resposta(res, 200, [{ id: 7, nome: 'Ana', role: 'COLLABORATOR' }]);
+      if (url.pathname === '/api/v1/admin/usuarios') {
+        const nome = url.searchParams.get('restauranteId') === '4' ? 'Equipe vizinha' : 'Ana';
+        return resposta(res, 200, [{ id: 7, nome, role: 'COLLABORATOR' }]);
+      }
       if (url.pathname === '/api/v1/admin/modelos-jornada/9/versoes' && req.method === 'POST') { let body = ''; req.on('data', chunk => { body += chunk; }); return req.on('end', () => { const payload = { ...JSON.parse(body), versao: 2 }; modelosCriados.push(payload); return resposta(res, 201, { id: 10, ...payload }); }); }
       if (url.pathname === '/api/v1/admin/modelos-jornada' && req.method === 'GET') return resposta(res, 200, [{ id: 9, nome: 'Noturno', versao: 1, ativo: !modelosCriados.some(m => m.versao === 2), dias: [] }, ...modelosCriados.map((modelo, index) => ({ id: 10 + index, versao: 1, ...modelo }))]);
       if (url.pathname === '/api/v1/admin/modelos-jornada' && req.method === 'POST') { let body = ''; req.on('data', (chunk) => { body += chunk; }); return req.on('end', () => { const payload = JSON.parse(body); modelosCriados.push(payload); return resposta(res, 201, { id: 9 + modelosCriados.length, versao: 1, ...payload }); }); }
@@ -118,7 +121,6 @@ async function esperar(url, tentativas = 120) {
 }
 
 async function iniciarChrome() {
-  dashboard = res => resposta(res, 200, quadro);
   browser = await chromium.launch({ executablePath: browserExecutable, headless: true });
   const context = await browser.newContext();
   page = await context.newPage();
@@ -704,11 +706,13 @@ test('falha, conexão e resposta antiga não substituem os dados já sincronizad
   const atualizar = painel.getByLabel('Atualizar painel');
   let liberar;
   let chamadas = 0;
-  dashboard = res => { chamadas++; liberar = () => resposta(res, 200, quadro); };
+  const recebido = new Promise(resolve => {
+    dashboard = res => { chamadas++; liberar = () => resposta(res, 200, quadro); resolve(); };
+  });
   await atualizar.click();
   await painel.locator('[aria-label="Atualizar painel"][aria-disabled="true"]').waitFor();
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await page.waitForRequest(r => r.url().includes(rotaDashboard), { timeout: 100 }).catch(() => {});
+  await recebido;
   assert.equal(chamadas, 1);
   await page.evaluate(() => window.dispatchEvent(new Event('offline')));
   await painel.getByText(/Dados desatualizados/).waitFor();
@@ -744,9 +748,14 @@ test('a troca de restaurante limpa o painel e rejeita resposta de outro restaura
     await p.goto(`http://127.0.0.1:${webPort}/admin/ponto?restauranteId=3`);
     const painel = p.locator('#visao-geral');
     await painel.locator('#turno-77').waitFor();
+    await p.locator('#espelho-colaborador option').filter({ hasText: 'Ana' }).waitFor({ state: 'attached' });
+    await p.getByLabel('Nome do modelo', { exact: true }).fill('Outra equipe');
     await p.evaluate(() => history.pushState({}, '', '?restauranteId=4'));
     await painel.getByText(/Não foi possível confirmar o restaurante/).waitFor();
     assert.equal(await painel.getByText(/Lucas Lima/).count(), 0);
+    await p.locator('#espelho-colaborador option').filter({ hasText: 'Equipe vizinha' }).waitFor({ state: 'attached' });
+    assert.equal(await p.locator('#espelho-colaborador option').filter({ hasText: 'Ana' }).count(), 0);
+    assert.equal(await p.getByLabel('Nome do modelo', { exact: true }).inputValue(), 'Jornada noturna');
     const nome = 'Colaborador' + 'Santos'.repeat(20);
     dashboard = (res, restauranteId) => resposta(res, 200, { ...quadro, restauranteId, pessoas: [{ ...funcionario, nome }] });
     await painel.getByLabel('Atualizar painel').tap();
@@ -755,4 +764,20 @@ test('a troca de restaurante limpa o painel e rejeita resposta de outro restaura
     await painel.locator('summary').first().tap();
     assert.equal(await painel.locator('details').first().getAttribute('open'), null);
   } finally { await p.close(); }
+});
+
+test('mostra o dia de origem e identifica quem está em pausa sem escala fora dos totais', async () => {
+  dashboard = res => resposta(res, 200, {
+    ...quadro, agora: Date.parse('2026-12-15T00:15:00-03:00'), pessoas: [
+      { ...funcionario, fim: Date.parse('2026-12-15T01:00:00-03:00') },
+      { ...funcionario, usuarioId: 90, nome: 'João', situacao: 'INTERVALO', alerta: 'SEM_ESCALA',
+        inicio: null, fim: null, pausa: { inicio: agora, retorno: null, limite: null } },
+    ],
+  });
+  const painel = page.locator('#visao-geral');
+  await painel.getByLabel('Atualizar painel').click();
+  await painel.locator('#turno-76').getByText('Dia 14/12').waitFor();
+  assert.deepEqual(await painel.locator('button[aria-pressed] strong').allTextContents(), ['1', '1', '0', '0', '0', '0']);
+  await painel.locator('aside').getByText('Sem escala · fora dos totais').waitFor();
+  assert.equal(await painel.locator('progress').count(), 0);
 });

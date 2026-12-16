@@ -151,6 +151,19 @@ describeDb('Dashboard do Ponto #200', () => {
     expect(pessoas.find(p => p.nome === 'Inconsistente')).toMatchObject({ situacao: 'PENDENTE', alerta: 'INCONSISTENCIA' });
   });
 
+  it('sinaliza pendência antiga sem presumir atraso e inclui gestor com batida sem escala', async () => {
+    const { id } = await mkUser(prisma, 'Jornada aberta', UserRole.COLLABORATOR, b);
+    await escala(b, gestorB, id, '17:00');
+    await prisma.registroPonto.create({ data: {
+      usuarioId: id, restauranteId: b, tipo: 'ENTRADA', dataOperacional: new Date('2026-12-12'),
+      registradoEm: new Date(local('19:00', 12)),
+    } });
+    await bater(b, gestorB, 'ENTRADA', '19:02');
+    const pessoas = await equipe(adminB);
+    expect(pessoas.find(p => p.usuarioId === id)).toMatchObject({ situacao: 'PENDENTE', alerta: 'INCONSISTENCIA' });
+    expect(pessoas.find(p => p.usuarioId === gestorB)).toMatchObject({ inicio: null, alerta: 'SEM_ESCALA' });
+  });
+
   it('acompanha Lucas da entrada até a saída após 00h, com histórico de atraso', async () => {
     const lucas = async () => (await equipe()).filter(p => p.usuarioId === ids[5]);
     for (const [hora, tipo, situacao] of [
@@ -167,6 +180,15 @@ describeDb('Dashboard do Ponto #200', () => {
         situacao, alerta: null, data: '2026-12-14', entradaTardia: true,
       })]);
     }
+    const saida = await prisma.registroPonto.findFirstOrThrow({ where: { usuarioId: ids[5], tipo: 'SAIDA' } });
+    mover(local('00:50', 15));
+    await api(app).patch('/api/v1/admin/ponto/batidas/' + saida.id).set(bearer(admin)).send({
+      registradoEm: local('00:46', 15), versao: 1, motivo: 'Conferência após meia-noite',
+    }).expect(200);
+    // O corretor atual grava a data civil. O painel não reatribui nem inventa uma saída.
+    expect(await lucas()).toEqual([expect.objectContaining({
+      situacao: 'PENDENTE', alerta: 'INCONSISTENCIA', data: '2026-12-14',
+    })]);
   });
 
   it('usa somente batidas válidas após correção e remoção pelo RH', async () => {

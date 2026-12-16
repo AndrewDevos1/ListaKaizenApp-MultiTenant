@@ -73,6 +73,12 @@ jobs:
               test -s "$PONTO_EVIDENCIAS/painel-$width-$theme.png"
             done
           done
+      - name: Testar a interface de gestão e as falhas de sincronização
+        env:
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: |
+          export CFT_BROWSER_EXECUTABLE="$(command -v google-chrome)"
+          node --test --test-concurrency=1 apps/web/src/app/admin/ponto/page.ui.test.mjs
       - uses: actions/upload-artifact@v4
         with:
           name: dashboard-ponto-200

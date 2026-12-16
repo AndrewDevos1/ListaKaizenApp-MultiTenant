@@ -22,6 +22,11 @@ export async function conferirDashboardWeb(email: string, lucasId: number) {
     const totais = painel.locator('button[aria-pressed]');
     for (const [width, linhas] of [[1440, 1], [768, 2], [390, 3]]) {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+      // O menu lateral anima a margem do conteúdo ao trocar entre desktop e tablet.
+      await page.evaluate(async () => {
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        await Promise.allSettled(document.getAnimations().filter(a => a instanceof CSSTransition).map(a => a.finished));
+      });
       for (const tema of ['dark', 'light']) {
         await page.evaluate(t => document.documentElement.setAttribute('data-theme', t), tema);
         expect(await totais.locator('strong').allTextContents()).toEqual(['7', '3', '2', '1', '1', '0']);

@@ -16,6 +16,36 @@ describe('EspelhoService', () => {
     prisma.lancamentoBancoHoras.findMany.mockResolvedValue([]);
   });
 
+  it('o painel respeita a dispensa aprovada no início do turno, sem expor seu motivo', async () => {
+    const data = new Date('2026-12-01');
+    prisma.$queryRaw = jest.fn().mockResolvedValue([]);
+    prisma.$transaction = (ler: (db: typeof prisma) => unknown) => ler(prisma);
+    prisma.usuario.findMany.mockResolvedValue([{ id: 7, nome: 'Bia' }]);
+    prisma.escalaTrabalho.findMany.mockResolvedValue([]);
+    prisma.registroPonto.findMany.mockResolvedValue([]);
+    prisma.jornadaExcecao.findMany.mockResolvedValue([{
+      usuarioId: 7, data, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00',
+    }]);
+    prisma.atestado.findMany.mockResolvedValue([{
+      usuarioId: 7, inicio: data, fim: data, horaInicio: '07:30', horaFim: '10:00', motivo: 'Privado',
+    }]);
+    const buscar = async () => (await service.dashboardRh(3)).pessoas[0];
+    const antes = await buscar();
+    expect(antes).toMatchObject({ situacao: 'AGUARDANDO', alerta: null, inicio: Date.parse('2026-12-01T13:00Z') });
+    expect(JSON.stringify(antes)).not.toContain('Privado');
+    jest.spyOn(Date, 'now').mockReturnValue(Date.parse('2026-12-01T13:01Z'));
+    expect(await buscar()).toMatchObject({ situacao: 'ATRASADO' });
+    prisma.registroPonto.findMany.mockResolvedValue([{
+      usuarioId: 7, tipo: 'ENTRADA', dataOperacional: data, registradoEm: new Date('2026-12-01T13:00Z'),
+    }]);
+    expect(await buscar()).toMatchObject({ situacao: 'TRABALHANDO', entradaTardia: false });
+    prisma.atestado.findMany.mockResolvedValue([{ usuarioId: 7, inicio: data, fim: data }]);
+    prisma.registroPonto.findMany.mockResolvedValue(['ENTRADA', 'PAUSA'].map((tipo, i) => ({
+      usuarioId: 7, tipo, dataOperacional: data, registradoEm: new Date('2026-12-01T12:0' + i + 'Z'),
+    })));
+    expect(await buscar()).toMatchObject({ inicio: null, alerta: 'SEM_ESCALA' });
+  });
+
   it('considera quarta a sexta e atribui o fim do último turno à data de entrada', async () => {
     const ultima = new Date('2026-11-06');
     prisma.vinculoPonto.findMany.mockResolvedValue([{

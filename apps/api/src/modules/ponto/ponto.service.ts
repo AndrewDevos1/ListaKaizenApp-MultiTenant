@@ -3,14 +3,7 @@ import { Prisma, TipoPonto } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { RegistrarPontoDto } from './dto/registrar-ponto.dto';
 import { IntervaloLembreteService } from './intervalo-lembrete.service';
-
-const proximoTipos: Record<TipoPonto | 'INICIAL', TipoPonto[]> = {
-  INICIAL: [TipoPonto.ENTRADA],
-  ENTRADA: [TipoPonto.PAUSA, TipoPonto.SAIDA],
-  PAUSA: [TipoPonto.RETORNO],
-  RETORNO: [TipoPonto.SAIDA],
-  SAIDA: [],
-};
+import { proximoTipos } from './sequencia-ponto';
 
 @Injectable()
 export class PontoService {

@@ -8,8 +8,8 @@ const turno: DadosTurno = {
   usuarioId: 7, nome: 'Ana Luz', data: '2026-12-14', inicio, fim: h(25), toleranciaMinutos: 0,
   batidas: [], inconsistente: false, intervalo: null,
 };
-const entrada = { tipo: 'ENTRADA', instante: inicio };
-const pausa = { tipo: 'PAUSA', instante: h(20, 7) };
+const entrada = { tipo: 'ENTRADA' as const, instante: inicio };
+const pausa = { tipo: 'PAUSA' as const, instante: h(20, 7) };
 const flexivel = { referencia: 30, maximo: 45, inicio: null, fim: null };
 const ler = (dados: Partial<DadosTurno>, agora = h(20, 45)) => classificarTurno({ ...turno, ...dados }, agora)!;
 
@@ -53,4 +53,19 @@ test('não presume atraso sem escala nem trabalho com batida inconsistente', () 
   expect(ler(livre)).toBeNull();
   expect(ler({ ...livre, batidas: [entrada] }).alerta).toBe('SEM_ESCALA');
   expect(ler({ inconsistente: true, batidas: [pausa] })).toMatchObject({ situacao: 'PENDENTE', alerta: 'INCONSISTENCIA' });
+});
+
+test('uma correção após 00h em outra data operacional não deixa o turno como trabalhando', () => {
+  const anterior = ler({ batidas: [entrada] }, h(24, 55));
+  const correcao = ler({ data: '2026-12-15', inicio: null, fim: null, inconsistente: true,
+    batidas: [{ tipo: 'SAIDA', instante: h(24, 45) }] }, h(24, 55));
+  expect(escolherTurno(anterior, correcao, h(24, 55), h(24))).toMatchObject({
+    data: '2026-12-14', situacao: 'PENDENTE', alerta: 'INCONSISTENCIA', inicio,
+  });
+});
+
+test('uma segunda pausa após o retorno viola a sequência do registrador', () => {
+  const retorno = { tipo: 'RETORNO' as const, instante: h(20, 40) };
+  const pessoa = ler({ batidas: [entrada, pausa, retorno, { ...pausa, instante: h(20, 44) }] });
+  expect(pessoa).toMatchObject({ situacao: 'PENDENTE', alerta: 'INCONSISTENCIA', pausa: null });
 });
