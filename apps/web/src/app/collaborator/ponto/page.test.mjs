@@ -91,7 +91,11 @@ for (const skew of [-300000, 300000]) {
 test('R1: 429 real do serviço prevalece com relógio adiantado, sem sucesso/replay', async () => {
  const serverNow = Date.parse('2026-11-01T02:00:00-03:00');
  class ServerClock extends Date { constructor(...args) { super(...(args.length ? args : [serverNow])); } }
- const {PontoService} = loadTs(new URL('../../../../../api/src/modules/ponto/ponto.service.ts', import.meta.url), {'../../prisma/prisma.service': {}}, {Date: ServerClock, Intl});
+ const servico = new URL('../../../../../api/src/modules/ponto/ponto.service.ts', import.meta.url);
+ const {PontoService} = loadTs(servico, {
+   '../../prisma/prisma.service': {},
+   './sequencia-ponto': loadTs(new URL('./sequencia-ponto.ts', servico)),
+ }, {Date: ServerClock, Intl});
  const entrada = {...record('ENTRADA', '11-01T01:59:30', 1), registradoEm: new Date(serverNow - 30000)};
  let writes = 0;
  const tx = {$executeRaw: async () => {}, registroPonto: {findFirst: async () => entrada, findMany: async () => [entrada], create: async () => { writes++; }}};
