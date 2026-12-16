@@ -1,3 +1,5 @@
+import { FolgasService } from './folgas.service';
+import { FolgasController, FolgasGestorController } from './folgas.controller';
 import { Module } from '@nestjs/common';
 import { RestaurantesModule } from '../restaurantes/restaurantes.module';
 import { PontoController } from './ponto.controller';
@@ -22,8 +24,8 @@ import { PushModule } from '../push/push.module';
 
 @Module({
   imports: [RestaurantesModule, PushModule],
-  controllers: [PontoController, EscalaController, EspelhoController, EspelhoRhController, BancoHorasController, BancoHorasColaboradorController, PontoCorrecoesController, JornadaModelosController, JornadaExcecoesController],
-  providers: [PontoService, EscalaService, EspelhoService, BancoHorasService, PontoCorrecoesService, PontoCorrecoesTenantGuard, JornadaModelosService, JornadaExcecoesService, IntervaloLembreteService, IntervaloLembreteQueueService],
+  controllers: [FolgasController, FolgasGestorController, PontoController, EscalaController, EspelhoController, EspelhoRhController, BancoHorasController, BancoHorasColaboradorController, PontoCorrecoesController, JornadaModelosController, JornadaExcecoesController],
+  providers: [FolgasService, PontoService, EscalaService, EspelhoService, BancoHorasService, PontoCorrecoesService, PontoCorrecoesTenantGuard, JornadaModelosService, JornadaExcecoesService, IntervaloLembreteService, IntervaloLembreteQueueService],
   exports: [EspelhoService],
 })
 export class PontoModule {}

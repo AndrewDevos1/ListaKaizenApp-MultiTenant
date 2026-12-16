@@ -931,4 +931,282 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
     await ajustar('2026-10-30', 30);
     expect((await banco('2026-11')).acumulado).toMatchObject({ minutosAjustes: 0, saldoMinutos: -420 });
   });
+
+  describe('B4 — folga por horas', () => {
+    const col = '/collaborator/folgas';
+    const adm = '/admin/folgas';
+    const data = '2026-11-30';
+    const motivo = { motivo: 'Reorganização da equipe' };
+
+    async function preparar(nome: string) {
+      const t = await mkTenant(prisma, nome, { moduloFuncionarios: false });
+      const gestor = await mkUser(prisma, nome + ' Gestor', UserRole.ADMIN, t.id);
+      const admin = await login(app, gestor.email);
+      const { token, u } = await colaborador(nome + ' Colaborador', t.id);
+      const vinculo = '/admin/espelho-ponto/vinculo/' + u.id;
+      const configurar = (habilitada: boolean) => put(admin, adm + '/configuracao', { habilitada });
+      const consultar = async () => (await get(token, col).expect(200)).body;
+      const previa = (dia = data) => get(token, col + '/previa?data=' + dia);
+      const solicitar = async (dia = data) => {
+        const { assinatura } = (await previa(dia).expect(200)).body;
+        return (await post(token, col, { data: dia, assinatura }).expect(201)).body.id;
+      };
+      const pedido = (id: number) => adm + '/' + id;
+      const aprovar = (id: number) => put(admin, pedido(id) + '/aprovar');
+      const { FolgasService } = await import('../src/modules/ponto/folgas.service');
+      const servico = app.get(FolgasService);
+      expect((await consultar()).habilitada).toBe(false);
+      await previa().expect(403);
+      await configurar(true).expect(200);
+      await previa().expect(409);
+      await put(admin, vinculo, { admissao: '2026-11-29', encerramento: null, versao: 0 }).expect(200);
+      const dias = [0, 1, 2, 3, 4, 5, 6].map(diaSemana => diaSemana === 0 ? { diaSemana, trabalha: false } : {
+        diaSemana, trabalha: true, entradaPrevista: '17:45', saidaPrevista: '01:00',
+        modalidadeIntervalo: 'DURACAO_FLEXIVEL', intervaloMinimoMinutos: 20,
+        intervaloReferenciaMinutos: 30, intervaloMaximoMinutos: 45,
+      });
+      const modelo = await post(admin, '/admin/modelos-jornada', { nome: nome + ' Noite', dias }).expect(201);
+      await post(admin, '/admin/modelos-jornada/atribuicoes', {
+        modeloId: modelo.body.id, usuarioIds: [u.id], vigenciaInicio: '2026-11-29', chaveIdempotencia: 'b4-' + u.id,
+      }).expect(201);
+      await batida(token, '2026-11-29T11:00:00Z', { tipo: 'ENTRADA' }).expect(201);
+      await previa().expect(409);
+      await batida(token, '2026-11-29T19:00:00Z', { tipo: 'SAIDA' }).expect(201);
+      const turno = (await previa().expect(200)).body;
+      expect(turno).toMatchObject({ entrada: '17:45', saida: '01:00', intervaloMinutos: 30, cargaMinutos: 405,
+        saldo: { apurado: 480, reservado: 0, disponivel: 480 }, depois: 75 });
+      return { t, u, token, admin, configurar, consultar, previa, solicitar, pedido, aprovar, servico, vinculo, turno };
+    }
+
+    it('reserva uma vez sob concorrência, efetiva na virada do mês e estorna sem duplicar', async () => {
+      const { t, u, token, admin, consultar, solicitar, pedido, aprovar, servico } = await preparar('B4 Saldo');
+      const um = await solicitar(), dois = await solicitar('2026-12-01');
+      expect((await consultar()).saldo.disponivel).toBe(480);
+      const decisoes = await Promise.all([aprovar(um), aprovar(dois)]);
+      expect(decisoes.map(r => r.status).sort()).toEqual([200, 409]);
+      const [ganhou, perdeu] = decisoes[0].status === 200 ? [um, dois] : [dois, um];
+      await aprovar(perdeu).expect(409);
+      await aprovar(ganhou).expect(409);
+      expect((await consultar()).saldo).toMatchObject({ apurado: 480, reservado: 405, disponivel: 75 });
+      await put(admin, pedido(ganhou) + '/cancelar', motivo).expect(200);
+      expect((await consultar()).saldo.disponivel).toBe(480);
+      const id = ganhou === um ? await solicitar() : um;
+      await aprovar(id).expect(200);
+      const reservado = await get(token, '/collaborator/espelho-ponto?competencia=2026-11').expect(200);
+      expect(reservado.body.dias.at(-1)).toMatchObject({ folga: 'APROVADA', minutosPrevistos: 405, minutosBancoHoras: 0 });
+      mover('2026-11-30T03:00:01Z');
+      await consultar();
+      const where = { restauranteId: t.id, usuarioId: u.id };
+      expect(await prisma.lancamentoBancoHoras.count({ where })).toBe(0);
+      // Interrompe o débito depois da classificação, no meio da transação real.
+      const falha = jest.spyOn(servico as any, 'lancar').mockRejectedValueOnce(new Error('rollback'));
+      try { await servico.processarVencidas(); } finally { falha.mockRestore(); }
+      expect(await prisma.classificacaoAusencia.count({ where })).toBe(0);
+      expect((await consultar()).saldo.reservado).toBe(405);
+      await Promise.all([servico.processarVencidas(), servico.processarVencidas()]);
+      expect((await consultar()).saldo).toMatchObject({ apurado: 75, reservado: 0, disponivel: 75 });
+      const espelho = async () => (await get(token, '/collaborator/espelho-ponto?competencia=2026-11').expect(200)).body.dias.at(-1);
+      expect(await espelho()).toMatchObject({ minutosPrevistos: 0, minutosBancoHoras: -405, classificacao: { tipo: 'FOLGA', pedidoFolgaId: id } });
+      const falta = () => post(admin, '/admin/ausencias/classificar', { usuarioId: u.id, data, tipo: 'FALTA' });
+      await falta().expect(403); // A compensação funciona sem Funcionários. A classificação comum depende dele.
+      await prisma.restaurante.update({ where: { id: t.id }, data: { moduloFuncionarios: true } });
+      await falta().expect(400);
+      const estornar = () => put(admin, pedido(id) + '/estornar', motivo);
+      const duplo = await Promise.all([estornar(), estornar()]);
+      expect(duplo.map(r => r.status).sort()).toEqual([200, 409]);
+      expect((await consultar()).saldo).toMatchObject({ apurado: 480, reservado: 0, disponivel: 480 });
+      expect(await espelho()).toMatchObject({ minutosPrevistos: 0, classificacao: { tipo: 'FOLGA', pedidoFolgaId: null } });
+      const extrato = (await get(token, '/collaborator/banco-horas?competencia=2026-11').expect(200)).body;
+      expect(extrato.lancamentos.map((l: any) => l.minutosDelta)).toEqual([-405, 405]);
+      expect(await prisma.appLog.count({ where: { entidade: 'PedidoFolga', entidadeId: id, acao: 'FOLGA_ESTORNADA' } })).toBe(1);
+      expect(await prisma.notificacao.count({ where: { ...where, tipo: 'FOLGA_COMPENSATORIA', mensagem: { contains: 'estornada' } } })).toBe(1);
+      mover('2026-12-01T04:05:00Z');
+      await falta().expect(201);
+      expect(await espelho()).toMatchObject({ minutosBancoHoras: 0, saldoOperacionalMinutos: -405 });
+      expect((await consultar()).saldo.disponivel).toBe(75);
+    });
+
+    it('restringe a autoria, o restaurante e o turno inteiro, preservando decisões ao desativar', async () => {
+      const { u, t, token, admin, configurar, consultar, previa, solicitar, pedido, aprovar, turno, servico } = await preparar('B4 Acesso');
+      const outro = await colaborador('B4 Segundo', t.id);
+      const dto = { data, assinatura: turno.assinatura };
+      await post(admin, col, dto).expect(403);
+      await post(token, col, { ...dto, usuarioId: outro.u.id }).expect(400);
+      await post(token, col, { ...dto, cargaMinutos: 1 }).expect(400);
+      await post(admin, '/admin/banco-horas/lancamentos', {
+        usuarioId: u.id, tipo: 'FOLGA_COMPENSATORIA', minutosDelta: -405, dataReferencia: data, ...motivo,
+      }).expect(400);
+      await previa('2026-11-29').expect(409);
+      await previa('2026-12-06').expect(409);
+      const tentativas = await Promise.all([post(token, col, dto), post(token, col, dto)]);
+      expect(tentativas.map(r => r.status).sort()).toEqual([201, 409]);
+      const id = tentativas.find(r => r.status === 201)!.body.id;
+      await put(token, pedido(id) + '/aprovar').expect(403);
+      await expect(servico.decidir(t.id, u.id, id, 'APROVADA')).rejects.toThrow('próprio');
+      await put(adminB, pedido(id) + '/aprovar').expect(404);
+      await put(superT, pedido(id) + '/aprovar?restauranteId=' + t.id).expect(403);
+      await put(superT, adm + '/configuracao?restauranteId=' + t.id, { habilitada: false }).expect(403);
+      await get(adminB, pedido(id) + '/previa').expect(404);
+      await put(outro.token, col + '/' + id + '/retirar').expect(404);
+      expect((await get(outro.token, col).expect(200)).body.pedidos).toHaveLength(0);
+      await put(token, col + '/' + id + '/retirar').expect(200);
+      await aprovar(id).expect(409);
+      const recusa = pedido(await solicitar()) + '/recusar';
+      await put(admin, recusa, { motivo: '  ' }).expect(400);
+      await put(admin, recusa, motivo).expect(200);
+      const pendente = await solicitar();
+      expect((await get(admin, pedido(pendente) + '/previa').expect(200)).body.depois).toBe(75);
+      await configurar(false).expect(200);
+      await aprovar(pendente).expect(403);
+      const historico = await consultar();
+      expect(historico.pedidos.map((p: any) => p.situacao).sort()).toEqual(['PENDENTE', 'RECUSADA', 'RETIRADA']);
+      expect(historico.saldo.disponivel).toBe(480);
+      await put(token, col + '/' + pendente + '/retirar').expect(200);
+    });
+
+    it('na retomada, respeita ajustes do dia e preserva batidas posteriores à efetivação', async () => {
+      const { u, token, admin, consultar, solicitar, pedido, aprovar, servico, configurar } = await preparar('B4 Retomada');
+      const id = await solicitar();
+      await aprovar(id).expect(200);
+      const ajuste = (minutosDelta: number) => post(admin, '/admin/banco-horas/lancamentos', {
+        usuarioId: u.id, dataReferencia: data, tipo: 'AJUSTE_MANUAL', minutosDelta, ...motivo,
+      }).expect(201);
+      await ajuste(-76);
+      mover('2026-11-30T03:01:00Z');
+      await servico.processarVencidas();
+      expect((await consultar()).pedidos[0]).toMatchObject({ situacao: 'REVISAO', debitoId: null });
+      await ajuste(76);
+      await configurar(false).expect(200);
+      await put(admin, pedido(id) + '/efetivar').expect(200);
+      await batida(token, '2026-11-30T21:00:00Z', { tipo: 'ENTRADA' }).expect(201);
+      await batida(token, '2026-11-30T22:00:00Z', { tipo: 'SAIDA' }).expect(201);
+      expect((await consultar()).saldo.disponivel).toBe(135);
+      const antes = await dbBatidas(u.id);
+      await put(admin, pedido(id) + '/estornar', motivo).expect(200);
+      expect((await consultar()).saldo.disponivel).toBe(540);
+      expect(await dbBatidas(u.id)).toEqual(antes);
+    });
+
+    it('recupera uma aprovação atrasada sem descontar a jornada duas vezes', async () => {
+      const { consultar, solicitar, aprovar, servico } = await preparar('B4 Virada');
+      await aprovar(await solicitar()).expect(200);
+      mover('2026-12-01T04:05:00Z');
+      await servico.processarVencidas();
+      expect((await consultar()).saldo).toMatchObject({ apurado: 75, reservado: 0, disponivel: 75 });
+    });
+
+    it('durante a indisponibilidade não desconta os dois turnos de uma vez como dívida e reserva', async () => {
+      const { u, token, admin, consultar, solicitar, aprovar, servico } = await preparar('B4 Duas reservas');
+      await post(admin, '/admin/banco-horas/lancamentos', {
+        usuarioId: u.id, dataReferencia: '2026-11-29', tipo: 'AJUSTE_MANUAL', minutosDelta: 330, ...motivo,
+      }).expect(201);
+      await aprovar(await solicitar()).expect(200);
+      await aprovar(await solicitar('2026-12-01')).expect(200);
+      mover('2026-12-02T04:05:00Z');
+      expect((await consultar()).saldo).toMatchObject({ apurado: 810, reservado: 810, disponivel: 0 });
+      const banco = () => get(token, '/collaborator/banco-horas?competencia=2026-12').expect(200);
+      expect((await banco()).body.acumulado.saldoMinutos).toBe(810);
+      await servico.processarVencidas();
+      const efetivadas = await consultar();
+      expect(efetivadas.saldo).toMatchObject({ apurado: 0, reservado: 0, disponivel: 0 });
+      expect(efetivadas.pedidos.map((p: { situacao: string }) => p.situacao)).toEqual(['EFETIVADA', 'EFETIVADA']);
+      expect((await banco()).body.acumulado.saldoMinutos).toBe(0);
+    });
+
+    it('espera o turno noturno anterior fechar normalmente sem perder a reserva', async () => {
+      const { token, consultar, solicitar, aprovar, servico } = await preparar('B4 Noturna');
+      await aprovar(await solicitar('2026-12-01')).expect(200);
+      await batida(token, '2026-11-30T20:45:00Z', { tipo: 'ENTRADA' }).expect(201);
+      await batida(token, '2026-11-30T23:30:00Z', { tipo: 'PAUSA' }).expect(201);
+      await batida(token, '2026-12-01T00:00:00Z', { tipo: 'RETORNO' }).expect(201);
+      mover('2026-12-01T03:00:01Z');
+      await servico.processarVencidas();
+      const madrugada = await consultar();
+      expect(madrugada.pedidos[0]).toMatchObject({ situacao: 'APROVADA', debitoId: null });
+      expect(madrugada.saldo).toMatchObject({ reservado: 405, disponivel: null });
+      await batida(token, '2026-12-01T04:00:00Z', { tipo: 'SAIDA' }).expect(201);
+      await servico.processarVencidas();
+      expect((await consultar()).saldo).toMatchObject({ apurado: 75, reservado: 0, disponivel: 75 });
+    });
+
+    it('identifica saída dentro do turno mesmo vinculada à entrada do dia anterior', async () => {
+      const { token, u, admin, consultar, solicitar, aprovar, servico } = await preparar('B4 Sobreposição');
+      await post(admin, '/admin/jornada-excecoes', {
+        usuarioId: u.id, data: '2026-12-01', trabalha: true, entradaPrevista: '08:00', saidaPrevista: '14:45',
+        chaveIdempotencia: 'b4-manha-' + u.id,
+      }).expect(201);
+      await aprovar(await solicitar('2026-12-01')).expect(200);
+      await batida(token, '2026-12-01T01:00:00Z', { tipo: 'ENTRADA' }).expect(201);
+      await batida(token, '2026-12-01T12:00:00Z', { tipo: 'SAIDA' }).expect(201);
+      const anteriores = await dbBatidas(u.id);
+      expect(anteriores.at(-1)?.dataOperacional.toISOString().slice(0, 10)).toBe('2026-11-30');
+      await servico.processarVencidas();
+      expect((await consultar()).pedidos[0]).toMatchObject({ situacao: 'REVISAO', debitoId: null, motivo: expect.stringMatching(/batida/i) });
+      expect(await dbBatidas(u.id)).toEqual(anteriores);
+    });
+
+    it('cancelamentos de jornada e atestado esperam a mesma trava da aprovação', async () => {
+      const { t, u, admin } = await preparar('B4 Trava');
+      await prisma.restaurante.update({ where: { id: t.id }, data: { moduloFuncionarios: true } });
+      const excecao = await post(admin, '/admin/jornada-excecoes', {
+        usuarioId: u.id, data, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '14:45',
+        chaveIdempotencia: 'b4-trava-' + u.id,
+      }).expect(201);
+      const atestado = await post(admin, '/admin/atestados', {
+        usuarioId: u.id, inicio: '2026-11-29', fim: '2026-11-29', motivo: 'Teste de sincronização',
+      }).expect(201);
+      let respostas: Promise<number[]> | undefined;
+      const emEspera = await prisma.$transaction(async tx => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${u.id}::int, ${t.id}::int)`;
+        respostas = Promise.all([
+          del(admin, '/admin/jornada-excecoes/' + excecao.body.id),
+          put(admin, '/admin/atestados/' + atestado.body.id + '/cancelar'),
+        ]).then(rs => rs.map(r => r.status));
+        for (let i = 0; i < 80; i++) {
+          const [fila] = await tx.$queryRaw<{esperando: number}[]>`
+            SELECT count(*)::int AS esperando FROM pg_locks
+            WHERE locktype = 'advisory' AND NOT granted AND objsubid = 2
+              AND classid::int = ${u.id} AND objid::int = ${t.id}`;
+          if (fila.esperando === 2) return true;
+          await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        return false;
+      });
+      expect(await respostas).toEqual([200, 200]);
+      expect(emEspera).toBe(true);
+    });
+
+    it('revalida vínculo, jornada, atestado e saldo e encaminha mudança para revisão', async () => {
+      const { t, u, token, admin, consultar, previa, solicitar, pedido, aprovar, servico, vinculo, turno } = await preparar('B4 Escala');
+      await put(admin, vinculo, { admissao: '2026-11-29', encerramento: '2026-12-04', versao: 1 }).expect(200);
+      await previa('2026-12-05').expect(409);
+      await prisma.restaurante.update({ where: { id: t.id }, data: { moduloFuncionarios: true } });
+      await post(admin, '/admin/atestados', { usuarioId: u.id, inicio: '2026-12-04', fim: '2026-12-04', motivo: 'Teste' }).expect(201);
+      await previa('2026-12-03').expect(409);
+      const ajustar = (minutosDelta: number) => post(admin, '/admin/banco-horas/lancamentos', {
+        usuarioId: u.id, dataReferencia: '2026-11-29', tipo: 'AJUSTE_MANUAL', minutosDelta, ...motivo,
+      }).expect(201);
+      const id = await solicitar();
+      await ajustar(-76);
+      await aprovar(id).expect(409);
+      await ajustar(1);
+      await aprovar(id).expect(200);
+      expect((await consultar()).saldo.disponivel).toBe(0);
+      const mudar = (dia: string) => post(admin, '/admin/jornada-excecoes', {
+        usuarioId: u.id, data: dia, trabalha: true, entradaPrevista: '17:00', saidaPrevista: '23:00',
+        chaveIdempotencia: 'alterar-' + dia,
+      }).expect(201);
+      await mudar(data);
+      mover('2026-11-30T03:01:00Z');
+      await servico.processarVencidas();
+      expect((await consultar()).pedidos[0]).toMatchObject({ situacao: 'REVISAO', debitoId: null });
+      await put(admin, pedido(id) + '/efetivar').expect(409);
+      await put(admin, pedido(id) + '/cancelar', motivo).expect(200);
+      await post(token, col, { data: '2026-12-01', assinatura: turno.assinatura }).expect(409);
+      const novo = await solicitar('2026-12-01');
+      await mudar('2026-12-01');
+      await aprovar(novo).expect(409);
+      expect(await prisma.classificacaoAusencia.count({ where: { usuarioId: u.id } })).toBe(0);
+    });
+  });
 });

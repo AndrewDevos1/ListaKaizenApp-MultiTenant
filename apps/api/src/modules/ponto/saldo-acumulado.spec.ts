@@ -18,6 +18,7 @@ function batidas(dia: string, fim?: string) {
 function ambiente() {
   const tabela = (itens: object[]) => ({ findMany: jest.fn().mockResolvedValue(itens) });
   const db = {
+    pedidoFolga: tabela([]),
     usuario: { findFirst: jest.fn().mockResolvedValue({ id: usuarioId }) },
     vinculoPonto: tabela([{ usuarioId, admissao: new Date(admissao), encerramento: new Date(encerramento), versao: 1 }]),
     escalaTrabalho: tabela([{
@@ -60,6 +61,19 @@ describe('B3 · saldo acumulado desde a admissão', () => {
       inicio: admissao, fim: encerramento, diasApurados: 3, diasPendentes: 0, diasSemReferencia: 0,
       minutosPositivos: 120, minutosNegativos: -60, minutosAjustes: -27, saldoMinutos: 33,
     } });
+  });
+
+  it('não desconta dias aprovados em espera e mantém os ajustes entre competências', async () => {
+    const { db, consultar } = ambiente();
+    db.registroPonto.findMany.mockResolvedValue([]);
+    db.pedidoFolga.findMany.mockResolvedValue([admissao, '2026-10-01'].map(data => ({
+      usuarioId, data: new Date(data), situacao: 'APROVADA',
+    })));
+    // O terceiro dia sem pedido continua devendo as oito horas previstas.
+    const r = await consultar();
+    expect(r.acumulado).toMatchObject({ minutosNegativos: -480, minutosAjustes: -27, saldoMinutos: -507 });
+    expect(r.dias[0]).toMatchObject({ folga: 'APROVADA', minutosPrevistos: 480, saldoOperacionalMinutos: 0 });
+    expect(r.semanas[0].saldoOperacionalMinutos).toBe(-507);
   });
 
   it('mantém o saldo após o encerramento sem carregar um mês por vez, nem ampliar o extrato mensal', async () => {

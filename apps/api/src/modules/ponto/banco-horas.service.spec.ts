@@ -4,7 +4,11 @@ import { BancoHorasService } from './banco-horas.service';
 describe('BancoHorasService', () => {
   const prisma = { usuario: { findFirst: jest.fn() }, lancamentoBancoHoras: { create: jest.fn(), findMany: jest.fn(), aggregate: jest.fn() }, appLog: { create: jest.fn() }, $transaction: jest.fn() } as any;
   const service = new BancoHorasService(prisma);
-  beforeEach(() => { jest.resetAllMocks(); prisma.$transaction.mockImplementation((cb: (tx: any) => unknown) => cb({ usuario: prisma.usuario, lancamentoBancoHoras: prisma.lancamentoBancoHoras, appLog: prisma.appLog })); });
+  beforeEach(() => { jest.resetAllMocks(); prisma.$transaction.mockImplementation((cb: (tx: any) => unknown) => cb({ $executeRaw: jest.fn(), usuario: prisma.usuario, lancamentoBancoHoras: prisma.lancamentoBancoHoras, appLog: prisma.appLog })); });
+  it('exige pedido aprovado para a categoria de folga compensatória', async () => {
+    await expect(service.criar(3, 10, { usuarioId: 7, tipo: 'FOLGA_COMPENSATORIA', minutosDelta: -405, dataReferencia: '2026-11-03', motivo: 'Direto' })).rejects.toThrow('pedido');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
   it('cria ajuste manual auditado no tenant', async () => {
     prisma.usuario.findFirst.mockResolvedValue({ id: 7 }); prisma.lancamentoBancoHoras.create.mockResolvedValue({ id: 1 });
     await expect(service.criar(3, 10, { usuarioId: 7, tipo: 'AJUSTE_MANUAL' as any, minutosDelta: 60, dataReferencia: '2026-11-03', motivo: 'Correção aprovada' })).resolves.toEqual({ id: 1 });

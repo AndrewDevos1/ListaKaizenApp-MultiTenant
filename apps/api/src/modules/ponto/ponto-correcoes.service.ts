@@ -17,6 +17,7 @@ export class PontoCorrecoesService {
     return this.prisma.$transaction(async (tx) => {
       const antes = await tx.registroPonto.findFirst({ where: { id, restauranteId, removidoEm: null } });
       if (!antes) throw new NotFoundException('Batida não encontrada');
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${antes.usuarioId}::int, ${restauranteId}::int)`;
       if (antes.versao !== dto.versao) throw new ConflictException('Batida foi alterada; consulte novamente');
       const registradoEm = dto.registradoEm ? new Date(dto.registradoEm) : undefined;
       const data = { ...(dto.tipo ? { tipo: dto.tipo } : {}), ...(registradoEm ? { registradoEm, dataOperacional: inicioDoDiaBrasilia(registradoEm) } : {}), versao: { increment: 1 } };
@@ -30,6 +31,7 @@ export class PontoCorrecoesService {
 
   async inserir(restauranteId: number, atorId: number, dto: InserirPontoDto) {
     return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${dto.usuarioId}::int, ${restauranteId}::int)`;
       const usuario = await tx.usuario.findFirst({ where: { id: dto.usuarioId, restauranteId, role: UserRole.COLLABORATOR, ativo: true }, select: { id: true } });
       if (!usuario) throw new NotFoundException('Colaborador não encontrado');
       const registradoEm = new Date(dto.registradoEm);
@@ -43,6 +45,7 @@ export class PontoCorrecoesService {
     return this.prisma.$transaction(async (tx) => {
       const antes = await tx.registroPonto.findFirst({ where: { id, restauranteId, removidoEm: null } });
       if (!antes) throw new NotFoundException('Batida não encontrada');
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${antes.usuarioId}::int, ${restauranteId}::int)`;
       if (antes.versao !== dto.versao) throw new ConflictException('Batida foi alterada; consulte novamente');
       const removido = await tx.registroPonto.updateMany({ where: { id, restauranteId, versao: dto.versao, removidoEm: null }, data: { removidoEm: new Date(), versao: { increment: 1 } } });
       if (removido.count !== 1) throw new ConflictException('Batida foi alterada; consulte novamente');

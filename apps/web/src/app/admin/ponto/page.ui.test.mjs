@@ -220,7 +220,7 @@ beforeEach(async () => {
 });
 
 test('navega pelas áreas e mantém escala legada fora do fluxo primário', async () => {
-  assert.deepEqual(await page.locator('nav[aria-label="Áreas do ponto"] a').allTextContents(), ['Visão geral', 'Jornadas e atribuições', 'Espelho', 'Banco']);
+  assert.deepEqual(await page.locator('nav[aria-label="Áreas do ponto"] a').allTextContents(), ['Visão geral', 'Jornadas e atribuições', 'Espelho', 'Banco', 'Folgas']);
   assert.equal(await page.getByText('Nova escala de trabalho').count(), 0);
   await clicar('a', 'Jornadas e atribuições');
   await esperarDom('Criar jornada');
@@ -547,3 +547,105 @@ test('edita as datas do colaborador selecionado, valida a ordem e recarrega o v�
   await selecionarOpcao('#espelho-colaborador', '');
   assert.equal(await page.locator('#vinculo-admissao').count(), 0);
 });
+
+for (const width of [1365, 375]) {
+  test(`folga compensatória no banco e na gestão em ${width}px com API simulada`, async () => {
+    const colaborador = { id: 7, nome: 'Ana', role: 'COLLABORATOR', restauranteId: 3, modulos: { moduloPonto: true } };
+    const turno = { data: '2026-11-30', entrada: '17:45', saida: '01:00', intervaloMinutos: 30, cargaMinutos: 405 };
+    const assinatura = 'a'.repeat(64);
+    const origem = `http://127.0.0.1:${webPort}`;
+    const tamanho = { width, height: 850 };
+    const contexto = await browser.newContext({ viewport: tamanho });
+    await contexto.addInitScript(u => {
+      localStorage.setItem('accessToken', 'teste-colaborador');
+      localStorage.setItem('user', JSON.stringify(u));
+    }, colaborador);
+    const banco = await contexto.newPage();
+    let habilitada = false, situacao = null;
+    const mutacoes = [];
+    const apiFolgas = async route => {
+      const req = route.request();
+      const { pathname, searchParams } = new URL(req.url());
+      const path = pathname.split('/folgas')[1];
+      const json = (body, status = 200) => route.fulfill({ status, json: body, headers: { 'access-control-allow-origin': '*' } });
+      if (req.method() === 'OPTIONS') return route.continue();
+      if (req.method() !== 'GET') mutacoes.push([path, req.postDataJSON()]);
+      if (path === '/configuracao') habilitada = req.postDataJSON().habilitada;
+      if (req.method() === 'POST') situacao = 'PENDENTE';
+      if (path === '/8/aprovar') situacao = 'APROVADA';
+      if (path === '/8/estornar') situacao = 'CANCELADA';
+      const reservado = situacao === 'APROVADA' ? 405 : 0;
+      const apurado = situacao === 'EFETIVADA' ? 75 : 480;
+      const saldo = { apurado, reservado, disponivel: apurado - reservado };
+      if (path.endsWith('/previa')) {
+        if (path === '/previa' && searchParams.get('data') !== turno.data) return json({ message: 'Confira a data' }, 409);
+        return json({ ...turno, assinatura, saldo, depois: 75 });
+      }
+      const pedidos = situacao ? [{ ...turno, usuario: colaborador, id: 8, situacao, estornoId: situacao === 'CANCELADA' ? 10 : null }] : [];
+      return json({ hoje: '2026-11-29', habilitada, pedidos, saldo: pathname.includes('collaborator') ? saldo : undefined });
+    };
+    const rotas = '**/api/v1/*/folgas**';
+    const botao = (p, name) => p.locator('#folgas').getByRole('button', { name, exact: true });
+    const conferirLargura = async p => {
+      assert.ok(await p.locator('#folgas').evaluate(el => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().right <= innerWidth + 1));
+    };
+    const anterior = page.viewportSize();
+    try {
+      await page.setViewportSize(tamanho);
+      await page.route(rotas, apiFolgas);
+      await banco.route(rotas, apiFolgas);
+      await banco.route('**/api/v1/auth/profile**', r => r.request().method() === 'OPTIONS' ? r.continue() : r.fulfill({ json: colaborador }));
+      await banco.route('**/api/v1/collaborator/banco-horas**', r => r.request().method() === 'OPTIONS' ? r.continue() : r.fulfill({
+        json: {
+          lancamentos: situacao === 'CANCELADA' ? [
+            { id: 9, dataReferencia: turno.data, tipo: 'FOLGA_COMPENSATORIA', minutosDelta: -405, motivo: 'Uso de horas' },
+            { id: 10, dataReferencia: turno.data, tipo: 'FOLGA_COMPENSATORIA', minutosDelta: 405, motivo: 'Crédito do estorno' },
+          ] : [],
+          minutosTotalLancado: 0, minutosMes: 0, semanas: [],
+        },
+      }));
+      await page.reload();
+      await page.locator('#habilitar-folgas').click();
+      await page.locator('#habilitar-folgas:checked').waitFor();
+      await page.getByText('Configuração salva.').waitFor();
+      await banco.goto(origem + '/collaborator/banco-horas');
+      await banco.locator('#data-folga').fill(turno.data);
+      await botao(banco, 'Conferir turno').click();
+      await banco.getByText(/após aprovação/).waitFor();
+      assert.match(await banco.locator('#folgas').innerText(), /17:45.*01:00.*30 min.*06h45[\s\S]*08h00.*01h15/);
+      await conferirLargura(banco);
+      await botao(banco, 'Solicitar folga').click();
+      await botao(banco, 'Retirar pedido').waitFor();
+      await botao(page, 'Atualizar pedidos').click();
+      await botao(page, 'Analisar').click();
+      await page.getByText(/Após a reserva/).waitFor();
+      await conferirLargura(page);
+      await botao(page, 'Aprovar e reservar 06h45').click();
+      await botao(page, 'Cancelar folga').waitFor();
+      await botao(banco, 'Atualizar pedidos').click();
+      await banco.getByText('Aprovada · horas reservadas').waitFor();
+      assert.match(await banco.locator('#folgas').innerText(), /08h00[\s\S]*06h45[\s\S]*01h15/);
+      situacao = 'EFETIVADA';
+      await botao(page, 'Atualizar pedidos').click();
+      await page.locator('#folgas summary').click();
+      await botao(page, 'Estornar').click();
+      assert.equal(await botao(page, 'Confirmar estorno').isDisabled(), true);
+      await page.getByLabel('Motivo do estorno').fill('Troca por folga comum');
+      await botao(page, 'Confirmar estorno').click();
+      await page.getByText('Estornada', { exact: true }).waitFor();
+      await botao(banco, 'Atualizar pedidos').click();
+      await banco.getByText('Crédito do estorno', { exact: true }).waitFor();
+      await banco.locator('#folgas summary').waitFor();
+      assert.match(await banco.locator('#folgas').innerText(), /08h00[\s\S]*00h00[\s\S]*08h00/);
+      assert.equal(await banco.locator('tbody tr').count(), 2);
+      assert.deepEqual(mutacoes, [
+        ['/configuracao', { habilitada: true }], ['', { data: turno.data, assinatura }],
+        ['/8/aprovar', {}], ['/8/estornar', { motivo: 'Troca por folga comum' }],
+      ]);
+    } finally {
+      await contexto.close();
+      await page.unroute(rotas, apiFolgas);
+      await page.setViewportSize(anterior);
+    }
+  });
+}
