@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { resolveRestauranteId, storeEffectiveTenant } from './impersonation-context';
+import { resolveRestauranteId, resolveSidebarRestauranteId, storeEffectiveTenant } from './impersonation-context';
 
 test('mesmo tenant para query/listagem/ação; query inválida falha fechada', () => {
   assert.equal(resolveRestauranteId('2', '1'), 2);
@@ -15,4 +15,18 @@ test('troca de identidade remove tenant residual; não restaura privilégio loca
   assert.equal(storage.get('restauranteId'), '2');
   storeEffectiveTenant(adapter, null);
   assert.equal(storage.has('restauranteId'), false);
+});
+
+test('o título acompanha a seleção da sessão apenas nas telas que a utilizam', () => {
+  for (const route of ['/admin/entregas-epi', '/admin/usuarios', '/admin/ponto', '/admin/fornecedores/9/catalogo']) {
+    assert.equal(resolveSidebarRestauranteId(route, null, '3'), 3);
+    assert.equal(resolveSidebarRestauranteId(route, '4', '3'), 4);
+    assert.equal(resolveSidebarRestauranteId(route, '', '3'), null);
+    assert.equal(resolveSidebarRestauranteId(route, 'abc', '3'), null);
+    assert.equal(resolveSidebarRestauranteId(route, null, '0'), null);
+  }
+  for (const route of ['/admin/global', '/admin/restaurantes', '/admin/configuracoes', '/admin/dashboard', '/admin/listas', '/collaborator/ponto']) {
+    assert.equal(resolveSidebarRestauranteId(route, null, '3'), null);
+  }
+  assert.equal(resolveSidebarRestauranteId('/admin/configuracoes', '4', '3'), 4);
 });

@@ -257,6 +257,7 @@ test('troca de tenant fecha editor anterior', async () => {
   await page.getByRole('button', { name: 'Alterar jornada', exact: true }).click();
   await page.getByLabel('Restaurante ativo').selectOption('4');
   await page.getByRole('button', { name: 'Confirmar alteração' }).waitFor({ state: 'hidden' });
+  assert.equal(new URL(page.url()).searchParams.get('restauranteId'), '4');
   user.role = 'ADMIN'; calendarFixture = null;
 });
 
