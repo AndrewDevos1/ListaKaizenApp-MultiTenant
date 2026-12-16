@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { INestApplication, ValidationPipe } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { PrismaClient, UserRole } from '@prisma/client';
@@ -16,6 +17,8 @@ describe('Auth and password reset (e2e)', () => {
   let authService: AuthService;
   let prisma: PrismaClient;
   const schema = process.env.E2E_DB_SCHEMA || createSchemaName('e2e_auth');
+  const originalOrigin = process.env.AUTH_PUBLIC_ORIGIN;
+  const originalKey = process.env.AUTH_EMAIL_ENCRYPTION_KEY;
   const senha = 'SenhaInicial#84';
   const inbox: { to: string; html: string }[] = [];
   let restauranteA: number;
@@ -44,6 +47,9 @@ describe('Auth and password reset (e2e)', () => {
 
   beforeAll(async () => {
     if (!process.env.DATABASE_URL) throw new Error('DATABASE_URL não configurada para testes E2E');
+    // A entrega vai exclusivamente para a caixa simulada deste teste.
+    process.env.AUTH_PUBLIC_ORIGIN = 'https://synthetic.example.invalid';
+    process.env.AUTH_EMAIL_ENCRYPTION_KEY = randomBytes(32).toString('hex');
     prepareIsolatedDatabase(process.env.DATABASE_URL, schema);
     prisma = new PrismaClient();
     await prisma.$connect();
@@ -86,6 +92,8 @@ describe('Auth and password reset (e2e)', () => {
 
   afterAll(async () => {
     if (app) await app.close();
+    if (originalOrigin === undefined) delete process.env.AUTH_PUBLIC_ORIGIN; else process.env.AUTH_PUBLIC_ORIGIN = originalOrigin;
+    if (originalKey === undefined) delete process.env.AUTH_EMAIL_ENCRYPTION_KEY; else process.env.AUTH_EMAIL_ENCRYPTION_KEY = originalKey;
     if (prisma) { await truncateAllTables(prisma); await prisma.$disconnect(); }
   });
 
@@ -319,7 +327,7 @@ describe('Auth and password reset (e2e)', () => {
     });
   });
 
-  it('revokes an impersonation session on logout, rejects replay, and preserves normal logout', async () => {
+  it('revokes both normal and impersonated access on logout and rejects replay', async () => {
     const started = await request(app.getHttpServer())
       .post('/api/v1/auth/impersonation/start')
       .set('Authorization', `Bearer ${superAdminToken}`)
@@ -347,7 +355,9 @@ describe('Auth and password reset (e2e)', () => {
     await expect(prisma.appLog.count({ where: { acao: 'IMPERSONATION_ENDED', entidadeId: session.id } })).resolves.toBe(1);
     await request(app.getHttpServer()).get('/api/v1/auth/profile')
       .set('Authorization', `Bearer ${adminAToken}`)
-      .expect(200);
+      .expect(401);
+    adminAToken = (await login('admin.a@e2e.local')).body.accessToken;
+    superAdminToken = (await login('super@e2e.local')).body.accessToken;
   });
 
   it('rejects an impersonation token after its persisted session expires', async () => {
@@ -365,10 +375,11 @@ describe('Auth and password reset (e2e)', () => {
       .expect(401);
   });
 
-  it('authenticates exact persisted email and case-sensitive username identifiers', async () => {
+  it('authenticates case-insensitive email and case-sensitive username identifiers', async () => {
     await login(alvoA.email).expect(201);
     await login(alvoA.username).expect(201);
-    await login(alvoA.email.toUpperCase()).expect(401);
+    const upper = await login(alvoA.email.toUpperCase()).expect(201);
+    expect(upper.body.user.id).toBe(alvoA.id);
     await login(` ${alvoA.username} `).expect(401);
     await login(alvoA.username.toUpperCase()).expect(401);
   });
@@ -400,7 +411,7 @@ describe('Auth and password reset (e2e)', () => {
     const alvoAntes = await prisma.usuario.findUniqueOrThrow({ where: { id: alvoB.id } });
     await request(app.getHttpServer())
       .post(`/api/v1/admin/usuarios/${alvoB.id}/resetar-senha`)
-      .set('Authorization', `Bearer ${superAdminToken}`).expect(403);
+      .set('Authorization', `Bearer ${superAdminToken}`).expect(400).expect(({ body }) => expect(body.message).toBe('Restaurante inválido'));
     await expect(prisma.usuario.findUnique({ where: { id: alvoB.id } })).resolves.toEqual(alvoAntes);
     const response = await request(app.getHttpServer())
       .post(`/api/v1/admin/usuarios/${alvoB.id}/resetar-senha?restauranteId=${restauranteB}`)

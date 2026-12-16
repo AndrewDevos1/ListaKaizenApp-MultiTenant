@@ -33,9 +33,10 @@ function harness(persistent, search = '') {
   selected.setItem('accessToken', 'synthetic-operator');
   selected.setItem('user', JSON.stringify(operator));
   const window = { location: { href: '/admin/restaurantes', search } };
-  const state = { failure: false, user: null, invalidations: 0, pushCleanups: [], cleanupSuccess: true, profileResolvers: [] };
+  const state = { loginAttempts: 0, failure: false, user: null, invalidations: 0, pushCleanups: [], cleanupSuccess: true, profileResolvers: [] };
   const effects = [];
   const api = { get: () => new Promise(resolve => state.profileResolvers.push(resolve)), post: async url => {
+    if (url.endsWith('/login')) state.loginAttempts++;
     if (state.failure) throw new Error('network failure');
     return { data: url.endsWith('/login')
       ? { accessToken: 'synthetic-B', user: { id: 8, role: 'COLLABORATOR', restauranteId: 808 } }
@@ -46,9 +47,9 @@ function harness(persistent, search = '') {
   const react = { createContext: () => ({ Provider: 'Provider' }), useContext: () => null,
     useState: v => [v, next => { if (typeof next !== 'boolean') state.user = typeof next === 'function' ? next(state.user) : next; }], useCallback: f => f, useEffect: fn => effects.push(fn) };
   const loaded = load('contexts/AuthContext.tsx', {
-    react, '@/lib/api': { __esModule: true, default: api, invalidateTokenCache() { state.invalidations++; } },
+    react, '@/lib/api': { __esModule: true, default: api, bindIdentity() {}, sameIdentity: () => true, currentSession: () => null, invalidateTokenCache() { state.invalidations++; } },
     '@/lib/logout-local': load('lib/logout-local.ts'), '@/lib/impersonation-context': load('lib/impersonation-context.ts'),
-    '@/lib/push-subscription': { ...pushModule, clearPushSubscription: async client => { state.pushCleanups.push({ server: Boolean(client), token: selected.getItem('accessToken') }); return state.cleanupSuccess; } },
+    '@/lib/push-subscription': { ...pushModule, clearPushSubscription: async client => { state.pushCleanups.push({ server: Boolean(client), token: localStorage.getItem('accessToken') ?? sessionStorage.getItem('accessToken') }); return state.cleanupSuccess; } },
   }, { localStorage, sessionStorage, window });
   return { actions: loaded.AuthProvider({ children: null }).props.value, localStorage, sessionStorage, selected, state, window, startBootstrap: () => effects.forEach(effect => effect()) };
 }
@@ -130,14 +131,15 @@ for (const persistent of [false, true]) {
     const h = harness(persistent);
     await h.actions.impersonate(2, 202);
     assert.equal(h.sessionStorage.getItem('restauranteId'), '202');
-    assert.equal(h.selected.getItem('accessToken'), 'synthetic-target');
+    assert.equal(h.localStorage.getItem('accessToken'), null);
+    assert.equal(h.sessionStorage.getItem('accessToken'), 'synthetic-target');
     h.state.failure = true;
     await assert.rejects(h.actions.endImpersonation(), /network failure/);
     assert.equal(h.sessionStorage.getItem('restauranteId'), '202');
     h.state.failure = false;
     await h.actions.endImpersonation();
     assert.equal(h.sessionStorage.getItem('restauranteId'), '101');
-    assert.equal(h.selected.getItem('accessToken'), 'synthetic-return');
+    assert.equal(h.sessionStorage.getItem('accessToken'), 'synthetic-return');
     assert.equal(h.state.user.role, 'SUPER_ADMIN');
     assert.equal(h.state.invalidations, 2);
     assert.equal(h.window.location.href, '/admin/restaurantes');
@@ -161,6 +163,7 @@ test('login and impersonation fail closed when browser cleanup is not confirmed'
   const h = harness(false);
   h.state.cleanupSuccess = false;
   await assert.rejects(h.actions.login('synthetic@example.test', 'synthetic-password'), /Não foi possível desativar/);
+  assert.equal(h.state.loginAttempts, 0);
   assert.equal(h.selected.getItem('accessToken'), 'synthetic-operator');
   assert.equal(JSON.parse(h.selected.getItem('user')).id, 1);
   await assert.rejects(h.actions.impersonate(2, 202), /Não foi possível desativar/);
@@ -251,4 +254,40 @@ test('an unauthenticated request returning late 401 cannot clear an authenticate
   await assert.rejects(reject({ response: { status: 401 }, config: { headers: {} } }));
   assert.equal(localStorage.getItem('accessToken'), 'synthetic-B');
   assert.equal(cleanups, 0);
+});
+
+test('aba personificada e contagem em andamento não escrevem pela conta aberta em outra aba', () => {
+  const localStorage = storage();
+  const sessionStorage = storage({ accessToken: 'personificada' });
+  const window = { location: { search: '' } };
+  let dispatch;
+  const client = { interceptors: { request: { use(fn) { dispatch = fn; } }, response: { use() {} } } };
+  const auth = load('lib/api.ts', { axios: { create: () => client }, './impersonation-context': load('lib/impersonation-context.ts'), './push-subscription': pushModule },
+    { localStorage, sessionStorage, window, process: { env: {} } });
+  auth.bindIdentity();
+  localStorage.setItem('sessao', JSON.stringify({ id: 'sessao-1' }));
+  localStorage.setItem('accessToken', 'outra-conta');
+  const send = () => dispatch({ headers: {}, url: '/v1/collaborator/listas/1/submeter', method: 'POST' });
+  assert.throws(send, /conta mudou/);
+  auth.bindIdentity();
+  localStorage.setItem('accessToken', 'mesma-sessao-renovada');
+  assert.equal(send().headers.Authorization, 'Bearer mesma-sessao-renovada');
+  localStorage.setItem('sessao', JSON.stringify({ id: 'sessao-2' }));
+  assert.throws(send, /conta mudou/);
+});
+
+test('duas respostas 401 do mesmo acesso causam uma única saída', async () => {
+  const localStorage = storage({ accessToken: 'sintetico', user: '{"id":9}' });
+  const sessionStorage = storage();
+  let reject, cleanups = 0, redirects = 0;
+  const window = { location: { pathname: '/collaborator/listas/1', set href(v) { assert.equal(v, '/login'); redirects++; } } };
+  const client = { interceptors: { request: { use() {} }, response: { use(_ok, fail) { reject = fail; } } } };
+  load('lib/api.ts', {
+    axios: { create: () => client }, './impersonation-context': load('lib/impersonation-context.ts'),
+    './push-subscription': { ...pushModule, clearPushSubscription: async () => { cleanups++; return true; } },
+  }, { localStorage, sessionStorage, window, process: { env: {} } });
+  const stale = { response: { status: 401 }, config: { headers: { Authorization: 'Bearer sintetico' } } };
+  await Promise.all([assert.rejects(reject(stale)), assert.rejects(reject(stale))]);
+  assert.equal(cleanups, 1);
+  assert.equal(redirects, 1);
 });

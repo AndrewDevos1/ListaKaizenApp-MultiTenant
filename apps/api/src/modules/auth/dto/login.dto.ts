@@ -1,4 +1,4 @@
-import { IsNotEmpty, IsString } from 'class-validator';
+import { IsInt, Min, Max, IsOptional, IsBoolean, IsNotEmpty, IsString } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class LoginDto {
@@ -11,4 +11,14 @@ export class LoginDto {
   @IsString()
   @IsNotEmpty()
   senha: string;
+
+  @IsOptional()
+  @IsBoolean()
+  manterConectado?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  @Min(15)
+  @Max(43200)
+  inatividade?: number;
 }

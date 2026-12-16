@@ -13,7 +13,7 @@ export default function LoginPage() {
   const [senha, setSenha] = useState('');
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [salvarDados, setSalvarDados] = useState(false);
-  const [manterConectado, setManterConectado] = useState(false);
+  const [sessao, setSessao] = useState('padrao');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
@@ -26,8 +26,7 @@ export default function LoginPage() {
       setEmail(emailSalvo);
       setSalvarDados(true);
     }
-    const lembrar = localStorage.getItem('manterConectado');
-    if (lembrar === 'true') setManterConectado(true);
+    localStorage.removeItem('manterConectado');
   }, []);
 
   const handleSubmit = async (e: FormEvent) => {
@@ -36,7 +35,7 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const user = await login(email, senha, manterConectado);
+      const user = await login(email, senha, sessao === 'nunca', sessao === 'curta' ? 15 : undefined);
 
       if (salvarDados) {
         localStorage.setItem('loginEmail', email);
@@ -44,12 +43,15 @@ export default function LoginPage() {
         localStorage.removeItem('loginEmail');
       }
 
-      if (manterConectado) {
-        localStorage.setItem('manterConectado', 'true');
-      } else {
-        localStorage.removeItem('manterConectado');
+      const pendente = sessionStorage.getItem('retomar-lista');
+      sessionStorage.removeItem('retomar-lista');
+      if (pendente && user.role === 'COLLABORATOR') {
+        const [pessoa, restaurante, lista] = pendente.split(':');
+        if (pessoa === String(user.id) && restaurante === String(user.restauranteId) && /^[1-9]\d*$/.test(lista)) {
+          router.replace(`/collaborator/listas/${lista}`);
+          return;
+        }
       }
-
       const returnUrl = new URLSearchParams(window.location.search).get('returnUrl');
       const safeReturnUrl = returnUrl?.startsWith('/') && !returnUrl.startsWith('//') ? returnUrl : null;
       const roleReturnUrl = user.role === 'SUPPLIER'
@@ -126,15 +128,19 @@ export default function LoginPage() {
               />
               Salvar email
             </label>
-            <label className={styles.checkboxLabel}>
-              <input
-                type="checkbox"
-                checked={manterConectado}
-                onChange={(e) => setManterConectado(e.target.checked)}
-              />
-              Manter conectado
-            </label>
           </div>
+          <label htmlFor="tipoSessao" className={styles.formLabel}>Sessão neste dispositivo</label>
+          <select id="tipoSessao" className={styles.formInput} value={sessao}
+            onChange={event => setSessao(event.target.value)} aria-describedby="ajudaSessao">
+            <option value="padrao">Minha preferência</option>
+            <option value="nunca">Nunca sair</option>
+            <option value="curta">Sair após 15 min</option>
+          </select>
+          <small id="ajudaSessao" className="d-block mb-3 mt-1" style={{ color: 'var(--text-secondary)' }}>
+            {sessao === 'curta' ? 'Em aparelho compartilhado, saia também ao terminar de usar.'
+              : sessao === 'nunca' ? 'Manter conectado neste dispositivo. Use apenas em aparelho pessoal.'
+              : 'O padrão inicial mantém você conectado. Em aparelho compartilhado, escolha 15 min.'}
+          </small>
 
           <button
             type="submit"

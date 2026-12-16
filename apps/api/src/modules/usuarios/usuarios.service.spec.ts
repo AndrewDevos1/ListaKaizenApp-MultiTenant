@@ -33,7 +33,7 @@ describe('UsuariosService.deletar', () => {
     });
     expect(prisma.usuario.updateMany).toHaveBeenCalledWith({
       where: { id: 7, restauranteId: 3, role: 'COLLABORATOR' },
-      data: { ativo: false },
+      data: { ativo: false, credentialVersion: { increment: 1 } },
     });
   });
 
@@ -197,13 +197,13 @@ describe('UsuariosService authorization', () => {
   it('SUPER_ADMIN legítimo atribui papel global em tenant selecionado', async () => {
     const { service, usuario } = makeService();
     await service.updateRole(7, 3, { role: 'SUPER_ADMIN' as any }, support);
-    expect(usuario.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 7, restauranteId: 3, role: 'COLLABORATOR' }, data: { role: 'SUPER_ADMIN' } }));
+    expect(usuario.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 7, restauranteId: 3, role: 'COLLABORATOR' }, data: { role: 'SUPER_ADMIN', credentialVersion: { increment: 1 } } }));
   });
 
   it('ADMIN legítimo gerencia funcionário do próprio tenant', async () => {
     const { service, usuario } = makeService();
     await service.updateRole(7, 3, { role: 'ADMIN' as any }, admin);
-    expect(usuario.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 7, restauranteId: 3, role: 'COLLABORATOR' }, data: { role: 'ADMIN' } }));
+    expect(usuario.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 7, restauranteId: 3, role: 'COLLABORATOR' }, data: { role: 'ADMIN', credentialVersion: { increment: 1 } } }));
   });
 
   it('não devolve dados de conta promovida após mutação concorrente', async () => {

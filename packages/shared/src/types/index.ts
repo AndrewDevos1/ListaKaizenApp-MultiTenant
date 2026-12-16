@@ -20,7 +20,20 @@ export interface RestauranteModulos {
   moduloAlmoxarifadoEpi: boolean;
 }
 
+export interface Sessao {
+  aviso: { tipo: 'anterior' | 'novo'; ate: number } | null;
+  id: string;
+  minutos: number;
+  pessoal: number | null;
+  restaurante: number | null;
+  global: number;
+  origem: 'dispositivo' | 'restaurante' | 'global';
+  ultimaAtividade: number;
+  servidor: number;
+}
+
 export interface LoginResponse {
+  sessao?: Sessao;
   accessToken: string;
   user: AuthUser;
 }

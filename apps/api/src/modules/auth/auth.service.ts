@@ -1,3 +1,5 @@
+import { Sessions, sessionInfo } from './session';
+import type { Response } from 'express';
 import {
   Injectable,
   ConflictException,
@@ -33,12 +35,13 @@ type NavbarActor = { id: number; role: UserRole; restauranteId: number | null; i
 
 @Injectable()
 export class AuthService {
+  readonly sessions: Sessions;
   constructor(
     private prisma: PrismaService,
     private jwtService: JwtService,
     private emailService?: EmailService,
     private outbox?: AuthEmailOutboxService,
-  ) {}
+  ) { this.sessions = new Sessions(prisma, jwtService); }
 
   private createDefaultNavbarLayoutMap(): NavbarLayoutMap {
     return {
@@ -328,7 +331,7 @@ export class AuthService {
 
   // Public registration does not collect a CNPJ.
 
-  async login(dto: LoginDto) {
+  async login(dto: LoginDto, res?: Response) {
     const users = await this.prisma.usuario.findMany({
       where: { OR: [{ email: { equals: dto.email, mode: 'insensitive' } }, { username: dto.email }] },
       take: 2,
@@ -356,7 +359,9 @@ export class AuthService {
     }
     if (user.emailVerificationRequired && !user.emailVerifiedAt) throw new UnauthorizedException('Confirme seu e-mail antes de entrar');
 
+    const sessao = await this.sessions.open(user, dto.manterConectado ? 0 : dto.inatividade ?? null, res);
     const payload = {
+      sid: sessao.id,
       sub: user.id,
       email: user.email,
       role: user.role,
@@ -365,6 +370,7 @@ export class AuthService {
     };
 
     return {
+      sessao,
       accessToken: this.jwtService.sign(payload),
       user: {
         id: user.id,
@@ -397,7 +403,7 @@ export class AuthService {
     };
   }
 
-  async startImpersonation(operatorId: number, targetUserId: number, restauranteId: number, impersonating = false) {
+  async startImpersonation(operatorId: number, targetUserId: number, restauranteId: number, impersonating = false, operatorSid?: string) {
     if (impersonating) throw new ForbiddenException('Personificação em cadeia não permitida');
     return this.prisma.$transaction(async (tx) => {
       const [operator, target] = await Promise.all([
@@ -409,11 +415,11 @@ export class AuthService {
       const expiresAt = new Date(Date.now() + 15 * 60_000);
       const session = await tx.impersonationSession.create({ data: { operatorId, targetUserId, restauranteId, expiresAt } });
       await tx.appLog.create({ data: { acao: 'IMPERSONATION_STARTED', entidade: 'ImpersonationSession', entidadeId: session.id, restauranteId, usuarioId: operatorId, detalhes: { targetUserId } } });
-      return this.authResponse(target, { impersonationSessionId: session.id, operatorId, operatorCredentialVersion: operator.credentialVersion });
+      return this.authResponse(target, { operatorSid, impersonationSessionId: session.id, operatorId, operatorCredentialVersion: operator.credentialVersion });
     });
   }
 
-  async endImpersonation(sessionId: number, operatorId: number) {
+  async endImpersonation(sessionId: number, operatorId: number, operatorSid?: string) {
     return this.prisma.$transaction(async (tx) => {
       const session = await tx.impersonationSession.findFirst({ where: { id: sessionId, operatorId } });
       if (!session) throw new UnauthorizedException('Sessão de personificação inválida');
@@ -427,7 +433,10 @@ export class AuthService {
       if (revoked.count) {
         await tx.appLog.create({ data: { acao: 'IMPERSONATION_ENDED', entidade: 'ImpersonationSession', entidadeId: session.id, restauranteId: session.restauranteId, usuarioId: operatorId, detalhes: { targetUserId: session.targetUserId } } });
       }
-      return this.authResponse(operator);
+      if (!operatorSid) return this.authResponse(operator);
+      if (!revoked.count || session.expiresAt <= now) throw new UnauthorizedException();
+      const sessao = await sessionInfo(tx, operatorSid, operator);
+      return { ...this.authResponse(operator, { sid: operatorSid }), sessao };
     });
   }
 

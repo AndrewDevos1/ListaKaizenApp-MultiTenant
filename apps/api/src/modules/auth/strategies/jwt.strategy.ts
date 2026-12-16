@@ -1,3 +1,4 @@
+import { sessionInfo } from '../session';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
@@ -6,6 +7,8 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { jwtSecret } from '../jwt-secret';
 
 export interface JwtPayload {
+  sid?: string;
+  operatorSid?: string;
   sub: number;
   email: string;
   role: string;
@@ -32,10 +35,14 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
   async validate(payload: JwtPayload) {
     const user = await this.prisma.usuario.findUnique({
       where: { id: payload.sub },
+      ...(!payload.sid && !payload.impersonationSessionId ? { include: { sessoes: { select: { id: true }, take: 1 } } } : {}),
     });
 
     if (!user || !user.ativo) {
       throw new UnauthorizedException('Usuário não encontrado ou inativo');
+    }
+    if (!payload.sid && !payload.impersonationSessionId && 'sessoes' in user && Array.isArray(user.sessoes) && user.sessoes.length) {
+      throw new UnauthorizedException('Entre novamente neste dispositivo.');
     }
     // Legacy JWTs are valid only while a legacy account has not rotated credentials.
     if (payload.credentialVersion !== user.credentialVersion &&
@@ -74,9 +81,15 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
           !(operator.credentialVersion === 0 && payload.operatorCredentialVersion == null))) {
         throw new UnauthorizedException('Operador sem autorização');
       }
+      if (payload.operatorSid) await sessionInfo(this.prisma, payload.operatorSid, operator);
     }
 
+    const sessao = payload.sid && !payload.impersonationSessionId
+      ? await sessionInfo(this.prisma, payload.sid, user) : undefined;
     return {
+      sessao,
+      credentialVersion: user.credentialVersion,
+      operatorSid: payload.operatorSid,
       id: user.id,
       email: user.email,
       nome: user.nome,

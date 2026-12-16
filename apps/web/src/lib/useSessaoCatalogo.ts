@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { CanceledError } from 'axios';
 import type { AuthUser } from 'shared';
-import api from './api';
+import api, { currentSession } from './api';
 
 const tokenAtual = () => localStorage.getItem('accessToken') ?? sessionStorage.getItem('accessToken');
 
@@ -21,16 +21,17 @@ export function useSessaoCatalogo(user: AuthUser | null) {
   useEffect(() => {
     if (!user) return;
     const token = tokenAtual();
+    const sid = currentSession()?.id;
     let invalidada = false;
     const verificar = () => {
-      if (!invalidada && (!token || token !== tokenAtual() || !mesmaConta(user))) {
+      if (!invalidada && (!token || (token !== tokenAtual() && (!sid || sid !== currentSession()?.id)) || !mesmaConta(user))) {
         invalidada = true;
         window.location.replace('/');
       }
       return !invalidada;
     };
     const id = api.interceptors.request.use(config => {
-      if (/^\/v1\/(listas|items\/catalogo-listas|areas|admin\/grupos-listas)(\/|$)/.test(config.url ?? '') && !verificar()) {
+      if (/^\/v1\/(listas|collaborator\/listas|items\/catalogo-listas|areas|admin\/grupos-listas)(\/|$)/.test(config.url ?? '') && !verificar()) {
         throw new CanceledError('A sessão mudou. Abra a lista novamente.');
       }
       return config;

@@ -84,6 +84,7 @@ describe('AuthService', () => {
     const service = new AuthService(prisma, { sign: jest.fn().mockReturnValue('jwt') } as any);
     await expect(service.login({ email: user.email, senha: 'password123' })).rejects.toThrow();
     user.emailVerificationRequired = false;
+    jest.spyOn(service.sessions, 'open').mockResolvedValue({ id: 'synthetic' } as any);
     await expect(service.login({ email: user.email, senha: 'password123' })).resolves.toHaveProperty('accessToken', 'jwt');
   });
 

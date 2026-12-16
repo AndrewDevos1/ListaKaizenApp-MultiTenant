@@ -69,6 +69,9 @@ export class UsuariosService {
   private async guardedUpdate(id: number, restauranteId: number, target: { role: UserRole }, data: Prisma.UsuarioUpdateManyMutationInput,
     select: Prisma.UsuarioSelect) {
     const where = this.guardedWhere(id, restauranteId, target);
+    if (data.ativo === false || (data.role && data.role !== target.role)) {
+      data.credentialVersion = { increment: 1 };
+    }
     const result = await this.prisma.usuario.updateMany({ where, data });
     if (result.count !== 1) throw new ConflictException('Usuário alterado durante a operação');
     const updated = await this.prisma.usuario.findFirst({ where: { id, restauranteId, role: (data.role as UserRole | undefined) ?? target.role }, select });
@@ -201,7 +204,7 @@ export class UsuariosService {
       return { message: 'Usuário deletado com sucesso', desativado: false };
     } catch (error) {
       if (!(error instanceof Prisma.PrismaClientKnownRequestError) || error.code !== 'P2003') throw error;
-      const deactivated = await this.prisma.usuario.updateMany({ where, data: { ativo: false } });
+      const deactivated = await this.prisma.usuario.updateMany({ where, data: { ativo: false, credentialVersion: { increment: 1 } } });
       if (deactivated.count !== 1) throw new ConflictException('Usuário protegido não pode ser excluído');
       return { message: 'Usuário possui histórico e foi desativado.', desativado: true };
     }

@@ -240,7 +240,33 @@ model AuthRateLimit {
   @@map("auth_rate_limits")
 }
 
+model PoliticaSessao {
+  chave String @id
+  minutos Int
+}
+
+model SessaoAcesso {
+  ordem Int @unique @default(autoincrement())
+  criadaEm DateTime
+  id String @id @default(uuid())
+  usuarioId Int
+  restauranteId Int?
+  credentialVersion Int
+  role UserRole
+  dispositivo String
+  aparelhoHash String?
+  minutos Int?
+  ultimaAtividade DateTime
+  expiraEm DateTime
+  renovacaoHash String
+  revogadaEm DateTime?
+  usuario Usuario @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  @@index([usuarioId])
+}
+
 model Usuario {
+  sessoes SessaoAcesso[]
   pedidosFolga PedidoFolga[] @relation("SolicitanteFolga")
   decisoesFolga PedidoFolga[] @relation("GestorFolga")
   id            Int      @id @default(autoincrement())

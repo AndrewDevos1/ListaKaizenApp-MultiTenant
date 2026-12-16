@@ -1,3 +1,4 @@
+import SessionMonitor from '@/components/SessionMonitor';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import './globals.css';
 import type { Metadata } from 'next';
@@ -16,7 +17,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="pt-BR" suppressHydrationWarning>
       <body suppressHydrationWarning>
         <ToastProvider>
-          <AuthProvider>{children}</AuthProvider>
+          <AuthProvider><SessionMonitor />{children}</AuthProvider>
           <ToastContainer />
           <SwRegister />
         </ToastProvider>
