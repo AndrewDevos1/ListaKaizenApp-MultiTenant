@@ -986,15 +986,20 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
         const { t, u, gestor, configurar, servico } = await preparar('B4 Web ' + largura);
         const where = { restauranteId: t.id, usuarioId: u.id };
         await configurar(false).expect(200);
-        await conferirFolgaWeb(largura, gestor.email, u.email, async () => {
+        const id = await conferirFolgaWeb(largura, gestor.email, u.email, async () => {
           expect(await prisma.lancamentoBancoHoras.count({ where })).toBe(0);
           mover('2026-11-30T03:00:01Z');
           await servico.processarVencidas();
         });
         const lancamentos = await prisma.lancamentoBancoHoras.findMany({ where, orderBy: { id: 'asc' } });
-        expect(lancamentos.map(l => l.minutosDelta)).toEqual([-405, 405]);
+        const dataTurno = new Date(data);
+        const comum = { dataReferencia: dataTurno, criadoPorId: gestor.id, tipo: 'FOLGA_COMPENSATORIA' };
+        expect(lancamentos).toMatchObject([{ ...comum, minutosDelta: -405 }, { ...comum, minutosDelta: 405 }]);
+        expect(await prisma.pedidoFolga.findUnique({ where: { id } })).toMatchObject({
+          ...where, data: dataTurno, gestorId: gestor.id, debitoId: lancamentos[0].id, estornoId: lancamentos[1].id,
+        });
         expect(await prisma.classificacaoAusencia.findMany({ where })).toEqual([
-          expect.objectContaining({ tipo: 'FOLGA', pedidoFolgaId: null }),
+          expect.objectContaining({ data: dataTurno, tipo: 'FOLGA', pedidoFolgaId: null }),
         ]);
       });
     }

@@ -14,6 +14,20 @@ async function saldos(p: Page, apurado: string, reservado: string, disponivel: s
   }
 }
 
+async function conferirExtrato(p: Page, pedido: number, estornado: boolean) {
+  const linha = (motivo: string) => p.getByRole('row').filter({ has: p.getByText(motivo, { exact: true }) });
+  const debito = linha('Folga compensatória #' + pedido);
+  await debito.getByText('-06:45', { exact: true }).waitFor();
+  await debito.getByText('30/11/2026', { exact: true }).waitFor();
+  if (estornado) {
+    const credito = linha('Estorno da folga #' + pedido + ' · Conversão para folga comum');
+    await credito.getByText('+06:45', { exact: true }).waitFor();
+    await credito.getByText('30/11/2026', { exact: true }).waitFor();
+  }
+  const total = estornado ? '+00:00' : '-06:45';
+  expect(await p.locator('[aria-label="Totais lançados"] strong').allTextContents()).toEqual([total, total]);
+}
+
 async function conferirEspelho(p: Page, status: string, bancoDia: string) {
   await p.goto(origem + '/collaborator/espelho-ponto');
   const linha = p.getByRole('row').filter({ hasText: '30/11/2026' });
@@ -35,9 +49,11 @@ export async function conferirFolgaWeb(largura: number, gestor: string, colabora
       await p.goto(origem + '/login?returnUrl=' + destino, { waitUntil: 'networkidle' });
       await p.locator('#email').fill(email);
       await p.locator('#senha').fill(SENHA);
-      const login = p.waitForResponse(r => r.url() === origem + '/api/v1/auth/login');
-      await p.getByRole('button', { name: 'Entrar', exact: true }).click();
-      expect((await login).status()).toBe(201);
+      const [login] = await Promise.all([
+        p.waitForResponse(r => r.url() === origem + '/api/v1/auth/login'),
+        p.getByRole('button', { name: 'Entrar', exact: true }).click(),
+      ]);
+      expect(login.status()).toBe(201);
       await p.waitForURL(origem + destino);
       return p;
     }
@@ -52,7 +68,13 @@ export async function conferirFolgaWeb(largura: number, gestor: string, colabora
     await pessoa.locator('#data-folga').fill('2026-11-30');
     await acao(pessoa, 'Conferir turno');
     await painel(pessoa).getByText('06h45 de trabalho', { exact: true }).waitFor();
-    await acao(pessoa, 'Solicitar folga');
+    const [resposta] = await Promise.all([
+      pessoa.waitForResponse(r => r.request().method() === 'POST' && new URL(r.url()).pathname === '/api/v1/collaborator/folgas'),
+      acao(pessoa, 'Solicitar folga'),
+    ]);
+    expect(resposta.status()).toBe(201);
+    const { id }: { id: number } = await resposta.json();
+    expect(id).toBeGreaterThan(0);
     await estado(pessoa, 'Aguardando decisão');
     await saldos(pessoa, '08h00', '00h00', '08h00');
 
@@ -68,7 +90,7 @@ export async function conferirFolgaWeb(largura: number, gestor: string, colabora
     for (const pagina of [admin, pessoa]) await pagina.clock.setFixedTime(new Date());
     await acao(pessoa, 'Atualizar pedidos');
     await saldos(pessoa, '01h15', '00h00', '01h15');
-    await pessoa.getByRole('row').filter({ hasText: 'Folga compensatória #' }).getByText('-06:45').waitFor();
+    await conferirExtrato(pessoa, id, false);
     await conferirEspelho(pessoa, 'FOLGA COMPENSATÓRIA', '-06:45');
 
     await acao(admin, 'Atualizar pedidos');
@@ -79,8 +101,9 @@ export async function conferirFolgaWeb(largura: number, gestor: string, colabora
     await estado(admin, 'Estornada');
     await pessoa.goto(origem + banco);
     await saldos(pessoa, '08h00', '00h00', '08h00');
-    await pessoa.getByRole('row').filter({ hasText: 'Estorno da folga #' }).getByText('+06:45').waitFor();
+    await conferirExtrato(pessoa, id, true);
     await conferirEspelho(pessoa, 'FOLGA', '00:00');
+    return id;
   } finally {
     await browser.close();
   }

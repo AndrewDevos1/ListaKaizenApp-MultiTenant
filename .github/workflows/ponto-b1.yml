@@ -65,4 +65,7 @@ jobs:
           web_pid=$!
           trap 'kill "$web_pid" 2>/dev/null || true' EXIT
           curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:3034/login -o /dev/null
-          npm run test:e2e --workspace=api -- --runInBand ponto-rh -t "Web integrada"
+          resultado="$RUNNER_TEMP/ponto-web.json"
+          npm run test:e2e --workspace=api -- --runInBand ponto-rh -t "Web integrada" --json --outputFile="$resultado"
+          jq -e '[.testResults[].assertionResults[] | select(.status == "passed") | .title] |
+            any(startswith("Web integrada a 375 px")) and any(startswith("Web integrada a 1365 px"))' "$resultado"
