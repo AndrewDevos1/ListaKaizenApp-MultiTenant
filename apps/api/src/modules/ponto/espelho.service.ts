@@ -74,7 +74,7 @@ export class EspelhoService {
     return { competencia, totalColaboradores: colaboradores.length, totalPendentes: colaboradores.filter((item) => item.pendente).length, colaboradores };
   }
 
-  async coberturaJornadasRh(restauranteId: number, data = dataCivil(new Date(Date.now()))) {
+  async coberturaJornadasRh(restauranteId: number, data = instanteLocal(new Date(Date.now())).data) {
     if (!dataCivilValida(data)) throw new BadRequestException('Data inválida');
     const usuarios = await this.prisma.usuario.findMany({ where: { restauranteId, role: 'COLLABORATOR', ativo: true }, select: { id: true, nome: true }, orderBy: { nome: 'asc' } });
     const ids = usuarios.map((usuario) => usuario.id);
@@ -93,7 +93,7 @@ export class EspelhoService {
         return { usuarioId: usuario.id, nome: usuario.nome, status: 'FORA_VINCULO', proximaVigencia: null };
       }
       const doUsuarioA = atribuicoes.filter((item) => item.usuarioId === usuario.id), doUsuarioE = escalas.filter((item) => item.usuarioId === usuario.id);
-      const dia = apurarDiaEspelho(data, new Map(), doUsuarioE, doUsuarioA, excecoes.filter((item) => item.usuarioId === usuario.id), [], ausencias.filter((item) => item.usuarioId === usuario.id), [], data);
+      const dia = apurarDiaEspelho(data, new Map(), doUsuarioE, doUsuarioA, excecoes.filter((item) => item.usuarioId === usuario.id), [], ausencias.filter((item) => item.usuarioId === usuario.id), [], { data, hora: '00:00' });
       const futura = [...doUsuarioA, ...doUsuarioE].filter((item) => dataIso(item.vigenciaInicio) > data && !foraDoPeriodo(dataIso(item.vigenciaInicio), vinculo)).sort((a, b) => a.vigenciaInicio.valueOf() - b.vigenciaInicio.valueOf())[0];
       const status = dia.conflitos.ativo ? 'CONFLITO'
         : dia.classificacao ? (dia.classificacao.tipo === 'FOLGA' ? 'FOLGA' : 'AUSENCIA')
@@ -151,7 +151,7 @@ export class EspelhoService {
       this.prisma.escalaTrabalho.findMany({ where: { restauranteId, usuarioId, vigenciaInicio: { lte: fim }, OR: [{ vigenciaFim: null }, { vigenciaFim: { gte: inicio } }] }, select: { usuarioId: true, vigenciaInicio: true, vigenciaFim: true, dias: { select: { diaSemana: true, trabalha: true, entradaPrevista: true, saidaPrevista: true, toleranciaMinutos: true } } }, orderBy: { vigenciaInicio: 'desc' } }),
       this.prisma.atribuicaoJornada.findMany({ where: { restauranteId, usuarioId, vigenciaInicio: { lte: fim }, OR: [{ vigenciaFim: null }, { vigenciaFim: { gte: inicio } }] }, select: { usuarioId: true, modeloId: true, modeloVersao: true, vigenciaInicio: true, vigenciaFim: true, dias: { select: { diaSemana: true, trabalha: true, entradaPrevista: true, saidaPrevista: true, intervaloInicio: true, intervaloFim: true, modalidadeIntervalo: true, intervaloMinimoMinutos: true, intervaloReferenciaMinutos: true, intervaloMaximoMinutos: true } } }, orderBy: { vigenciaInicio: 'desc' } }),
       this.prisma.jornadaExcecao.findMany({ where: { restauranteId, usuarioId, data: { gte: inicio, lte: fim }, canceladaEm: null }, select: { usuarioId: true, data: true, trabalha: true, entradaPrevista: true, saidaPrevista: true, modalidadeIntervalo: true, intervaloInicio: true, intervaloFim: true, intervaloMinimoMinutos: true, intervaloReferenciaMinutos: true, intervaloMaximoMinutos: true } }),
-      this.prisma.atestado.findMany({ where: { restauranteId, usuarioId, situacao: 'APROVADO', inicio: { lte: fim }, fim: { gte: inicio } }, select: { usuarioId: true, inicio: true, fim: true, horaInicio: true, horaFim: true } }),
+      this.prisma.atestado.findMany({ where: { restauranteId, usuarioId, situacao: 'APROVADO', inicio: { lte: dataUtc(adicionarDias(dataIso(fim), 1)) }, fim: { gte: inicio } }, select: { usuarioId: true, inicio: true, fim: true, horaInicio: true, horaFim: true } }),
       this.prisma.classificacaoAusencia.findMany({ where: { restauranteId, usuarioId, data: { gte: inicio, lte: fim } }, select: { usuarioId: true, data: true, tipo: true, motivo: true } }),
       this.prisma.lancamentoBancoHoras.findMany({ where: { restauranteId, usuarioId, dataReferencia: { gte: inicio, lte: fim } }, select: { usuarioId: true, dataReferencia: true, tipo: true, minutosDelta: true, motivo: true } }),
       this.prisma.vinculoPonto.findMany({ where: { restauranteId, usuarioId } }),
@@ -160,15 +160,16 @@ export class EspelhoService {
 
   private apurarEspelho(competencia: string, registros: RegistroEspelho[], escalas: EscalaComDias[], atribuicoes: AtribuicaoComDias[], excecoes: ExcecaoEspelho[], atestados: AtestadoEspelho[], ausencias: AusenciaEspelho[], bancoHoras: BancoHorasEspelho[], vinculo?: VinculoPonto) {
     const { inicio, fim } = competenciaMes(competencia);
-    const hoje = dataCivil(new Date(Date.now()));
+    const agora = instanteLocal(new Date(Date.now()));
     const porDia = agruparRegistros(registros);
-    const apurarDia = (data: string) => apurarDiaEspelho(data, porDia, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, hoje, vinculo);
-    const dias = diasDoMes(inicio, fim).map(apurarDia);
-    const concluidos = dias.filter((dia) => !dia.foraDoVinculo && !dia.pendente && (dia.batidas.length > 0 || dia.minutosAbonados > 0 || dia.minutosBancoHoras !== 0 || dia.classificacao));
-    const semanas = apurarSemanas(diasDoIntervalo(segunda(dataIso(inicio)), domingo(dataIso(fim))).map(apurarDia), hoje);
-    return { competencia, vinculo: descreverVinculo(vinculo), dias, semanas, totais: {
-      minutosRealizados: concluidos.reduce((t, d) => t + d.minutosRealizados, 0), minutosAbonados: concluidos.reduce((t, d) => t + d.minutosAbonados, 0), minutosBancoHoras: concluidos.reduce((t, d) => t + d.minutosBancoHoras, 0), minutosPrevistos: somarNullable(concluidos.map((d) => d.minutosPrevistos)), saldoOperacionalMinutos: somarNullable(concluidos.map((d) => d.saldoOperacionalMinutos)), diasPendentes: dias.filter((d) => !d.foraDoVinculo && d.pendente).length,
-    } };
+    const periodo = diasDoIntervalo(segunda(dataIso(inicio)), domingo(dataIso(fim))).map(data =>
+      apurarDiaEspelho(data, porDia, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, agora, vinculo),
+    );
+    const dias = periodo.filter(dia => dia.data.startsWith(competencia + '-'));
+    return {
+      competencia, vinculo: descreverVinculo(vinculo), dias,
+      semanas: apurarSemanas(periodo, agora.data), totais: totalizar(dias),
+    };
   }
 }
 function descreverVinculo(vinculo?: VinculoPonto | null) {
@@ -185,7 +186,6 @@ function competenciaMes(value: string) { if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(val
 function dataCivil(data: Date) { if (data.getUTCHours() === 0 && data.getUTCMinutes() === 0 && data.getUTCSeconds() === 0 && data.getUTCMilliseconds() === 0) return dataIso(data); const partes = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(data); const valor = (tipo: Intl.DateTimeFormatPartTypes) => partes.find((parte) => parte.type === tipo)?.value; return `${valor('year')}-${valor('month')}-${valor('day')}`; }
 function dataUtc(data: string) { return new Date(`${data}T00:00:00.000Z`); }
 function dataCivilValida(data: string) { return /^\d{4}-\d{2}-\d{2}$/.test(data) && dataIso(dataUtc(data)) === data; }
-function diasDoMes(inicio: Date, fim: Date) { return diasDoIntervalo(dataIso(inicio), dataIso(fim)); }
 function dataIso(data: Date) { return `${data.getUTCFullYear()}-${String(data.getUTCMonth() + 1).padStart(2, '0')}-${String(data.getUTCDate()).padStart(2, '0')}`; }
 function diasDoIntervalo(inicio: string, fim: string) { const dias: string[] = []; for (let d = dataUtc(inicio); d <= dataUtc(fim); d = new Date(d.valueOf() + 86_400_000)) dias.push(dataIso(d)); return dias; }
 function weekday(data: string) { return new Date(`${data}T00:00:00.000Z`).getUTCDay(); }
@@ -203,29 +203,95 @@ function jornadaDaData(escalas: EscalaComDias[], atribuicoes: AtribuicaoComDias[
 }
 function minutos(inicio: string, fim: string) { const [hi, mi] = inicio.split(':').map(Number); const [hf, mf] = fim.split(':').map(Number); const diferenca = hf * 60 + mf - hi * 60 - mi; return diferenca < 0 ? diferenca + 1_440 : diferenca; }
 function minutosPrevistosDaJornada(jornada: JornadaDia) { const carga = minutos(jornada.entradaPrevista!, jornada.saidaPrevista!); return carga - (calcularIntervaloPrevistoMinutos(jornada) ?? 0); }
-function cobertura(atestados: Array<{ inicio: Date; fim: Date; horaInicio: string | null; horaFim: string | null }>, data: string, inicio: string, fim: string) {
-  const inicioTurno = minutos('00:00', inicio), fimTurno = inicioTurno + minutos(inicio, fim);
-  const intervalos = atestados
-    .filter((a) => dataCivil(a.inicio) <= data && dataCivil(a.fim) >= data)
-    .map((a) => {
-      const horaInicial = minutos('00:00', a.horaInicio ?? inicio);
-      let horaFinal = a.horaFim ? minutos('00:00', a.horaFim) : fimTurno;
-      if (a.horaFim && horaFinal < horaInicial) horaFinal += 1_440;
-      return { inicio: Math.max(inicioTurno, horaInicial), fim: Math.min(fimTurno, horaFinal) };
-    })
-    .filter((a) => a.inicio < a.fim)
-    .sort((a, b) => a.inicio - b.inicio);
-  let total = 0, fimAnterior = inicioTurno;
-  for (const intervalo of intervalos) { const inicioEfetivo = Math.max(intervalo.inicio, fimAnterior); if (inicioEfetivo < intervalo.fim) total += intervalo.fim - inicioEfetivo; fimAnterior = Math.max(fimAnterior, intervalo.fim); }
-  return total;
+type PeriodoTrabalhado = { inicio: Date; minutos: number };
+
+function apurar(registros: Array<{ tipo: string; registradoEm: Date }>) {
+  const periodos: PeriodoTrabalhado[] = [];
+  let aberto: Date | undefined;
+  let anterior: string | undefined;
+  let inconsistente = false;
+  for (const { tipo, registradoEm } of registros) {
+    const valido = !anterior ? tipo === 'ENTRADA'
+      : anterior === 'PAUSA' ? tipo === 'RETORNO'
+      : anterior !== 'SAIDA' && (tipo === 'PAUSA' || tipo === 'SAIDA');
+    if (!valido) {
+      inconsistente = true;
+      break;
+    }
+    if (aberto) {
+      const duracao = Math.round((registradoEm.valueOf() - aberto.valueOf()) / 60_000);
+      if (duracao < 0) { inconsistente = true; break; }
+      periodos.push({ inicio: aberto, minutos: duracao });
+      aberto = undefined;
+    } else {
+      aberto = registradoEm;
+    }
+    anterior = tipo;
+  }
+  return {
+    minutos: periodos.reduce((total, p) => total + p.minutos, 0),
+    periodos,
+    pendente: inconsistente || (!!registros.length && anterior !== 'SAIDA'),
+  };
 }
-function apurar(registros: Array<{ tipo: string; registradoEm: Date }>) { let aberto: Date | undefined; let total = 0; for (const r of registros) { if (r.tipo === 'ENTRADA' || r.tipo === 'RETORNO') aberto = r.registradoEm; if ((r.tipo === 'PAUSA' || r.tipo === 'SAIDA') && aberto) { total += Math.max(0, Math.round((r.registradoEm.valueOf() - aberto.valueOf()) / 60_000)); aberto = undefined; } } return { minutos: total, pendente: !!aberto || !registros.some((r) => r.tipo === 'SAIDA') }; }
+
+const relogioCivil = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
+  hourCycle: 'h23', hour: '2-digit', minute: '2-digit',
+});
+
+function instanteLocal(instante: Date) {
+  const partes = relogioCivil.formatToParts(instante);
+  const valor = (tipo: Intl.DateTimeFormatPartTypes) => partes.find(p => p.type === tipo)!.value;
+  return { data: valor('year') + '-' + valor('month') + '-' + valor('day'), hora: valor('hour') + ':' + valor('minute') };
+}
+
+// Une as faixas aprovadas em minutos do turno e retira o que já foi trabalhado
+// ou estava reservado ao intervalo. Uma pausa flexível não tem faixa fixa.
+function calcularAbono(
+  atestados: AtestadoEspelho[], data: string, jornada: JornadaDia,
+  apuracao: ReturnType<typeof apurar>, previstos: number,
+) {
+  const faltante = previstos - apuracao.minutos;
+  if (!atestados.length || faltante <= 0) return 0;
+  const entrada = jornada.entradaPrevista!;
+  const inicio = minutos('00:00', entrada);
+  const duracao = minutos(entrada, jornada.saidaPrevista!);
+  const diaSeguinte = inicio + duracao > 1440 ? adicionarDias(data, 1) : null;
+  const cobertos = new Uint8Array(duracao);
+  const marcar = (de: number, ate: number, valor: number) => {
+    if (de < duracao && ate > 0) cobertos.fill(valor, Math.max(0, de), Math.min(duracao, ate));
+  };
+  for (const atestado of atestados) {
+    const de = dataCivil(atestado.inicio), ate = dataCivil(atestado.fim);
+    if (!atestado.horaInicio || !atestado.horaFim) {
+      if (de <= data && data <= ate) return faltante;
+      continue;
+    }
+    const min = minutos('00:00', atestado.horaInicio) - inicio;
+    const fim = min + minutos(atestado.horaInicio, atestado.horaFim);
+    if (de <= data && data <= ate) marcar(min, fim, 1);
+    if (diaSeguinte && de <= diaSeguinte && diaSeguinte <= ate) marcar(min + 1440, fim + 1440, 1);
+  }
+  if (jornada.intervaloInicio && jornada.intervaloFim && jornada.modalidadeIntervalo !== 'DURACAO_FLEXIVEL') {
+    const de = minutos(entrada, jornada.intervaloInicio);
+    marcar(de, de + minutos(jornada.intervaloInicio, jornada.intervaloFim), 0);
+  }
+  for (const periodo of apuracao.periodos) {
+    const local = instanteLocal(periodo.inicio);
+    const deslocamento = (dataUtc(local.data).valueOf() - dataUtc(data).valueOf()) / 60_000;
+    const de = deslocamento + minutos('00:00', local.hora) - inicio;
+    marcar(de, de + periodo.minutos, 0);
+  }
+  return Math.min(faltante, cobertos.reduce((total, minuto) => total + minuto, 0));
+}
+
 function agruparRegistros(registros: RegistroEspelho[]) {
   const porDia = new Map<string, RegistroEspelho[]>();
   for (const registro of registros) { const data = dataCivil(registro.dataOperacional); porDia.set(data, [...(porDia.get(data) ?? []), registro]); }
   return porDia;
 }
-function apurarDiaEspelho(data: string, porDia: Map<string, RegistroEspelho[]>, escalas: EscalaComDias[], atribuicoes: AtribuicaoComDias[], excecoes: ExcecaoEspelho[], atestados: AtestadoEspelho[], ausencias: AusenciaEspelho[], bancoHoras: BancoHorasEspelho[], hoje: string, vinculo?: VinculoPonto) {
+function apurarDiaEspelho(data: string, porDia: Map<string, RegistroEspelho[]>, escalas: EscalaComDias[], atribuicoes: AtribuicaoComDias[], excecoes: ExcecaoEspelho[], atestados: AtestadoEspelho[], ausencias: AusenciaEspelho[], bancoHoras: BancoHorasEspelho[], agora: ReturnType<typeof instanteLocal>, vinculo?: VinculoPonto) {
   const foraDoVinculo = foraDoPeriodo(data, vinculo);
   const batidas = porDia.get(data) ?? [];
   const atribuicoesVigentes = foraDoVinculo ? [] : atribuicoes.filter((item) => vigente([item], data));
@@ -234,10 +300,22 @@ function apurarDiaEspelho(data: string, porDia: Map<string, RegistroEspelho[]>, 
   const base = jornada?.dias.find((dia) => dia.diaSemana === weekday(data));
   const excecao = foraDoVinculo ? undefined : excecoes.find((item) => dataCivil(item.data) === data);
   const diaJornada = excecao ? { ...excecao, diaSemana: weekday(data), toleranciaMinutos: 0 } : base;
-  const minutosPrevistos = !diaJornada ? null : diaJornada.trabalha ? minutosPrevistosDaJornada(diaJornada) : 0, apuracao = apurar(batidas);
-  const pendente = batidas.length > 0 && apuracao.pendente;
-  const minutosAbonados = minutosPrevistos ? Math.min(Math.max(0, minutosPrevistos - apuracao.minutos), cobertura(atestados, data, diaJornada!.entradaPrevista!, diaJornada!.saidaPrevista!)) : 0;
-  const classificacao = ausencias.find((item) => dataCivil(item.data) === data) ?? null, lancamentos = bancoHoras.filter((item) => dataCivil(item.dataReferencia) === data);
+  const classificacao = ausencias.find(item => dataCivil(item.data) === data) ?? null;
+  const lancamentos = bancoHoras.filter(item => dataCivil(item.dataReferencia) === data);
+  const minutosPrevistos = !diaJornada ? null
+    : !diaJornada.trabalha || classificacao?.tipo === 'FOLGA' ? 0
+    : minutosPrevistosDaJornada(diaJornada);
+  const apuracao = apurar(batidas);
+  const minutosAbonados = minutosPrevistos && diaJornada
+    ? calcularAbono(atestados, data, diaJornada, apuracao, minutosPrevistos) : 0;
+  const overnight = !!diaJornada?.trabalha && diaJornada.saidaPrevista! < diaJornada.entradaPrevista!;
+  // Sem batidas, a diferença só entra após a saída prevista no horário de Brasília.
+  // Isso não grava falta nem cria lançamento no banco de horas.
+  const dataSaida = overnight ? adicionarDias(data, 1) : data;
+  const antesDaSaida = dataSaida > agora.data
+    || (dataSaida === agora.data && !!diaJornada?.saidaPrevista && agora.hora < diaJornada.saidaPrevista);
+  const aguardandoJornada = data > agora.data || (!batidas.length && !!minutosPrevistos && antesDaSaida);
+  const pendente = !foraDoVinculo && !aguardandoJornada && apuracao.pendente;
   const motivosConflito = [
     ...(atribuicoesVigentes.length > 1 ? ['ATRIBUICOES_SOBREPOSTAS'] : []),
     ...(atribuicoesVigentes.length > 1 && new Set(atribuicoesVigentes.map((item) => `${item.modeloId}:${item.modeloVersao}`)).size < atribuicoesVigentes.length ? ['ATRIBUICOES_DUPLICADAS'] : []),
@@ -246,8 +324,12 @@ function apurarDiaEspelho(data: string, porDia: Map<string, RegistroEspelho[]>, 
   ];
   // Metadado informativo do dia efetivo; não altera a apuração existente.
   const intervaloPrevistoMinutos = !classificacao && motivosConflito.length === 0 ? calcularIntervaloPrevistoMinutos(diaJornada) : null;
-  const minutosBancoHoras = lancamentos.reduce((total, item) => total + item.minutosDelta, 0), saldoBruto = minutosPrevistos === null ? null : apuracao.minutos + minutosAbonados - minutosPrevistos + minutosBancoHoras;
-  const naoEncerrado = data > hoje || (data === hoje && (batidas.length === 0 || pendente));
+  const minutosBancoHoras = lancamentos.reduce((total, item) => total + item.minutosDelta, 0);
+  const diferenca = minutosPrevistos === null ? null : apuracao.minutos + minutosAbonados - minutosPrevistos;
+  // A tolerância é da jornada. Um lançamento explícito não pode ser absorvido por ela.
+  const tolerancia = minutosPrevistos ? diaJornada?.toleranciaMinutos ?? 0 : 0;
+  const saldoOperacionalMinutos = pendente || aguardandoJornada || diferenca === null ? null
+    : (Math.abs(diferenca) <= tolerancia ? 0 : diferenca) + minutosBancoHoras;
   const jornadaEfetiva = diaJornada ? {
     trabalha: diaJornada.trabalha,
     entradaPrevista: diaJornada.entradaPrevista,
@@ -259,25 +341,58 @@ function apurarDiaEspelho(data: string, porDia: Map<string, RegistroEspelho[]>, 
     intervaloReferenciaMinutos: diaJornada.intervaloReferenciaMinutos ?? null,
     intervaloMaximoMinutos: diaJornada.intervaloMaximoMinutos ?? null,
   } : null;
-  return { data, foraDoVinculo, batidas, jornadaEfetiva, minutosPrevistos, intervaloPrevistoMinutos, modalidadeIntervalo: diaJornada?.modalidadeIntervalo ?? null, intervaloMinimoMinutos: diaJornada?.intervaloMinimoMinutos ?? null, intervaloReferenciaMinutos: diaJornada?.intervaloReferenciaMinutos ?? null, intervaloMaximoMinutos: diaJornada?.intervaloMaximoMinutos ?? null, minutosAbonados, minutosRealizados: apuracao.minutos, minutosBancoHoras, classificacao, lancamentos, pendente, excecao: !!excecao, overnight: !!diaJornada?.trabalha && diaJornada.saidaPrevista! < diaJornada.entradaPrevista!, vigencia: jornada ? { inicio: dataIso(jornada.vigenciaInicio), fim: jornada.vigenciaFim ? dataIso(jornada.vigenciaFim) : null } : null, fonteJornada: jornada?.fonteJornada ?? null, conflitos: { ativo: motivosConflito.length > 0, motivos: motivosConflito }, saldoOperacionalMinutos: pendente || naoEncerrado || saldoBruto === null ? null : Math.abs(saldoBruto) <= (diaJornada?.toleranciaMinutos ?? 0) ? 0 : saldoBruto };
+  return {
+    data, foraDoVinculo, batidas, jornadaEfetiva, minutosPrevistos, intervaloPrevistoMinutos,
+    modalidadeIntervalo: diaJornada?.modalidadeIntervalo ?? null,
+    intervaloMinimoMinutos: diaJornada?.intervaloMinimoMinutos ?? null,
+    intervaloReferenciaMinutos: diaJornada?.intervaloReferenciaMinutos ?? null,
+    intervaloMaximoMinutos: diaJornada?.intervaloMaximoMinutos ?? null,
+    minutosAbonados, minutosRealizados: apuracao.minutos, minutosBancoHoras,
+    classificacao, lancamentos, pendente, aguardandoJornada, excecao: !!excecao, overnight,
+    vigencia: jornada ? { inicio: dataIso(jornada.vigenciaInicio), fim: jornada.vigenciaFim ? dataIso(jornada.vigenciaFim) : null } : null,
+    fonteJornada: jornada?.fonteJornada ?? null,
+    conflitos: { ativo: motivosConflito.length > 0, motivos: motivosConflito },
+    saldoOperacionalMinutos,
+  };
 }
-function apurarSemanas(dias: Array<ReturnType<typeof apurarDiaEspelho>>, hoje: string) {
-  const semanas = new Map<string, typeof dias>();
-  for (const dia of dias) { const inicio = segunda(dia.data); semanas.set(inicio, [...(semanas.get(inicio) ?? []), dia]); }
+
+type DiaApurado = ReturnType<typeof apurarDiaEspelho>;
+
+function totalizar(dias: DiaApurado[]) {
+  // Mesmo recorte e mesmos saldos para as duas visões. Uma data vazia sem
+  // escala não invalida o período. Se houver movimento sem escala, não há saldo.
+  const considerados = dias.filter(dia => !dia.foraDoVinculo && !dia.aguardandoJornada && (
+    dia.minutosPrevistos !== null || dia.batidas.length || dia.lancamentos.length || dia.classificacao
+  ));
+  return {
+    minutosRealizados: considerados.reduce((total, d) => total + d.minutosRealizados, 0),
+    minutosAbonados: considerados.reduce((total, d) => total + d.minutosAbonados, 0),
+    minutosBancoHoras: considerados.reduce((total, d) => total + d.minutosBancoHoras, 0),
+    minutosPrevistos: somarNullable(considerados.map(d => d.minutosPrevistos)),
+    saldoOperacionalMinutos: somarNullable(considerados.map(d => d.saldoOperacionalMinutos)),
+    diasPendentes: considerados.filter(d => d.pendente).length,
+  };
+}
+
+function apurarSemanas(dias: DiaApurado[], hoje: string) {
+  const semanas = new Map<string, DiaApurado[]>();
+  for (const dia of dias) {
+    const inicio = segunda(dia.data);
+    semanas.set(inicio, [...(semanas.get(inicio) ?? []), dia]);
+  }
   return [...semanas.entries()].map(([inicio, diasSemana]) => {
     const fim = adicionarDias(inicio, 6);
-    // A semana é civil. Só a interseção com o vínculo participa da apuração.
-    const noVinculo = diasSemana.filter((dia) => !dia.foraDoVinculo);
-    const foraDoVinculo = noVinculo.length === 0;
-    const encerrados = noVinculo.filter((dia) => dia.data <= hoje);
-    const naoApuravel = foraDoVinculo || encerrados.some((dia) => dia.minutosPrevistos === null && (dia.batidas.length > 0 || dia.minutosAbonados > 0 || dia.minutosBancoHoras !== 0 || dia.classificacao));
-    const minutosPrevistos = naoApuravel ? null : encerrados.reduce((total, dia) => total + (dia.minutosPrevistos ?? 0), 0);
-    const minutosRealizados = encerrados.reduce((total, dia) => total + dia.minutosRealizados, 0);
-    const minutosAbonados = encerrados.reduce((total, dia) => total + dia.minutosAbonados, 0);
-    const minutosBancoHoras = noVinculo.reduce((total, dia) => total + dia.minutosBancoHoras, 0), pendente = !foraDoVinculo && (fim >= hoje || noVinculo.some((dia) => dia.pendente));
-    return { inicio, fim, foraDoVinculo, minutosPrevistos, minutosRealizados, minutosAbonados, minutosBancoHoras, pendente, saldoOperacionalMinutos: pendente || minutosPrevistos === null ? null : minutosRealizados + minutosAbonados - minutosPrevistos + minutosBancoHoras };
+    const foraDoVinculo = diasSemana.every(d => d.foraDoVinculo);
+    const totais = totalizar(diasSemana);
+    const turnoNaVirada = diasSemana.some(d => !d.foraDoVinculo && d.data < hoje && d.aguardandoJornada);
+    const pendente = !foraDoVinculo && (fim >= hoje || turnoNaVirada || totais.diasPendentes > 0);
+    return {
+      inicio, fim, foraDoVinculo, ...totais, pendente,
+      saldoOperacionalMinutos: pendente ? null : totais.saldoOperacionalMinutos,
+    };
   });
 }
+
 function somarNullable(valores: Array<number | null>) { return !valores.length || valores.some((valor) => valor === null) ? null : valores.reduce<number>((total, valor) => total + valor!, 0); }
 function segunda(data: string) { return adicionarDias(data, -((weekday(data) + 6) % 7)); }
 function domingo(data: string) { return adicionarDias(data, 6 - ((weekday(data) + 6) % 7)); }

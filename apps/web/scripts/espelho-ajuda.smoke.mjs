@@ -70,6 +70,25 @@ try {
       await dica.waitFor({ state: 'hidden' });
     }
     assert.equal(await tabela.locator('tbody').innerText(), antes);
+    const vazio = { ...dia, batidas: [], minutosRealizados: 0 };
+    respostas['/api/v1/collaborator/espelho-ponto'] = {
+      dias: [
+        { ...vazio, data: '2026-12-16', saldoOperacionalMinutos: -405 },
+        { ...vazio, data: '2026-12-17', classificacao: { tipo: 'FOLGA' }, minutosPrevistos: 0, saldoOperacionalMinutos: 0 },
+        { ...dia, data: '2026-12-18', batidas: [{ ...dia.batidas[0], registradoEm: '2026-12-18T21:51:00-03:00' }], pendente: true, saldoOperacionalMinutos: null, minutosRealizados: 0 },
+        { ...vazio, data: '2026-12-19', aguardandoJornada: true, saldoOperacionalMinutos: null },
+      ],
+      totais: { ...totais, minutosRealizados: 0, minutosPrevistos: 810, saldoOperacionalMinutos: null, diasPendentes: 1 },
+    };
+    await page.reload({ waitUntil: 'networkidle' });
+    const linhas = tabela.locator('tbody tr');
+    await tabela.getByText('SEM BATIDAS', { exact: true }).waitFor();
+    assert.match(await linhas.nth(0).innerText(), /-06:45\s+SEM BATIDAS/);
+    assert.match(await linhas.nth(1).innerText(), /00:00\s+FOLGA/);
+    assert.match(await linhas.nth(2).innerText(), /Pendente\s+BATIDAS INCOMPLETAS/);
+    assert.match(await linhas.nth(3).innerText(), /—\s+PREVISTO/);
+    assert.match(await page.getByLabel('Totais do mês').innerText(), /Saldo operacional:\s*Pendente/);
+    respostas['/api/v1/collaborator/espelho-ponto'] = { dias: [dia], totais };
     await page.close();
     console.log('Espelho de ponto OK', width, theme);
   }

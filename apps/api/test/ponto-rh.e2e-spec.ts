@@ -66,6 +66,7 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
 
   it('J1 jornada diurna completa: ENTRADA, PAUSA, RETORNO, SAIDA + sequência inválida + espelho + banco de horas', async () => {
     const { u, token } = await colaborador('Colab Diurno', A.id);
+    await put(adminA, '/admin/espelho-ponto/vinculo/' + u.id, { admissao: '2026-11-03', encerramento: null, versao: 0 }).expect(200);
     await rep.step('J1 diurna', 'ADMIN cria escala seg-sex 08-17, sáb/dom folga', async () => {
       const r = await post(adminA, '/admin/escalas-trabalho', { usuarioId: u.id, ...escalaSemana('2026-11-01') });
       expect(r.status).toBe(201);
@@ -347,7 +348,7 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
     await rep.step('J3 atestados', 'espelho: cada dia reflete folga/falta/abono; totais conferem', async () => {
       const r = await get(token, '/collaborator/espelho-ponto?competencia=2026-11');
       const d = (data: string) => r.body.dias.find((x: any) => x.data === data);
-      expect(d('2026-11-04')).toMatchObject({ classificacao: expect.objectContaining({ tipo: 'FOLGA' }), minutosPrevistos: 540, saldoOperacionalMinutos: -540 });
+      expect(d('2026-11-04')).toMatchObject({ classificacao: expect.objectContaining({ tipo: 'FOLGA' }), minutosPrevistos: 0, saldoOperacionalMinutos: 0 });
       expect(d('2026-11-05')).toMatchObject({ minutosAbonados: 240, saldoOperacionalMinutos: -300 });
       expect(d('2026-11-06')).toMatchObject({ classificacao: expect.objectContaining({ tipo: 'FALTA' }), saldoOperacionalMinutos: -540 });
       expect(d('2026-11-08')).toMatchObject({ minutosPrevistos: 0 }); // domingo: folga da escala
@@ -355,8 +356,8 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
       expect(d('2026-11-10')).toMatchObject({ minutosAbonados: 540, saldoOperacionalMinutos: 0 });
       expect(d('2026-11-11')).toMatchObject({ minutosAbonados: 0, saldoOperacionalMinutos: -540 }); // rejeitado
       expect(d('2026-11-12')).toMatchObject({ minutosAbonados: 0, saldoOperacionalMinutos: -540 }); // pendente
-      expect(r.body.totais).toMatchObject({ minutosAbonados: 1320, minutosPrevistos: 2700, saldoOperacionalMinutos: -1380, diasPendentes: 0 });
-      return { http: r.status, efeito: 'abonado 1320, previsto 2700, saldo -1380 (calculado a mão)' };
+      expect(r.body.totais).toMatchObject({ minutosAbonados: 1320, minutosPrevistos: 4860, saldoOperacionalMinutos: -3540, diasPendentes: 0 });
+      return { http: r.status, efeito: '9 jornadas de 540 minutos, 1320 abonados, saldo -3540' };
     });
   });
 
@@ -505,14 +506,16 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
     const externo = await colaborador('RH Espelho Externo', B.id);
     await post(adminRh, '/admin/escalas-trabalho', { usuarioId: primeiro.u.id, ...escalaSemana('2026-10-01', '18:00', '02:00', []) }).expect(201);
     await post(adminRh, '/admin/escalas-trabalho', { usuarioId: segundo.u.id, ...escalaSemana('2026-10-01') }).expect(201);
+    // Cada batida avança o relógio do teste. A consulta deve ocorrer após a saída de 01/11.
+    await batida(segundo.token, '2026-10-30T11:00:00Z', { tipo: 'ENTRADA' }).expect(201);
     await batida(primeiro.token, '2026-10-31T21:00:00Z', { tipo: 'ENTRADA' }).expect(201);
     await batida(primeiro.token, '2026-11-01T05:00:00Z', { tipo: 'SAIDA' }).expect(201);
-    await batida(segundo.token, '2026-10-30T11:00:00Z', { tipo: 'ENTRADA' }).expect(201);
     const antes = await prisma.registroPonto.count({ where: { restauranteId: rh.id } });
 
     const individual = await get(adminRh, `/admin/espelho-ponto?competencia=2026-10&usuarioId=${primeiro.u.id}`);
     expect(individual.status).toBe(200);
     expect(individual.body.dias.find((x: any) => x.data === '2026-10-31')).toMatchObject({ minutosRealizados: 480, pendente: false });
+    expect(individual.body.totais).toMatchObject({ minutosPrevistos: 31 * 480, minutosRealizados: 480, saldoOperacionalMinutos: -30 * 480 });
     expect((await get(superT, `/admin/espelho-ponto?restauranteId=${rh.id}&competencia=2026-10&usuarioId=${primeiro.u.id}`)).status).toBe(200);
     expect((await get(primeiro.token, `/admin/espelho-ponto?competencia=2026-10&usuarioId=${primeiro.u.id}`)).status).toBe(403);
     expect((await get(adminRh, `/admin/espelho-ponto?competencia=2026-10&usuarioId=${externo.u.id}`)).status).toBe(404);
@@ -521,8 +524,8 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
     expect(resumo.status).toBe(200);
     expect(resumo.body).toMatchObject({ competencia: '2026-10', totalColaboradores: 2, totalPendentes: 1 });
     expect(resumo.body.colaboradores).toEqual(expect.arrayContaining([
-      expect.objectContaining({ usuarioId: primeiro.u.id, nome: primeiro.u.nome, pendente: false, minutosRealizados: 480 }),
-      expect.objectContaining({ usuarioId: segundo.u.id, nome: segundo.u.nome, pendente: true }),
+      expect.objectContaining({ usuarioId: primeiro.u.id, nome: primeiro.u.nome, pendente: false, ...individual.body.totais }),
+      expect.objectContaining({ usuarioId: segundo.u.id, nome: segundo.u.nome, pendente: true, diasPendentes: 1, saldoOperacionalMinutos: null }),
     ]));
     expect(resumo.body.colaboradores.some((x: any) => x.usuarioId === externo.u.id)).toBe(false);
     expect(await prisma.registroPonto.count({ where: { restauranteId: rh.id } })).toBe(antes);
@@ -813,4 +816,62 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
     expect(await prisma.vinculoPonto.count({ where: { usuarioId: u.id } })).toBe(1);
   });
 
+
+  it('B2 concilia a semana e o mês do RH e do colaborador sem registrar falta ou ajuste', async () => {
+    const { u, token } = await colaborador('B2 Conciliação', A.id);
+    await post(adminA, '/admin/escalas-trabalho', {
+      usuarioId: u.id, ...escalaSemana('2026-11-01', '08:00', '16:00'),
+    }).expect(201);
+    await put(adminA, '/admin/espelho-ponto/vinculo/' + u.id, {
+      admissao: '2026-11-02', encerramento: '2026-11-06', versao: 0,
+    }).expect(200);
+
+    const classificar = (data: string, tipo: 'FOLGA' | 'FALTA') =>
+      post(adminA, '/admin/ausencias/classificar', { usuarioId: u.id, data, tipo }).expect(201);
+    await classificar('2026-11-03', 'FOLGA');
+    for (const dados of [
+      { inicio: '2026-11-04', fim: '2026-11-04' },
+      { inicio: '2026-11-05', fim: '2026-11-05', horaInicio: '10:00', horaFim: '16:00' },
+    ]) {
+      const r = await post(adminA, '/admin/atestados', { usuarioId: u.id, ...dados, motivo: 'Consulta' }).expect(201);
+      await put(adminA, '/admin/atestados/' + r.body.id + '/decidir', { situacao: 'APROVADO' }).expect(200);
+    }
+    await batida(token, '2026-11-02T11:00:00Z', { tipo: 'ENTRADA' }).expect(201);
+    await batida(token, '2026-11-02T19:00:00Z', { tipo: 'SAIDA' }).expect(201);
+    await batida(token, '2026-11-05T11:00:00Z', { tipo: 'ENTRADA' }).expect(201);
+    await batida(token, '2026-11-05T15:00:00Z', { tipo: 'SAIDA' }).expect(201);
+    const registros = await dbBatidas(u.id);
+    const espelho = async () => (await get(token, '/collaborator/espelho-ponto?competencia=2026-11').expect(200)).body;
+    mover('2026-11-06T18:59:59Z');
+    const antes = await espelho();
+    expect(antes.dias[5]).toMatchObject({ aguardandoJornada: true, saldoOperacionalMinutos: null });
+    expect(antes.totais).toMatchObject({ minutosPrevistos: 1440, saldoOperacionalMinutos: 0 });
+    mover('2026-11-06T19:00:00Z');
+    const noFim = await espelho();
+    expect(noFim.dias[5]).toMatchObject({ classificacao: null, pendente: false, saldoOperacionalMinutos: -480 });
+    expect(noFim.semanas[1]).toMatchObject({ pendente: true, saldoOperacionalMinutos: null });
+    mover('2026-11-09T12:00:00Z');
+    const conferir = async (minutosPrevistos: number, saldoOperacionalMinutos: number) => {
+      const proprio = await espelho();
+      const banco = (await get(token, '/collaborator/banco-horas?competencia=2026-11').expect(200)).body;
+      const rh = (await get(adminA, '/admin/espelho-ponto?competencia=2026-11&usuarioId=' + u.id).expect(200)).body;
+      const resumo = (await get(adminA, '/admin/espelho-ponto/resumo?competencia=2026-11').expect(200)).body;
+      const esperado = { minutosPrevistos, minutosRealizados: 720, minutosAbonados: 720, minutosBancoHoras: 0, saldoOperacionalMinutos, diasPendentes: 0 };
+      expect(proprio.dias[4]).toMatchObject({ minutosRealizados: 240, minutosAbonados: 240, saldoOperacionalMinutos: 0 });
+      expect(proprio.totais).toMatchObject(esperado);
+      expect(rh.totais).toEqual(proprio.totais);
+      expect(banco.semanas[1]).toMatchObject({ ...esperado, pendente: false });
+      expect(resumo.colaboradores).toContainEqual(expect.objectContaining({ usuarioId: u.id, ...esperado }));
+    };
+    await conferir(1920, -480);
+    const where = { usuarioId: u.id };
+    expect(await prisma.classificacaoAusencia.count({ where })).toBe(1);
+    expect(await prisma.notificacao.count({ where: { ...where, tipo: 'CLASSIFICACAO_FALTA' } })).toBe(0);
+    await classificar('2026-11-06', 'FALTA');
+    await conferir(1920, -480);
+    await classificar('2026-11-06', 'FOLGA');
+    await conferir(1440, 0);
+    expect(await dbBatidas(u.id)).toEqual(registros);
+    expect(await prisma.lancamentoBancoHoras.count({ where })).toBe(0);
+  });
 });

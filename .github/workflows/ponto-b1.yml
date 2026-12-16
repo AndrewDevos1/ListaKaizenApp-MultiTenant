@@ -1,11 +1,11 @@
-name: Ponto B1
+name: Ponto B1 e B2
 on:
   push:
-    branches: [feat/ponto-b1-vigencia]
+    branches: [feat/ponto-b1-vigencia, feat/ponto-b2-apuracao]
 permissions:
   contents: read
 concurrency:
-  group: ponto-b1
+  group: ponto-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   ponto:
