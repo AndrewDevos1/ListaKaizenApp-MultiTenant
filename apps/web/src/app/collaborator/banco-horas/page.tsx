@@ -7,7 +7,7 @@ import api from '@/lib/api';
 import { dataBR } from '@/lib/formatar';
 
 type Lancamento = { id: number; tipo: string; minutosDelta: number; dataReferencia: string; motivo: string };
-type Semana = { inicio: string; fim: string; minutosPrevistos: number; minutosRealizados: number; minutosAbonados: number; minutosBancoHoras: number; saldoOperacionalMinutos: number | null };
+type Semana = { inicio: string; fim: string; foraDoVinculo?: boolean; pendente?: boolean; minutosPrevistos: number | null; minutosRealizados: number; minutosAbonados: number; minutosBancoHoras: number; saldoOperacionalMinutos: number | null };
 type Resposta = { competencia: string; lancamentos: Lancamento[]; minutosMes: number; minutosTotalLancado: number; semanas?: Semana[] };
 
 const horas = (v: number) => `${v < 0 ? '-' : '+'}${String(Math.floor(Math.abs(v) / 60)).padStart(2, '0')}:${String(Math.abs(v) % 60).padStart(2, '0')}`;
@@ -49,9 +49,21 @@ export default function BancoHorasColaboradorPage() {
               <span>Total lançado (todos os meses): <strong>{horas(dados.minutosTotalLancado)}</strong></span>
             </div>
             {!!dados.semanas?.length && <Table responsive hover size="sm" className="mb-4">
-              <caption>Apuração semanal, segunda a domingo; jornada contratual vigente na segunda-feira.</caption>
+              <caption>De segunda a domingo, conforme a jornada vigente em cada dia do vínculo.</caption>
               <thead><tr><th>Semana</th><th>Previsto</th><th>Realizado</th><th>Abono</th><th>Saldo</th></tr></thead>
-              <tbody>{dados.semanas.map((semana) => <tr key={semana.inicio}><td>{dataBR(semana.inicio)} – {dataBR(semana.fim)}</td><td>{horas(semana.minutosPrevistos)}</td><td>{horas(semana.minutosRealizados)}</td><td>{horas(semana.minutosAbonados)}</td><td>{semana.saldoOperacionalMinutos === null ? 'Pendente' : horas(semana.saldoOperacionalMinutos)}</td></tr>)}</tbody>
+              <tbody>
+                {dados.semanas.map((semana) => (
+                  <tr key={semana.inicio}>
+                    <td>{dataBR(semana.inicio)} – {dataBR(semana.fim)}</td>
+                    <td>{semana.minutosPrevistos === null ? '—' : horas(semana.minutosPrevistos)}</td>
+                    <td>{horas(semana.minutosRealizados)}</td>
+                    <td>{horas(semana.minutosAbonados)}</td>
+                    <td>{semana.foraDoVinculo ? 'Fora do vínculo'
+                      : semana.saldoOperacionalMinutos !== null ? horas(semana.saldoOperacionalMinutos)
+                      : semana.pendente === false ? 'Não apurável' : 'Pendente'}</td>
+                  </tr>
+                ))}
+              </tbody>
             </Table>}
             <Table responsive hover size="sm">
               <thead><tr><th>Data</th><th className="d-none d-sm-table-cell">Tipo</th><th>Saldo</th><th>Motivo</th></tr></thead>

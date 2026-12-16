@@ -248,7 +248,7 @@ describe('Contrato da jornada efetiva', () => {
   it('expõe snapshot, exceção, folga e ausência sem misturar referências', async () => {
     const base = { trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00', modalidadeIntervalo: 'DURACAO_FLEXIVEL', intervaloInicio: null, intervaloFim: null, intervaloMinimoMinutos: 30, intervaloReferenciaMinutos: 45, intervaloMaximoMinutos: 60 };
     const excecao = { ...base, entradaPrevista: '09:00', intervaloMinimoMinutos: 15, intervaloReferenciaMinutos: 20, intervaloMaximoMinutos: 25 };
-    const prisma = Object.fromEntries(['registroPonto', 'escalaTrabalho', 'atribuicaoJornada', 'jornadaExcecao', 'atestado', 'classificacaoAusencia', 'lancamentoBancoHoras'].map(key => [key, { findMany: jest.fn().mockResolvedValue([]) }])) as any;
+    const prisma = Object.fromEntries(['registroPonto', 'escalaTrabalho', 'atribuicaoJornada', 'jornadaExcecao', 'atestado', 'classificacaoAusencia', 'lancamentoBancoHoras', 'vinculoPonto'].map(key => [key, { findMany: jest.fn().mockResolvedValue([]) }])) as any;
     prisma.atribuicaoJornada.findMany.mockResolvedValue([{ usuarioId: 7, modeloId: 1, modeloVersao: 2, vigenciaInicio: new Date('2026-12-01'), vigenciaFim: null, dias: [{ ...base, diaSemana: 0 }, { ...base, diaSemana: 1, trabalha: false }] }]);
     prisma.jornadaExcecao.findMany.mockResolvedValue([{ ...excecao, usuarioId: 7, data: new Date('2026-12-13') }]);
     const service = new EspelhoService(prisma);

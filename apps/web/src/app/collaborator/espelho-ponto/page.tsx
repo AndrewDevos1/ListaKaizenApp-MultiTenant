@@ -12,6 +12,7 @@ import styles from './EspelhoPonto.module.css';
 type Batida = { id: number; tipo: 'ENTRADA' | 'PAUSA' | 'RETORNO' | 'SAIDA'; registradoEm: string };
 type Lancamento = { tipo: string; minutosDelta: number; motivo: string };
 type Dia = {
+  foraDoVinculo?: boolean;
   data: string;
   batidas: Batida[];
   minutosPrevistos: number | null;
@@ -148,7 +149,7 @@ export default function EspelhoPontoPage() {
                       </div>
                     ) : '—'}
                   </td>
-                  <td>{dia.minutosPrevistos === null ? 'Sem referência' : horas(dia.minutosPrevistos)}</td>
+                  <td>{dia.foraDoVinculo ? 'Fora do vínculo' : dia.minutosPrevistos === null ? 'Sem referência' : horas(dia.minutosPrevistos)}</td>
                   <td>{horas(dia.minutosRealizados)}</td>
                   <td>{horas(dia.minutosAbonados)}</td>
                   <td>{horas(dia.minutosBancoHoras)}</td>
