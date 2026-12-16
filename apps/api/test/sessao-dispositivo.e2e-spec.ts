@@ -66,6 +66,17 @@ describeDb('Sessões por aparelho #7', () => {
     await get(c, 401);
   });
 
+  it('guarda a preferência após a saída só para a mesma pessoa e aparelho', async () => {
+    const first = await login(col);
+    const device = (first.headers['set-cookie'] as unknown as string[]).find(v => v.startsWith('kaizen-aparelho='))!.split(';')[0];
+    await set(first.body.accessToken, 'pessoal', 95);
+    await out(first.body.accessToken);
+    const enter = (u: Usuario) => api(app).post(root + '/login').set('Cookie', device).send({ email: u.email, senha: SENHA }).expect(201);
+    expect((await enter(outro)).body.sessao.minutos).toBe(0);
+    expect((await enter(col)).body.sessao.minutos).toBe(95);
+    expect((await login(col)).body.sessao.minutos).toBe(0);
+  });
+
   it('avisa os dois aparelhos, cancela se o novo sair, bloqueia o antigo no segundo 60 e não o ressuscita', async () => {
     const a = (await login(col)).body;
     at(1000);
@@ -115,7 +126,7 @@ describeDb('Sessões por aparelho #7', () => {
   it('renova após expiração só com cookie correto, gira o segredo e respeita bloqueio e troca de senha', async () => {
     const initial = await login(col);
     const token = initial.body.accessToken;
-    const cookie = initial.headers['set-cookie'][0];
+    const cookie = (initial.headers['set-cookie'] as unknown as string[]).find(v => v.startsWith('kaizen-renovar-'))!;
     expect(cookie).toMatch(/HttpOnly/);
     expect(initial.text).not.toContain('renovacaoHash');
     const renew = (key: string, code: number) => api(app).post(path + '/renovar').set(bearer(token)).set('Cookie', key.split(';')[0]).expect(code);
@@ -140,7 +151,7 @@ describeDb('Sessões por aparelho #7', () => {
       .send({ targetUserId: col.id, restauranteId: col.restauranteId }).expect(201);
     const imp = startImpersonation.body.accessToken;
     await set(imp, 'pessoal', 0, 403);
-    await api(app).post(path + '/renovar').set(bearer(imp)).set('Cookie', o.headers['set-cookie'][0].split(';')[0]).expect(401);
+    await api(app).post(path + '/renovar').set(bearer(imp)).set('Cookie', (o.headers['set-cookie'] as unknown as string[]).find(v => v.startsWith('kaizen-renovar-'))!.split(';')[0]).expect(401);
     at(900000);
     await api(app).get(root + '/profile').set(bearer(imp)).expect(401);
   });

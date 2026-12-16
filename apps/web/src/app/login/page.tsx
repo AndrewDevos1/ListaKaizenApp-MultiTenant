@@ -132,12 +132,12 @@ export default function LoginPage() {
           <label htmlFor="tipoSessao" className="small fw-semibold text-dark">Sessão neste dispositivo</label>
           <select id="tipoSessao" className="form-select form-select-sm bg-white text-dark" value={sessao}
             onChange={event => setSessao(event.target.value)} aria-describedby="ajudaSessao">
-            <option value="padrao">Usar padrão da conta</option>
-            <option value="nunca">Manter conectado neste dispositivo · Nunca sair por inatividade</option>
+            <option value="padrao">Usar minha preferência ou o padrão</option>
+            <option value="nunca">Nunca sair · Manter conectado neste dispositivo</option>
             <option value="curta">Aparelho compartilhado · Sair após 15 min</option>
           </select>
           <small id="ajudaSessao" className="d-block text-secondary mb-3 mt-1">
-            Use “Manter conectado” só no seu aparelho. Ajuste o tempo em Configurações → Sessão.
+            O padrão inicial mantém você conectado. Em aparelho compartilhado, escolha 15 minutos.
           </small>
 
           <button

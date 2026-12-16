@@ -13,6 +13,13 @@ function unitFor(minutes: number) {
   return units.find(unit => minutes % unit.size === 0)!;
 }
 
+function showDuration(minutes: number) {
+  if (minutes === 0) return 'Nunca sair por inatividade';
+  const { size, name } = unitFor(minutes);
+  const n = minutes / size;
+  return `Sair após ${n} ${n === 1 ? name.slice(0, -1) : name} de inatividade`;
+}
+
 function Policy({ scope, value, save }: { scope: Scope; value: number | null; save: (min: number | null) => Promise<void> }) {
   const [mode, setMode] = useState(value === null ? 'padrao' : value === 0 ? 'nunca' : 'tempo');
   const [size, setSize] = useState(unitFor(value || 60).size);
@@ -92,7 +99,7 @@ export default function SessionSettings() {
   }
   return <section className="card p-3 m-3" aria-labelledby="titulo-sessao">
     <h2 id="titulo-sessao" className="h5">Sessão</h2>
-    <p className="mb-1">Regra ativa · <strong>{info.minutos ? `Sair após ${info.minutos} min de inatividade` : 'Nunca sair por inatividade'}</strong> ({info.origem})</p>
+    <p className="mb-1">Regra ativa · <strong>{showDuration(info.minutos)}</strong> ({info.origem})</p>
     <small>Use a conexão contínua apenas em aparelho pessoal. Em outro aparelho, um novo login encerra o anterior em 1 minuto.</small>
     {scopes.map(scope => <Policy key={`${scope}-${info[scope]}`} scope={scope} value={info[scope]} save={v => save(scope, v)} />)}
     {message && <p className="mt-2" role="status">{message}</p>}

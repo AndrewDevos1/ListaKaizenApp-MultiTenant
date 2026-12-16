@@ -40,7 +40,18 @@ export async function verificarNavegador(db: PrismaClient, user: Usuario, other:
   try {
     const first = mobile.pages()[0];
     const id = await enter(first, user, config);
-    await first.locator('#pessoal').waitFor();
+    const preference = first.locator('#pessoal');
+    await preference.waitFor();
+    await preference.selectOption('tempo');
+    await first.getByLabel('Unidade · Neste dispositivo').selectOption('1440');
+    await first.getByLabel('Duração · Neste dispositivo').fill('30');
+    await first.getByRole('button', { name: 'Salvar', exact: true }).click();
+    await first.getByText('Preferência salva.').waitFor();
+    expect((await db.sessaoAcesso.findUniqueOrThrow({ where: { id } })).minutos).toBe(43200);
+    await preference.selectOption('nunca');
+    const saved = first.waitForResponse(r => r.url().endsWith('/auth/sessao') && r.request().method() === 'PUT');
+    await first.getByRole('button', { name: 'Salvar', exact: true }).click();
+    expect((await (await saved).json()).minutos).toBe(0);
     await first.waitForFunction(async () => (await navigator.serviceWorker.getRegistration())?.active?.state === 'activated');
     await mobile.close();
     mobile = await start();
@@ -95,9 +106,15 @@ export async function verificarNavegador(db: PrismaClient, user: Usuario, other:
     await p.locator(input).waitFor();
     expect(await p.locator(input).inputValue()).toBe('4');
     await p.waitForFunction(() => document.activeElement?.getAttribute('data-estoque-input') === 'true');
+    await db.listaItemRef.updateMany({ where: { listaId: list.id }, data: { quantidadeAtual: 2 } });
+    await p.reload({ waitUntil: 'networkidle' });
+    await p.getByText(/O estoque mudou/).waitFor();
+    expect(await p.getByRole('button', { name: 'Submeter Lista' }).isDisabled()).toBe(true);
+    await p.locator(input).fill('5');
+    expect(await p.getByRole('button', { name: 'Submeter Lista' }).isEnabled()).toBe(true);
     await enter(p, other, path);
     await p.locator(input).waitFor();
-    expect(await p.locator(input).inputValue()).toBe('0');
+    expect(await p.locator(input).inputValue()).toBe('2');
     expect(await db.submissao.count({ where: { listaId: list.id } })).toBe(0);
     console.log('PASS avisos nos dois aparelhos, cancelamento, substituição, retorno, foco e isolamento do rascunho');
 

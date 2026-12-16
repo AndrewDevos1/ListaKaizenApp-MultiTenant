@@ -83,6 +83,10 @@ function device(agent: string) {
   const browser = ['Edg', 'Firefox', 'Chrome', 'Safari'].find(x => agent.includes(x + '/'));
   return [browser === 'Edg' ? 'Edge' : browser, os].filter(Boolean).join(' · ') || 'Outro dispositivo';
 }
+function readCookie(req: Request | undefined, name: string) {
+  const value = req?.headers.cookie?.split(/;\s*/).find(c => c.startsWith(name + '='))?.slice(name.length + 1);
+  return value && /^[a-f0-9]{64}$/.test(value) ? value : null;
+}
 const cookieName = (id: string) => `kaizen-renovar-${id}`;
 const options = (res: Response) => ({
   httpOnly: true, path: '/api/v1/auth', sameSite: 'lax' as const,
@@ -97,12 +101,27 @@ export class Sessions {
 
   async open(user: Usuario, minutos: number | null, res?: Response) {
     const secret = randomBytes(32).toString('hex');
+    // Identificador local de preferência. Nunca autentica ou renova o acesso.
+    const deviceKey = readCookie(res?.req, 'kaizen-aparelho') ?? randomBytes(32).toString('hex');
+    const aparelhoHash = digest(deviceKey);
+    const previous = await this.db.sessaoAcesso.findFirst({
+      where: { usuarioId: user.id, restauranteId: user.restauranteId, aparelhoHash },
+      orderBy: { ordem: 'desc' }, select: { minutos: true, id: true },
+    });
     const row = await this.db.sessaoAcesso.create({ data: {
       usuarioId: user.id, role: user.role, restauranteId: user.restauranteId, credentialVersion: user.credentialVersion,
-      criadaEm: new Date(), minutos, dispositivo: device(res?.req.headers['user-agent'] ?? ''), ultimaAtividade: new Date(),
+      criadaEm: new Date(), aparelhoHash, minutos: minutos ?? previous?.minutos ?? null,
+      dispositivo: device(res?.req.headers['user-agent'] ?? ''), ultimaAtividade: new Date(),
       expiraEm: new Date(Date.now() + lifetime), renovacaoHash: digest(secret),
     } });
+    if (previous) {
+      await this.db.sessaoAcesso.updateMany({
+        where: { id: previous.id, usuarioId: user.id, revogadaEm: null }, data: { revogadaEm: new Date() },
+      });
+      if (res) clearRenewal(res, previous.id);
+    }
     const sessao = await sessionInfo(this.db, row.id, user);
+    if (res) res.cookie('kaizen-aparelho', deviceKey, { ...options(res), maxAge: lifetime });
     if (res) res.cookie(cookieName(row.id), secret, { ...options(res), maxAge: lifetime });
     return sessao;
   }
@@ -115,8 +134,7 @@ export class Sessions {
     try { payload = this.jwt.verify(token, { ignoreExpiration: true }); }
     catch { throw new UnauthorizedException(); }
     if (!payload.sid || payload.impersonationSessionId) throw new UnauthorizedException();
-    const name = cookieName(payload.sid) + '=';
-    const secret = req.headers.cookie?.split(/;\s*/).find(c => c.startsWith(name))?.slice(name.length);
+    const secret = readCookie(req, cookieName(payload.sid));
     if (!secret) throw new UnauthorizedException();
     const user = await verify(payload);
     const next = randomBytes(32).toString('hex');

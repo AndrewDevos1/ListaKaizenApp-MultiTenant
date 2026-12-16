@@ -12,6 +12,7 @@ CREATE TABLE "SessaoAcesso" (
   "credentialVersion" INTEGER NOT NULL,
   "role" "UserRole" NOT NULL,
   "dispositivo" TEXT NOT NULL,
+  "aparelhoHash" TEXT,
   "minutos" INTEGER CHECK ("minutos" = 0 OR "minutos" BETWEEN 15 AND 43200),
   "ultimaAtividade" TIMESTAMP(3) NOT NULL,
   "expiraEm" TIMESTAMP(3) NOT NULL,

@@ -33,9 +33,10 @@ function harness(persistent, search = '') {
   selected.setItem('accessToken', 'synthetic-operator');
   selected.setItem('user', JSON.stringify(operator));
   const window = { location: { href: '/admin/restaurantes', search } };
-  const state = { failure: false, user: null, invalidations: 0, pushCleanups: [], cleanupSuccess: true, profileResolvers: [] };
+  const state = { loginAttempts: 0, failure: false, user: null, invalidations: 0, pushCleanups: [], cleanupSuccess: true, profileResolvers: [] };
   const effects = [];
   const api = { get: () => new Promise(resolve => state.profileResolvers.push(resolve)), post: async url => {
+    if (url.endsWith('/login')) state.loginAttempts++;
     if (state.failure) throw new Error('network failure');
     return { data: url.endsWith('/login')
       ? { accessToken: 'synthetic-B', user: { id: 8, role: 'COLLABORATOR', restauranteId: 808 } }
@@ -162,6 +163,7 @@ test('login and impersonation fail closed when browser cleanup is not confirmed'
   const h = harness(false);
   h.state.cleanupSuccess = false;
   await assert.rejects(h.actions.login('synthetic@example.test', 'synthetic-password'), /Não foi possível desativar/);
+  assert.equal(h.state.loginAttempts, 0);
   assert.equal(h.selected.getItem('accessToken'), 'synthetic-operator');
   assert.equal(JSON.parse(h.selected.getItem('user')).id, 1);
   await assert.rejects(h.actions.impersonate(2, 202), /Não foi possível desativar/);
@@ -252,4 +254,24 @@ test('an unauthenticated request returning late 401 cannot clear an authenticate
   await assert.rejects(reject({ response: { status: 401 }, config: { headers: {} } }));
   assert.equal(localStorage.getItem('accessToken'), 'synthetic-B');
   assert.equal(cleanups, 0);
+});
+
+test('aba personificada e contagem em andamento não escrevem pela conta aberta em outra aba', () => {
+  const localStorage = storage();
+  const sessionStorage = storage({ accessToken: 'personificada' });
+  const window = { location: { search: '' } };
+  let dispatch;
+  const client = { interceptors: { request: { use(fn) { dispatch = fn; } }, response: { use() {} } } };
+  const auth = load('lib/api.ts', { axios: { create: () => client }, './impersonation-context': load('lib/impersonation-context.ts'), './push-subscription': pushModule },
+    { localStorage, sessionStorage, window, process: { env: {} } });
+  auth.bindIdentity();
+  localStorage.setItem('sessao', JSON.stringify({ id: 'sessao-1' }));
+  localStorage.setItem('accessToken', 'outra-conta');
+  const send = () => dispatch({ headers: {}, url: '/v1/collaborator/listas/1/submeter', method: 'POST' });
+  assert.throws(send, /conta mudou/);
+  auth.bindIdentity();
+  localStorage.setItem('accessToken', 'mesma-sessao-renovada');
+  assert.equal(send().headers.Authorization, 'Bearer mesma-sessao-renovada');
+  localStorage.setItem('sessao', JSON.stringify({ id: 'sessao-2' }));
+  assert.throws(send, /conta mudou/);
 });

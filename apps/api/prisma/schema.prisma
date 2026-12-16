@@ -254,6 +254,7 @@ model SessaoAcesso {
   credentialVersion Int
   role UserRole
   dispositivo String
+  aparelhoHash String?
   minutos Int?
   ultimaAtividade DateTime
   expiraEm DateTime
