@@ -15,10 +15,9 @@ export default function SessionMonitor() {
   const [state, setState] = useState<{ aviso: Sessao['aviso']; troca: number; inativo: number; offline: boolean }>();
   const [continueSession, setContinue] = useState<() => void>();
 
-  const enabled = Boolean(user && !user.impersonating);
+  const id = user && !user.impersonating && typeof window !== 'undefined' ? currentSession()?.id : null;
   useEffect(() => {
-    const id = currentSession()?.id;
-    if (!id || !enabled) { setState(undefined); return; }
+    if (!id) { setState(undefined); return; }
     let busy = false, stopped = false, offline = false, dirty = false;
     let checkAt = 0, sendAt = 0;
 
@@ -60,7 +59,15 @@ export default function SessionMonitor() {
       dirty = true;
       if (Date.now() >= sendAt) tick();
     }
-    function check() { checkAt = 0; tick(); }
+    function check() {
+      if (currentSession()?.id !== id) {
+        window.dispatchEvent(new Event('kaizen-guardar'));
+        window.location.replace('/');
+        return;
+      }
+      checkAt = 0;
+      tick();
+    }
     function storage(event: StorageEvent) {
       if (event.key !== 'sessao' && event.key !== 'accessToken' && event.key !== null) return;
       if (currentSession()?.id !== id) {
@@ -72,6 +79,7 @@ export default function SessionMonitor() {
     events.forEach(name => document.addEventListener(name, activity, { capture: true, passive: true }));
     document.addEventListener('visibilitychange', check);
     window.addEventListener('online', check);
+    window.addEventListener('pageshow', check);
     window.addEventListener('storage', storage);
     window.addEventListener('kaizen-sessao', tick);
     const timer = window.setInterval(tick, 1000);
@@ -83,10 +91,11 @@ export default function SessionMonitor() {
       events.forEach(name => document.removeEventListener(name, activity, true));
       window.removeEventListener('storage', storage);
       window.removeEventListener('online', check);
+      window.removeEventListener('pageshow', check);
       window.removeEventListener('kaizen-sessao', tick);
       document.removeEventListener('visibilitychange', check);
     };
-  }, [user?.id, enabled]);
+  }, [id]);
 
   if (!state || !user) return null;
   const { aviso, troca, inativo, offline } = state;

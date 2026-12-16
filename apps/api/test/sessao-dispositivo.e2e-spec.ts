@@ -60,10 +60,13 @@ describeDb('Sessões por aparelho #7', () => {
   it('trocar o padrão para Nunca não reabre uma sessão que expirou com o app fechado', async () => {
     const o = (await login(op, { manterConectado: true })).body.accessToken;
     await set(o, 'global', 15);
+    const anterior = (await login(col, { manterConectado: true })).body.accessToken;
     const c = (await login(col)).body.accessToken;
+    // Sem consultas intermediárias, a única transação que vê a troca é a do gestor.
     at(1200000);
     await set(o, 'global', 0);
     await get(c, 401);
+    await get(anterior, 401);
   });
 
   it('guarda a preferência após a saída só para a mesma pessoa e aparelho', async () => {

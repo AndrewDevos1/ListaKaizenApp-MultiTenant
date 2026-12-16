@@ -51,13 +51,14 @@ export function transicao(entradas: Inicio[], ordem: number, agora: number) {
 export async function sessionInfo(db: Prisma.TransactionClient, id: string, user: Actor) {
   const [rows, rules] = await Promise.all([
     db.sessaoAcesso.findMany({
-      where: { usuarioId: user.id, revogadaEm: null, expiraEm: { gt: new Date() } },
+      where: { usuarioId: user.id, revogadaEm: null },
       orderBy: { ordem: 'asc' },
     }),
     defaults(db, user.restauranteId),
   ]);
   const servidor = Date.now();
-  const valid = rows.filter(r => isValid(r, user, 0, servidor));
+  const valid = rows.filter(r => r.restauranteId === user.restauranteId && r.role === user.role &&
+    r.credentialVersion === user.credentialVersion);
   // Decidir a substituição antes do timeout de inatividade, mesmo sem abas abertas.
   const row = valid.find(r => r.id === id);
   if (!row) throw new UnauthorizedException('Sessão encerrada');
@@ -179,11 +180,20 @@ export class Sessions {
             where: { chave: { startsWith: 'restaurante:' } }, select: { chave: true },
           }) : [];
           const ids = overrides.map(x => Number(x.chave.split(':')[1]));
-          await tx.sessaoAcesso.updateMany({
+          const expired = await tx.sessaoAcesso.groupBy({
+            by: ['usuarioId'], _max: { ordem: true },
             where: {
               revogadaEm: null, minutos: null,
               ultimaAtividade: { lte: new Date(Date.now() - previous * 60000) },
               ...(global ? { OR: [{ restauranteId: null }, { restauranteId: { notIn: ids } }] } : { restauranteId: user.restauranteId }),
+            },
+          });
+          // O prazo mínimo de inatividade (15 min) já ultrapassou o aviso (1 min).
+          // Encerrar também os acessos substituídos mesmo se todas as abas estavam fechadas.
+          if (expired.length) await tx.sessaoAcesso.updateMany({
+            where: {
+              revogadaEm: null,
+              OR: expired.map(({ usuarioId, _max }) => ({ usuarioId, ordem: { lte: _max.ordem! } })),
             },
             data: { revogadaEm: new Date() },
           });

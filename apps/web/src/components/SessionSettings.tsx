@@ -77,7 +77,7 @@ export default function SessionSettings() {
       window.removeEventListener('kaizen-sessao', update);
       window.removeEventListener('storage', update);
     };
-  }, [id, user]);
+  }, [id, user, info?.aviso?.ate]);
   if (!user || user.impersonating) return null;
   if (!info || !id || info.id !== id) return <p className="m-3">Entre novamente para configurar a sessão deste dispositivo.</p>;
   const scopes: Scope[] = ['pessoal'];
