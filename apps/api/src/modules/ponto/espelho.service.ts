@@ -161,13 +161,15 @@ export class EspelhoService {
           const fim = escalado ? horaTurno(j.saidaPrevista!) : null;
           const referencia = dia.intervaloPrevistoMinutos;
           const flexivel = j?.modalidadeIntervalo === 'DURACAO_FLEXIVEL';
+          const fimPausa = escalado && !flexivel && j.intervaloFim ? horaTurno(j.intervaloFim) : null;
+          const pausaDispensada = fimPausa !== null && inicio !== null && fimPausa <= inicio;
           return classificarTurno({
             usuarioId: id, nome, data, inicio, fim, toleranciaMinutos: tolerancia,
             batidas: dia.batidas.map(b => ({ tipo: b.tipo, instante: b.registradoEm.getTime() })),
             inconsistente: (data === hoje && antigas.has(id)) || inconsistente || dia.conflitos.ativo || (!!dia.batidas.length && !!pedido),
-            intervalo: escalado && referencia ? {
+            intervalo: escalado && referencia && !pausaDispensada ? {
               inicio: !flexivel && j.intervaloInicio ? horaTurno(j.intervaloInicio) : null,
-              fim: !flexivel && j.intervaloFim ? horaTurno(j.intervaloFim) : null,
+              fim: fimPausa,
               referencia, maximo: j.intervaloMaximoMinutos,
             } : null,
           }, agora);
@@ -370,12 +372,15 @@ function calcularAbono(
     if (de <= data && data <= ate) marcar(min, fim, 1);
     if (diaSeguinte && de <= diaSeguinte && diaSeguinte <= ate) marcar(min + 1440, fim + 1440, 1);
   }
+  // Primeiro minuto exigível, antes de descontar o trabalho para o espelho.
+  let primeiroLivre = cobertos.indexOf(0);
   if (jornada.intervaloInicio && jornada.intervaloFim && jornada.modalidadeIntervalo !== 'DURACAO_FLEXIVEL') {
     const de = minutos(entrada, jornada.intervaloInicio);
-    marcar(de, de + minutos(jornada.intervaloInicio, jornada.intervaloFim), 0);
+    const ate = de + minutos(jornada.intervaloInicio, jornada.intervaloFim);
+    if (primeiroLivre >= de && primeiroLivre < ate) primeiroLivre = cobertos.indexOf(0, ate);
+    // O intervalo não gera crédito de abono.
+    marcar(de, ate, 0);
   }
-  // A hora exigível depende das dispensas aprovadas, mesmo após registrar trabalho.
-  const primeiroLivre = cobertos.indexOf(0);
   const cobertura = cobertos.reduce((total, minuto) => total + minuto, 0);
   const inicioDispensado = cobertura >= previstos || primeiroLivre < 0 ? null : primeiroLivre;
   for (const periodo of apuracao.periodos) {
