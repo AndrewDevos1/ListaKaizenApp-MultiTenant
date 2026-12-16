@@ -43,6 +43,11 @@ export class JornadaExcecoesService {
 
   async cancelar(restauranteId: number, adminId: number, id: number) {
     return this.prisma.$transaction(async (tx) => {
+      const alvo = await tx.jornadaExcecao.findFirst({
+        where: { id, restauranteId, canceladaEm: null }, select: { usuarioId: true },
+      });
+      if (!alvo) throw new NotFoundException('Exceção não encontrada');
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${alvo.usuarioId}::int, ${restauranteId}::int)`;
       const atualizado = await tx.jornadaExcecao.updateMany({ where: { id, restauranteId, canceladaEm: null }, data: { canceladaEm: new Date(), canceladaPorId: adminId } });
       if (!atualizado.count) throw new NotFoundException('Exceção não encontrada');
       const excecao = await tx.jornadaExcecao.findUnique({ where: { id } });

@@ -8,6 +8,8 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { adicionarDias, dataCivilValida, dataIso, dataUtc, EspelhoService, instanteLocal } from './espelho.service';
 import { calcularDisponivel, conferirCarga, sobrepoeAtestado } from './folgas-regras';
 
+class TurnoAnteriorEmCurso extends ConflictException {}
+
 type Tx = Prisma.TransactionClient;
 type Acao = 'APROVADA' | 'RETIRADA' | 'RECUSADA' | 'CANCELADA' | 'EFETIVADA' | 'ESTORNADA';
 const ativas: SituacaoFolga[] = ['PENDENTE', 'APROVADA', 'REVISAO', 'EFETIVADA'];
@@ -92,7 +94,7 @@ export class FolgasService implements OnApplicationBootstrap, OnModuleDestroy {
       throw new ConflictException(efetivar ? 'Aguarde o dia da folga.' : 'Escolha uma data futura.');
     }
     const chave = { restauranteId, usuarioId };
-    if (!await db.usuario.findFirst({ where: { id: usuarioId, restauranteId, role: 'COLLABORATOR', ativo: true }, select: { id: true } })) {
+    if (!await db.usuario.findFirst({ where: { id: usuarioId, restauranteId, role: 'COLLABORATOR', ativo: true, aprovado: true }, select: { id: true } })) {
       throw new ConflictException('Colaborador sem vínculo ativo no restaurante.');
     }
     const mes = data.slice(0, 7), atual = hoje().slice(0, 7);
@@ -115,14 +117,17 @@ export class FolgasService implements OnApplicationBootstrap, OnModuleDestroy {
       throw new ConflictException('A jornada mudou. O colaborador precisa confirmar um novo pedido.');
     }
     const fim = dia.overnight ? adicionarDias(data, 1) : data;
-    if (dia.overnight) {
-      const seguintes = await db.registroPonto.findMany({
-        where: { ...chave, dataOperacional: dataUtc(fim), removidoEm: null }, select: { registradoEm: true },
-      });
-      if (seguintes.some(b => instanteLocal(b.registradoEm).hora < saida)) {
-        throw new ConflictException('Há batida no trecho do turno após a meia-noite.');
-      }
-    }
+    // Após a meia-noite a batida continua vinculada à data da entrada.
+    // Compare o instante local mesmo que a data operacional seja outra.
+    const proximas = await db.registroPonto.findMany({
+      where: { ...chave, removidoEm: null, registradoEm: { gte: dataUtc(data), lt: dataUtc(adicionarDias(fim, 2)) } },
+      select: { registradoEm: true },
+    });
+    if (proximas.some(b => {
+      const local = instanteLocal(b.registradoEm);
+      const instante = local.data + local.hora;
+      return instante >= data + entrada && instante < fim + saida;
+    })) throw new ConflictException('Há batida dentro do turno solicitado.');
     const vizinhos = await db.pedidoFolga.findMany({
       where: { ...chave, situacao: { in: ativas }, ...(pedido && { id: { not: pedido.id } }),
         data: { gte: dataUtc(adicionarDias(data, -1)), lte: dataUtc(fim) } },
@@ -143,6 +148,16 @@ export class FolgasService implements OnApplicationBootstrap, OnModuleDestroy {
     const posicao = mes < atual
       ? (await this.espelho.consultar(restauranteId, usuarioId, atual, { db, comAcumulado: true })).acumulado
       : acumulado;
+    if (efetivar && posicao?.diasPendentes && data === hoje()) {
+      const ontem = adicionarDias(data, -1);
+      const anteriores = ontem.startsWith(mes) ? dias
+        : (await this.espelho.consultar(restauranteId, usuarioId, ontem.slice(0, 7), { db })).dias;
+      const anterior = anteriores.find(d => d.data === ontem);
+      const limite = anterior?.jornadaEfetiva?.saidaPrevista;
+      if (anterior?.pendente && anterior.overnight && limite && instanteLocal(new Date(Date.now())).hora < limite) {
+        throw new TurnoAnteriorEmCurso('Aguarde o encerramento do turno da véspera.');
+      }
+    }
     const projetado = efetivar && posicao?.saldoMinutos != null
       ? { ...posicao, saldoMinutos: posicao.saldoMinutos - (dia.saldoOperacionalMinutos ?? 0) + dia.minutosBancoHoras }
       : posicao;
@@ -222,6 +237,8 @@ export class FolgasService implements OnApplicationBootstrap, OnModuleDestroy {
       await this.conferir(tx, restauranteId, usuarioId, dataIso(data), p, true);
     } catch (erro) {
       if (revisor || !(erro instanceof ConflictException)) throw erro;
+      // Uma jornada noturna em andamento não é uma divergência. Tentar no próximo ciclo.
+      if (erro instanceof TurnoAnteriorEmCurso) return { id, situacao: p.situacao };
       const revisao = await tx.pedidoFolga.update({ where: { id }, data: { situacao: 'REVISAO', motivo: erro.message } });
       return this.registrar(tx, revisao, null);
     }
@@ -264,7 +281,9 @@ export class FolgasService implements OnApplicationBootstrap, OnModuleDestroy {
         await this.prisma.$transaction(async tx => {
           await this.bloquear(tx, restauranteId, usuarioId);
           const p = await this.obter(tx, restauranteId, id);
-          if (p.situacao === 'APROVADA' && dataIso(p.data) <= hoje()) await this.efetivar(tx, p);
+          if (p.situacao !== 'APROVADA' || dataIso(p.data) > hoje()) return;
+          const ativo = await tx.restaurante.findFirst({ where: { id: restauranteId, moduloPonto: true, ativo: true }, select: { id: true } });
+          if (ativo) await this.efetivar(tx, p);
         });
       } catch {
         this.logger.error(`Falha ao efetivar folga #${id}. Nova tentativa no próximo ciclo.`);

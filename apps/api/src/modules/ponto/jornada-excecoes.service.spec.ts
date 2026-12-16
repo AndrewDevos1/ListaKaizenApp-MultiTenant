@@ -106,14 +106,18 @@ describe('JornadaExcecoesService', () => {
   });
 
   it('cancela condicionalmente e audita somente a transição', async () => {
+    prisma.jornadaExcecao.findFirst.mockResolvedValue({ usuarioId: 7 });
     prisma.jornadaExcecao.updateMany.mockResolvedValue({ count: 1 });
     prisma.jornadaExcecao.findUnique.mockResolvedValue({ id: 4, restauranteId: 3, usuarioId: 7, data: new Date('2026-12-03T00:00:00.000Z'), canceladaEm: new Date() });
     await expect(service.cancelar(3, 10, 4)).resolves.toMatchObject({ restaurada: true });
+    expect(prisma.$executeRaw).toHaveBeenCalledWith(expect.anything(), 7, 3);
+    expect(prisma.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(prisma.jornadaExcecao.updateMany.mock.invocationCallOrder[0]);
     expect(prisma.jornadaExcecao.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: 4, restauranteId: 3, canceladaEm: null } }));
     expect(prisma.appLog.create).toHaveBeenCalledTimes(1);
   });
 
   it('audita data civil canônica no limite UTC sem serialização ISO', async () => {
+    prisma.jornadaExcecao.findFirst.mockResolvedValue({ usuarioId: 7 });
     prisma.jornadaExcecao.updateMany.mockResolvedValue({ count: 1 });
     prisma.jornadaExcecao.findUnique.mockResolvedValue({ id: 4, restauranteId: 3, usuarioId: 7, data: new Date('2026-12-03T02:30:00.000Z'), canceladaEm: new Date() });
     const iso = jest.spyOn(Date.prototype, 'toISOString').mockImplementation(() => { throw new Error('UTC ISO não é data civil'); });
@@ -124,6 +128,7 @@ describe('JornadaExcecoesService', () => {
   });
 
   it('não audita cancelamento já concorrente', async () => {
+    prisma.jornadaExcecao.findFirst.mockResolvedValue({ usuarioId: 7 });
     prisma.jornadaExcecao.updateMany.mockResolvedValue({ count: 0 });
     await expect(service.cancelar(3, 10, 4)).rejects.toBeInstanceOf(NotFoundException);
     expect(prisma.appLog.create).not.toHaveBeenCalled();

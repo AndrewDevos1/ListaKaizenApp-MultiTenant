@@ -1,3 +1,5 @@
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '../../prisma/prisma.service';
 import { Controller, ForbiddenException, Get, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -13,16 +15,16 @@ import { EspelhoService } from './espelho.service';
 @Roles('COLLABORATOR' as any, 'ADMIN' as any)
 @ApiBearerAuth()
 export class BancoHorasColaboradorController {
-  constructor(private readonly service: BancoHorasService, private readonly espelho: EspelhoService) {}
+  constructor(private readonly service: BancoHorasService, private readonly espelho: EspelhoService, private readonly prisma: PrismaService) {}
 
   @Get()
   @ApiOperation({ summary: 'Lançamentos, semanas e saldo acumulado do próprio colaborador' })
   async consultar(@TenantId() restauranteId: number | null, @CurrentUser('id') usuarioId: number, @Query('competencia') competencia: string) {
     if (!restauranteId) throw new ForbiddenException('Usuário não está vinculado a nenhum restaurante');
-    const [banco, espelho] = await Promise.all([
-      this.service.listarProprios(restauranteId, usuarioId, competencia),
-      this.espelho.consultar(restauranteId, usuarioId, competencia, { comAcumulado: true }),
-    ]);
-    return { ...banco, semanas: espelho.semanas, acumulado: espelho.acumulado };
+    return this.prisma.$transaction(async db => {
+      const banco = await this.service.listarProprios(restauranteId, usuarioId, competencia, db);
+      const espelho = await this.espelho.consultar(restauranteId, usuarioId, competencia, { comAcumulado: true, db });
+      return { ...banco, semanas: espelho.semanas, acumulado: espelho.acumulado };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 }

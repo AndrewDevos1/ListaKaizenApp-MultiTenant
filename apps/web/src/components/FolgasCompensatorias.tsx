@@ -23,7 +23,7 @@ type Pedido = Turno & {
   estornoId: number | null;
 };
 type Quadro = { hoje: string; habilitada: boolean; pedidos: Pedido[]; saldo?: Saldo };
-type Props = { gestor?: boolean; aoDecidir?: () => void };
+type Props = { gestor?: boolean; aoDecidir?: () => void; aoAtualizar?: () => void };
 
 function horas(v: number | null) {
   if (v === null) return '—';
@@ -52,7 +52,7 @@ export default function FolgasCompensatorias(props: Props) {
   return <Painel key={`${user.id}-${user.restauranteId}-${user.impersonating}`} {...props} />;
 }
 
-function Painel({ gestor = false, aoDecidir }: Props) {
+function Painel({ gestor = false, aoDecidir, aoAtualizar }: Props) {
   const base = gestor ? '/v1/admin/folgas' : '/v1/collaborator/folgas';
   const [quadro, setQuadro] = useState<Quadro | null>(null);
   const [erro, setErro] = useState('');
@@ -181,7 +181,7 @@ function Painel({ gestor = false, aoDecidir }: Props) {
       <fieldset disabled={ocupado}>
         <div className="d-flex gap-2 flex-wrap justify-content-between align-items-center mb-2">
           <h2 className="h6 mb-0">Trocar horas por folga</h2>
-          <Button size="sm" variant="outline-secondary" onClick={() => atualizar()}>Atualizar pedidos</Button>
+          <Button size="sm" variant="outline-secondary" onClick={() => { atualizar(); aoAtualizar?.(); }}>Atualizar pedidos</Button>
         </div>
         {gestor && <Form.Check id="habilitar-folgas" type="switch" checked={quadro.habilitada}
           label="Permitir pedidos neste restaurante" onChange={e => enviar('Configuração salva.', 'configuracao', { habilitada: e.target.checked })} />}

@@ -596,7 +596,13 @@ for (const width of [1365, 375]) {
       await banco.route(rotas, apiFolgas);
       await banco.route('**/api/v1/auth/profile**', r => r.request().method() === 'OPTIONS' ? r.continue() : r.fulfill({ json: colaborador }));
       await banco.route('**/api/v1/collaborator/banco-horas**', r => r.request().method() === 'OPTIONS' ? r.continue() : r.fulfill({
-        json: { lancamentos: [], minutosTotalLancado: 0, minutosMes: 0, semanas: [] },
+        json: {
+          lancamentos: situacao === 'CANCELADA' ? [
+            { id: 9, dataReferencia: turno.data, tipo: 'FOLGA_COMPENSATORIA', minutosDelta: -405, motivo: 'Uso de horas' },
+            { id: 10, dataReferencia: turno.data, tipo: 'FOLGA_COMPENSATORIA', minutosDelta: 405, motivo: 'Crédito do estorno' },
+          ] : [],
+          minutosTotalLancado: 0, minutosMes: 0, semanas: [],
+        },
       }));
       await page.reload();
       await page.locator('#habilitar-folgas').click();
@@ -627,6 +633,11 @@ for (const width of [1365, 375]) {
       await page.getByLabel('Motivo do estorno').fill('Troca por folga comum');
       await botao(page, 'Confirmar estorno').click();
       await page.getByText('Estornada', { exact: true }).waitFor();
+      await botao(banco, 'Atualizar pedidos').click();
+      await banco.getByText('Crédito do estorno', { exact: true }).waitFor();
+      await banco.locator('#folgas summary').waitFor();
+      assert.match(await banco.locator('#folgas').innerText(), /08h00[\s\S]*00h00[\s\S]*08h00/);
+      assert.equal(await banco.locator('tbody tr').count(), 2);
       assert.deepEqual(mutacoes, [
         ['/configuracao', { habilitada: true }], ['', { data: turno.data, assinatura }],
         ['/8/aprovar', {}], ['/8/estornar', { motivo: 'Troca por folga comum' }],

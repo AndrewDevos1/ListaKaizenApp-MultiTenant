@@ -53,7 +53,7 @@ export class FolgasController {
 @Controller('v1/admin/folgas')
 @Modulo('moduloPonto')
 @UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard, ModuloGuard)
-@Roles(UserRole.ADMIN, UserRole.SUPER_ADMIN)
+@Roles(UserRole.ADMIN)
 export class FolgasGestorController {
   constructor(private readonly service: FolgasService) {}
 

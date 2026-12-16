@@ -1,7 +1,6 @@
 'use client';
 
 import FolgasCompensatorias from '@/components/FolgasCompensatorias';
-
 import SaldoAcumulado from '@/components/SaldoAcumulado';
 import type { AcumuladoPonto } from '@/lib/espelho-rh';
 import SeletorMes from '@/components/SeletorMes';
@@ -20,19 +19,19 @@ const mesAtual = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao
 export default function BancoHorasColaboradorPage() {
   const [competencia, setCompetencia] = useState(mesAtual);
   const [dados, setDados] = useState<Resposta | null>(null);
+  const [revisao, setRevisao] = useState(0);
   const [erro, setErro] = useState('');
   const [carregando, setCarregando] = useState(true);
 
   useEffect(() => {
     let ativo = true;
-    setCarregando(true);
     setErro('');
     api.get<Resposta>('/v1/collaborator/banco-horas', { params: { competencia } })
       .then(({ data }) => { if (ativo) setDados(data); })
       .catch(() => { if (ativo) { setDados(null); setErro('Não foi possível carregar o banco de horas.'); } })
       .finally(() => { if (ativo) setCarregando(false); });
     return () => { ativo = false; };
-  }, [competencia]);
+  }, [competencia, revisao]);
 
   return (
     <Card>
@@ -40,7 +39,9 @@ export default function BancoHorasColaboradorPage() {
         <strong>Meu Banco de Horas</strong>
         <Form.Group controlId="competencia-banco">
           <Form.Label className="mb-1">Mês de referência</Form.Label>
-          <SeletorMes value={competencia} onChange={setCompetencia} />
+          <SeletorMes value={competencia} onChange={mes => {
+            if (mes !== competencia) { setCarregando(true); setCompetencia(mes); }
+          }} />
         </Form.Group>
       </Card.Header>
       <Card.Body>
@@ -49,7 +50,7 @@ export default function BancoHorasColaboradorPage() {
         {!carregando && dados && (
           <>
             <SaldoAcumulado dados={dados.acumulado} />
-            <FolgasCompensatorias />
+            <FolgasCompensatorias aoAtualizar={() => setRevisao(v => v + 1)} />
             <h2 className="h6">Apuração semanal</h2>
             {!!dados.semanas?.length && <Table responsive hover size="sm" className="mb-4">
               <caption>De segunda a domingo, conforme a jornada vigente em cada dia do vínculo. O saldo soma os dias apurados, incluindo tolerâncias e ajustes.</caption>

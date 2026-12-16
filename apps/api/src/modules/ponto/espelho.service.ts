@@ -4,6 +4,7 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { VinculoPontoDto } from './dto/vinculo-ponto.dto';
 import { calcularIntervaloPrevistoMinutos } from './intervalo-previsto';
 
+type FolgaEspelho = Pick<Prisma.PedidoFolgaGetPayload<Record<string, never>>, 'usuarioId' | 'data' | 'situacao'>;
 type UsuarioIdFiltro = number | Prisma.IntFilter;
 type RegistroEspelho = Pick<Prisma.RegistroPontoGetPayload<Record<string, never>>, 'id' | 'usuarioId' | 'restauranteId' | 'tipo' | 'registradoEm' | 'dataOperacional'>;
 type AtestadoEspelho = Pick<Prisma.AtestadoGetPayload<Record<string, never>>, 'usuarioId' | 'inicio' | 'fim' | 'horaInicio' | 'horaFim'>;
@@ -16,16 +17,9 @@ export class EspelhoService {
   constructor(private readonly prisma: PrismaService) {}
 
   async consultarColaborador(restauranteId: number, usuarioId: number, competencia: string, comAcumulado: boolean) {
-    const { inicio, fim } = competenciaMes(competencia);
-    return this.prisma.$transaction(async db => {
-      const espelho = await this.consultar(restauranteId, usuarioId, competencia, { comAcumulado, db });
-      const pedidos = await db.pedidoFolga.findMany({
-        where: { restauranteId, usuarioId, data: { gte: inicio, lte: fim }, situacao: { in: ['PENDENTE', 'APROVADA', 'REVISAO'] } },
-        select: { data: true, situacao: true },
-      });
-      const porData = new Map(pedidos.map(p => [dataIso(p.data), p.situacao]));
-      return { ...espelho, dias: espelho.dias.map(d => ({ ...d, folga: porData.get(d.data) })) };
-    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+    return this.prisma.$transaction(db =>
+      this.consultar(restauranteId, usuarioId, competencia, { comAcumulado, db }),
+      { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
   }
 
   async consultarRh(restauranteId: number, usuarioId: number, competencia: string) {
@@ -72,7 +66,7 @@ export class EspelhoService {
     });
     const usuarioIds = usuarios.map((usuario) => usuario.id);
     if (!usuarioIds.length) return { competencia, totalColaboradores: 0, totalPendentes: 0, colaboradores: [] };
-    const [registros, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, vinculos] = await this.consultarDados(restauranteId, { in: usuarioIds }, inicio, fim);
+    const [registros, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, vinculos, pedidos] = await this.consultarDados(restauranteId, { in: usuarioIds }, inicio, fim);
     const colaboradores = usuarios.map((usuario) => {
       const espelho = this.apurarEspelho(competencia,
         registros.filter((item) => item.usuarioId === usuario.id),
@@ -81,7 +75,7 @@ export class EspelhoService {
         excecoes.filter((item) => item.usuarioId === usuario.id),
         atestados.filter((item) => item.usuarioId === usuario.id),
         ausencias.filter((item) => item.usuarioId === usuario.id),
-        bancoHoras.filter((item) => item.usuarioId === usuario.id), vinculos.find((v) => v.usuarioId === usuario.id));
+        bancoHoras.filter((item) => item.usuarioId === usuario.id), vinculos.find((v) => v.usuarioId === usuario.id), pedidos.filter(p => p.usuarioId === usuario.id));
       return { usuarioId: usuario.id, nome: usuario.nome, pendente: espelho.totais.diasPendentes > 0, ...espelho.totais };
     });
     return { competencia, totalColaboradores: colaboradores.length, totalPendentes: colaboradores.filter((item) => item.pendente).length, colaboradores };
@@ -127,10 +121,10 @@ export class EspelhoService {
     if (usuarioId && !usuarios.length) throw new NotFoundException('Colaborador não encontrado');
     const ids = usuarios.map((usuario) => usuario.id);
     if (!ids.length) return { competencia, colaboradores: [] };
-    const [registros, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, vinculos] = await this.consultarDados(restauranteId, { in: ids }, inicio, fim);
+    const [registros, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, vinculos, pedidos] = await this.consultarDados(restauranteId, { in: ids }, inicio, fim);
     return { competencia, colaboradores: usuarios.map((usuario) => ({
       usuarioId: usuario.id, nome: usuario.nome, areas: usuario.areas.map((vinculo) => vinculo.area),
-      dias: this.apurarEspelho(competencia, registros.filter((item) => item.usuarioId === usuario.id), escalas.filter((item) => item.usuarioId === usuario.id), atribuicoes.filter((item) => item.usuarioId === usuario.id), excecoes.filter((item) => item.usuarioId === usuario.id), atestados.filter((item) => item.usuarioId === usuario.id), ausencias.filter((item) => item.usuarioId === usuario.id), bancoHoras.filter((item) => item.usuarioId === usuario.id), vinculos.find((v) => v.usuarioId === usuario.id)).dias,
+      dias: this.apurarEspelho(competencia, registros.filter((item) => item.usuarioId === usuario.id), escalas.filter((item) => item.usuarioId === usuario.id), atribuicoes.filter((item) => item.usuarioId === usuario.id), excecoes.filter((item) => item.usuarioId === usuario.id), atestados.filter((item) => item.usuarioId === usuario.id), ausencias.filter((item) => item.usuarioId === usuario.id), bancoHoras.filter((item) => item.usuarioId === usuario.id), vinculos.find((v) => v.usuarioId === usuario.id), pedidos.filter(p => p.usuarioId === usuario.id)).dias,
     })) };
   }
 
@@ -151,9 +145,9 @@ export class EspelhoService {
     const admissao = vinculos?.[0]?.admissao;
     const primeiraSemana = dataUtc(segunda(dataIso(inicio)));
     const desde = admissao && admissao < primeiraSemana ? admissao : primeiraSemana;
-    const [registros, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, periodos] =
+    const [registros, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, periodos, pedidos] =
       await this.consultarDados(restauranteId, usuarioId, desde, dataUtc(domingo(dataIso(fim))), vinculos, db);
-    return this.apurarEspelho(competencia, registros, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, periodos[0], comAcumulado);
+    return this.apurarEspelho(competencia, registros, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, periodos[0], pedidos, comAcumulado);
   }
 
   async intervaloDaPausa(restauranteId: number, usuarioId: number, pausa: Pick<RegistroEspelho, 'id' | 'tipo' | 'dataOperacional'>, duracaoMinutos?: number) {
@@ -169,7 +163,7 @@ export class EspelhoService {
     return minutos;
   }
 
-  private consultarDados(restauranteId: number, usuarioId: UsuarioIdFiltro, inicio: Date, fim: Date, vinculos?: VinculoPonto[], db: Prisma.TransactionClient = this.prisma): Promise<[RegistroEspelho[], EscalaComDias[], AtribuicaoComDias[], ExcecaoEspelho[], AtestadoEspelho[], AusenciaEspelho[], BancoHorasEspelho[], VinculoPonto[]]> {
+  private consultarDados(restauranteId: number, usuarioId: UsuarioIdFiltro, inicio: Date, fim: Date, vinculos?: VinculoPonto[], db: Prisma.TransactionClient = this.prisma): Promise<[RegistroEspelho[], EscalaComDias[], AtribuicaoComDias[], ExcecaoEspelho[], AtestadoEspelho[], AusenciaEspelho[], BancoHorasEspelho[], VinculoPonto[], FolgaEspelho[]]> {
     return Promise.all([
       db.registroPonto.findMany({ where: { restauranteId, usuarioId, removidoEm: null, dataOperacional: { gte: inicio, lte: fim } }, select: { id: true, usuarioId: true, restauranteId: true, tipo: true, registradoEm: true, dataOperacional: true }, orderBy: [{ dataOperacional: 'asc' }, { registradoEm: 'asc' }, { id: 'asc' }] }),
       db.escalaTrabalho.findMany({ where: { restauranteId, usuarioId, vigenciaInicio: { lte: fim }, OR: [{ vigenciaFim: null }, { vigenciaFim: { gte: inicio } }] }, select: { usuarioId: true, vigenciaInicio: true, vigenciaFim: true, dias: { select: { diaSemana: true, trabalha: true, entradaPrevista: true, saidaPrevista: true, toleranciaMinutos: true } } }, orderBy: { vigenciaInicio: 'desc' } }),
@@ -179,15 +173,20 @@ export class EspelhoService {
       db.classificacaoAusencia.findMany({ where: { restauranteId, usuarioId, data: { gte: inicio, lte: fim } }, select: { usuarioId: true, data: true, tipo: true, motivo: true, pedidoFolgaId: true } }),
       db.lancamentoBancoHoras.findMany({ where: { restauranteId, usuarioId, dataReferencia: { gte: inicio, lte: fim } }, select: { usuarioId: true, dataReferencia: true, tipo: true, minutosDelta: true, motivo: true } }),
       vinculos ?? db.vinculoPonto.findMany({ where: { restauranteId, usuarioId } }),
+      db.pedidoFolga.findMany({
+        where: { restauranteId, usuarioId, data: { gte: inicio, lte: fim }, situacao: { in: ['PENDENTE', 'APROVADA', 'REVISAO'] } },
+        select: { usuarioId: true, data: true, situacao: true },
+      }),
     ]);
   }
 
-  private apurarEspelho(competencia: string, registros: RegistroEspelho[], escalas: EscalaComDias[], atribuicoes: AtribuicaoComDias[], excecoes: ExcecaoEspelho[], atestados: AtestadoEspelho[], ausencias: AusenciaEspelho[], bancoHoras: BancoHorasEspelho[], vinculo?: VinculoPonto, comAcumulado = false) {
+  private apurarEspelho(competencia: string, registros: RegistroEspelho[], escalas: EscalaComDias[], atribuicoes: AtribuicaoComDias[], excecoes: ExcecaoEspelho[], atestados: AtestadoEspelho[], ausencias: AusenciaEspelho[], bancoHoras: BancoHorasEspelho[], vinculo: VinculoPonto | undefined, pedidos: FolgaEspelho[], comAcumulado = false) {
     const { inicio, fim } = competenciaMes(competencia);
     const agora = instanteLocal(new Date(Date.now()));
     const porDia = agruparRegistros(registros);
+    const folgas = new Map(pedidos.map(p => [dataIso(p.data), p.situacao]));
     const apurarDia = (data: string) =>
-      apurarDiaEspelho(data, porDia, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, agora, vinculo);
+      apurarDiaEspelho(data, porDia, escalas, atribuicoes, excecoes, atestados, ausencias, bancoHoras, agora, vinculo, folgas.get(data));
     const periodo = diasDoIntervalo(segunda(dataIso(inicio)), domingo(dataIso(fim))).map(apurarDia);
     const dias = periodo.filter(dia => dia.data.startsWith(competencia + '-'));
     return {
@@ -318,7 +317,7 @@ function agruparRegistros(registros: RegistroEspelho[]) {
   for (const registro of registros) { const data = dataCivil(registro.dataOperacional); porDia.set(data, [...(porDia.get(data) ?? []), registro]); }
   return porDia;
 }
-function apurarDiaEspelho(data: string, porDia: Map<string, RegistroEspelho[]>, escalas: EscalaComDias[], atribuicoes: AtribuicaoComDias[], excecoes: ExcecaoEspelho[], atestados: AtestadoEspelho[], ausencias: AusenciaEspelho[], bancoHoras: BancoHorasEspelho[], agora: ReturnType<typeof instanteLocal>, vinculo?: VinculoPonto) {
+function apurarDiaEspelho(data: string, porDia: Map<string, RegistroEspelho[]>, escalas: EscalaComDias[], atribuicoes: AtribuicaoComDias[], excecoes: ExcecaoEspelho[], atestados: AtestadoEspelho[], ausencias: AusenciaEspelho[], bancoHoras: BancoHorasEspelho[], agora: ReturnType<typeof instanteLocal>, vinculo?: VinculoPonto, folga?: FolgaEspelho['situacao']) {
   const foraDoVinculo = foraDoPeriodo(data, vinculo);
   const batidas = porDia.get(data) ?? [];
   const atribuicoesVigentes = foraDoVinculo ? [] : atribuicoes.filter((item) => vigente([item], data));
@@ -329,8 +328,8 @@ function apurarDiaEspelho(data: string, porDia: Map<string, RegistroEspelho[]>, 
   const diaJornada = excecao ? { ...excecao, diaSemana: weekday(data), toleranciaMinutos: 0 } : base;
   const classificacao = ausencias.find(item => dataCivil(item.data) === data) ?? null;
   const lancamentos = bancoHoras.filter(item => dataCivil(item.dataReferencia) === data);
-  const minutosPrevistos = classificacao?.pedidoFolgaId ? 0 : !diaJornada ? null
-    : !diaJornada.trabalha || classificacao?.tipo === 'FOLGA' ? 0
+  const minutosPrevistos = !foraDoVinculo && classificacao?.tipo === 'FOLGA' ? 0
+    : !diaJornada ? null : !diaJornada.trabalha ? 0
     : minutosPrevistosDaJornada(diaJornada);
   const apuracao = apurar(batidas);
   const minutosAbonados = minutosPrevistos && diaJornada
@@ -352,7 +351,11 @@ function apurarDiaEspelho(data: string, porDia: Map<string, RegistroEspelho[]>, 
   // Metadado informativo do dia efetivo; não altera a apuração existente.
   const intervaloPrevistoMinutos = !classificacao && motivosConflito.length === 0 ? calcularIntervaloPrevistoMinutos(diaJornada) : null;
   const minutosBancoHoras = lancamentos.reduce((total, item) => total + item.minutosDelta, 0);
-  const diferenca = minutosPrevistos === null ? null : apuracao.minutos + minutosAbonados - minutosPrevistos;
+  // Após uma interrupção podem existir vários turnos aprovados que já terminaram.
+  // O banco ainda reserva cada carga. Evite gerar a mesma dívida por ausência de batidas.
+  const reservada = folga === 'APROVADA' && !batidas.length && !classificacao;
+  const diferenca = minutosPrevistos === null ? null : reservada ? 0
+    : apuracao.minutos + minutosAbonados - minutosPrevistos;
   // A tolerância é da jornada. Um lançamento explícito não pode ser absorvido por ela.
   const tolerancia = minutosPrevistos ? diaJornada?.toleranciaMinutos ?? 0 : 0;
   const saldoOperacionalMinutos = pendente || aguardandoJornada || diferenca === null ? null
@@ -369,7 +372,7 @@ function apurarDiaEspelho(data: string, porDia: Map<string, RegistroEspelho[]>, 
     intervaloMaximoMinutos: diaJornada.intervaloMaximoMinutos ?? null,
   } : null;
   return {
-    data, foraDoVinculo, batidas, jornadaEfetiva, minutosPrevistos, intervaloPrevistoMinutos,
+    data, folga, foraDoVinculo, batidas, jornadaEfetiva, minutosPrevistos, intervaloPrevistoMinutos,
     modalidadeIntervalo: diaJornada?.modalidadeIntervalo ?? null,
     intervaloMinimoMinutos: diaJornada?.intervaloMinimoMinutos ?? null,
     intervaloReferenciaMinutos: diaJornada?.intervaloReferenciaMinutos ?? null,

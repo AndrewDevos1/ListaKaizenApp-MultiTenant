@@ -23,6 +23,7 @@ function ambiente(batidas: string[][], opcoes: {
   const db = {
     usuario: { findMany: async () => [{ id: 7, nome: 'Teste', areas: [] }], findFirst: async () => ({ id: 7 }) },
     vinculoPonto: tabela([{ admissao: new Date(data), encerramento: new Date(data), versao: 1 }]),
+    pedidoFolga: tabela([]),
     registroPonto: tabela(registros),
     escalaTrabalho: tabela(opcoes.pausa ? [] : escala),
     atribuicaoJornada: tabela(opcoes.pausa ? escala : []),
@@ -141,6 +142,13 @@ describe('B2 · dia, semana, mês e RH', () => {
     expect(depois.dias[2]).toMatchObject({ aguardandoJornada: false, classificacao: null, saldoOperacionalMinutos: -480 });
     expect(depois.totais).toMatchObject({ minutosPrevistos: 480, saldoOperacionalMinutos: -480, diasPendentes: 0 });
     expect(depois.semanas[1]).toMatchObject({ pendente: true, minutosPrevistos: 480, saldoOperacionalMinutos: null });
+  });
+
+  it('preserva a folga comum e ajustes após a remoção da única jornada do dia', async () => {
+    const service = ambiente([], { jornada: null, classificacao: 'FOLGA', ajuste: 45 });
+    const rh = await service.consultarRh(3, 7, '2026-11');
+    expect(rh.acumulado).toMatchObject({ diasSemReferencia: 0, saldoMinutos: 45 });
+    expect(rh.dias[2]).toMatchObject({ minutosPrevistos: 0, saldoOperacionalMinutos: 45 });
   });
 
   it('preserva até os minutos trabalhados dentro da tolerância em folga', async () => {

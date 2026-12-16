@@ -1044,6 +1044,8 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
       await put(token, pedido(id) + '/aprovar').expect(403);
       await expect(servico.decidir(t.id, u.id, id, 'APROVADA')).rejects.toThrow('próprio');
       await put(adminB, pedido(id) + '/aprovar').expect(404);
+      await put(superT, pedido(id) + '/aprovar?restauranteId=' + t.id).expect(403);
+      await put(superT, adm + '/configuracao?restauranteId=' + t.id, { habilitada: false }).expect(403);
       await get(adminB, pedido(id) + '/previa').expect(404);
       await put(outro.token, col + '/' + id + '/retirar').expect(404);
       expect((await get(outro.token, col).expect(200)).body.pedidos).toHaveLength(0);
@@ -1091,6 +1093,87 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
       mover('2026-12-01T04:05:00Z');
       await servico.processarVencidas();
       expect((await consultar()).saldo).toMatchObject({ apurado: 75, reservado: 0, disponivel: 75 });
+    });
+
+    it('durante a indisponibilidade não desconta os dois turnos de uma vez como dívida e reserva', async () => {
+      const { u, token, admin, consultar, solicitar, aprovar, servico } = await preparar('B4 Duas reservas');
+      await post(admin, '/admin/banco-horas/lancamentos', {
+        usuarioId: u.id, dataReferencia: '2026-11-29', tipo: 'AJUSTE_MANUAL', minutosDelta: 330, ...motivo,
+      }).expect(201);
+      await aprovar(await solicitar()).expect(200);
+      await aprovar(await solicitar('2026-12-01')).expect(200);
+      mover('2026-12-02T04:05:00Z');
+      expect((await consultar()).saldo).toMatchObject({ apurado: 810, reservado: 810, disponivel: 0 });
+      const banco = () => get(token, '/collaborator/banco-horas?competencia=2026-12').expect(200);
+      expect((await banco()).body.acumulado.saldoMinutos).toBe(810);
+      await servico.processarVencidas();
+      const efetivadas = await consultar();
+      expect(efetivadas.saldo).toMatchObject({ apurado: 0, reservado: 0, disponivel: 0 });
+      expect(efetivadas.pedidos.map((p: { situacao: string }) => p.situacao)).toEqual(['EFETIVADA', 'EFETIVADA']);
+      expect((await banco()).body.acumulado.saldoMinutos).toBe(0);
+    });
+
+    it('espera o turno noturno anterior fechar normalmente sem perder a reserva', async () => {
+      const { token, consultar, solicitar, aprovar, servico } = await preparar('B4 Noturna');
+      await aprovar(await solicitar('2026-12-01')).expect(200);
+      await batida(token, '2026-11-30T20:45:00Z', { tipo: 'ENTRADA' }).expect(201);
+      await batida(token, '2026-11-30T23:30:00Z', { tipo: 'PAUSA' }).expect(201);
+      await batida(token, '2026-12-01T00:00:00Z', { tipo: 'RETORNO' }).expect(201);
+      mover('2026-12-01T03:00:01Z');
+      await servico.processarVencidas();
+      const madrugada = await consultar();
+      expect(madrugada.pedidos[0]).toMatchObject({ situacao: 'APROVADA', debitoId: null });
+      expect(madrugada.saldo).toMatchObject({ reservado: 405, disponivel: null });
+      await batida(token, '2026-12-01T04:00:00Z', { tipo: 'SAIDA' }).expect(201);
+      await servico.processarVencidas();
+      expect((await consultar()).saldo).toMatchObject({ apurado: 75, reservado: 0, disponivel: 75 });
+    });
+
+    it('identifica saída dentro do turno mesmo vinculada à entrada do dia anterior', async () => {
+      const { token, u, admin, consultar, solicitar, aprovar, servico } = await preparar('B4 Sobreposição');
+      await post(admin, '/admin/jornada-excecoes', {
+        usuarioId: u.id, data: '2026-12-01', trabalha: true, entradaPrevista: '08:00', saidaPrevista: '14:45',
+        chaveIdempotencia: 'b4-manha-' + u.id,
+      }).expect(201);
+      await aprovar(await solicitar('2026-12-01')).expect(200);
+      await batida(token, '2026-12-01T01:00:00Z', { tipo: 'ENTRADA' }).expect(201);
+      await batida(token, '2026-12-01T12:00:00Z', { tipo: 'SAIDA' }).expect(201);
+      const anteriores = await dbBatidas(u.id);
+      expect(anteriores.at(-1)?.dataOperacional.toISOString().slice(0, 10)).toBe('2026-11-30');
+      await servico.processarVencidas();
+      expect((await consultar()).pedidos[0]).toMatchObject({ situacao: 'REVISAO', debitoId: null, motivo: expect.stringMatching(/batida/i) });
+      expect(await dbBatidas(u.id)).toEqual(anteriores);
+    });
+
+    it('cancelamentos de jornada e atestado esperam a mesma trava da aprovação', async () => {
+      const { t, u, admin } = await preparar('B4 Trava');
+      await prisma.restaurante.update({ where: { id: t.id }, data: { moduloFuncionarios: true } });
+      const excecao = await post(admin, '/admin/jornada-excecoes', {
+        usuarioId: u.id, data, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '14:45',
+        chaveIdempotencia: 'b4-trava-' + u.id,
+      }).expect(201);
+      const atestado = await post(admin, '/admin/atestados', {
+        usuarioId: u.id, inicio: '2026-11-29', fim: '2026-11-29', motivo: 'Teste de sincronização',
+      }).expect(201);
+      let respostas: Promise<number[]> | undefined;
+      const emEspera = await prisma.$transaction(async tx => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${u.id}::int, ${t.id}::int)`;
+        respostas = Promise.all([
+          del(admin, '/admin/jornada-excecoes/' + excecao.body.id),
+          put(admin, '/admin/atestados/' + atestado.body.id + '/cancelar'),
+        ]).then(rs => rs.map(r => r.status));
+        for (let i = 0; i < 80; i++) {
+          const [fila] = await tx.$queryRaw<{esperando: number}[]>`
+            SELECT count(*)::int AS esperando FROM pg_locks
+            WHERE locktype = 'advisory' AND NOT granted AND objsubid = 2
+              AND classid::int = ${u.id} AND objid::int = ${t.id}`;
+          if (fila.esperando === 2) return true;
+          await new Promise(resolve => setTimeout(resolve, 20));
+        }
+        return false;
+      });
+      expect(await respostas).toEqual([200, 200]);
+      expect(emEspera).toBe(true);
     });
 
     it('revalida vínculo, jornada, atestado e saldo e encaminha mudança para revisão', async () => {
