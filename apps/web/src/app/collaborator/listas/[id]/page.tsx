@@ -1,8 +1,10 @@
 'use client';
 
+import { useAuth } from '@/contexts/AuthContext';
+import { useSessaoCatalogo } from '@/lib/useSessaoCatalogo';
 import { useTenantHref } from '@/lib/useTenantHref';
 
-import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { useEffect, useState, useMemo, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -70,6 +72,8 @@ function normalizeStr(s: string): string {
 
 export default function CollaboratorListaDetailPage() {
   const tenantHref = useTenantHref();
+  const { user, loading: authLoading } = useAuth();
+  useSessaoCatalogo(user);
   const params = useParams();
   const router = useRouter();
   const listaId = params.id as string;
@@ -96,64 +100,113 @@ export default function CollaboratorListaDetailPage() {
   const [concluidaSemCompra, setConcluidaSemCompra] = useState(false);
   const [countdown, setCountdown] = useState(5);
 
-  const RASCUNHO_KEY = `rascunho-estoque-lista-${listaId}`;
+  const owner = user && !user.impersonating && user.restauranteId ? `${user.id}:${user.restauranteId}:${listaId}` : null;
+  const RASCUNHO_KEY = owner ? `contagem:${owner}` : null;
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const dirty = useRef(false);
+  const [conflicts, setConflicts] = useState<Record<number, number>>({});
+  const hasConflict = Object.keys(conflicts).length > 0;
+  const userId = user?.id;
+  const sending = useRef(false);
+  const lastField = useRef<string | undefined>(undefined);
+  const position = useRef<number | undefined>(undefined);
 
-  // ─── Fetch ────────────────────────────────────────────────────────────────
-
-  const fetchLista = useCallback(async () => {
-    try {
-      const { data } = await api.get(`/v1/listas/${listaId}`);
-      setLista(data);
-
+  useEffect(() => {
+    if (authLoading || !userId) return;
+    let cancelled = false;
+    setLoading(true);
+    setLoadedKey(null);
+    setLista(null);
+    setConflicts({});
+    dirty.current = false;
+    setFilterNome('');
+    lastField.current = undefined;
+    position.current = undefined;
+    api.get<ListaDetail>(`/v1/listas/${listaId}`).then(({ data }) => {
+      if (cancelled) return;
       const numMap: RascunhoMap = {};
       const rawMap: Record<number, string> = {};
-      const baseMap: Record<number, number> = {};
-
-      const rascunhoSalvo = localStorage.getItem(RASCUNHO_KEY);
-      if (rascunhoSalvo) {
-        const parsed: RascunhoMap = JSON.parse(rascunhoSalvo);
-        (data.itensRef as ItemRef[]).forEach((ir) => {
-          const saved = parsed[ir.id];
-          const val = saved !== undefined ? saved : (ir.quantidadeAtual ?? 0);
-          numMap[ir.id] = val;
-          rawMap[ir.id] = String(val);
-          baseMap[ir.id] = ir.quantidadeAtual ?? 0;
-        });
-      } else {
-        (data.itensRef as ItemRef[]).forEach((ir) => {
-          const val = ir.quantidadeAtual ?? 0;
-          numMap[ir.id] = val;
-          rawMap[ir.id] = String(val);
-          baseMap[ir.id] = val;
-        });
+      const baseMap: RascunhoMap = {};
+      const changed: Record<number, number> = {};
+      let saved: { base?: RascunhoMap; raw?: Record<number, string>; filtro?: string; campo?: string; y?: number;
+        ordem?: SortField; direcao?: 'asc' | 'desc' } | null = null;
+      try {
+        if (RASCUNHO_KEY) saved = JSON.parse(localStorage.getItem(RASCUNHO_KEY) ?? 'null');
+      } catch { /* O estoque confirmado continua disponível. */ }
+      for (const item of data.itensRef) {
+        const id = item.id;
+        const base = item.quantidadeAtual ?? 0;
+        const raw = saved?.raw?.[id];
+        rawMap[id] = typeof raw === 'string' ? raw : String(base);
+        numMap[id] = parseQtd(rawMap[id]) ?? base;
+        const old = saved?.base?.[id];
+        if (raw !== undefined && old !== undefined && old !== base && numMap[id] !== base) changed[id] = base;
+        baseMap[id] = changed[id] !== undefined ? old! : base;
       }
-
+      if (saved) {
+        dirty.current = true;
+        setFilterNome(saved.filtro ?? '');
+        setSortField(saved.ordem ?? 'nome');
+        setSortDir(saved.direcao ?? 'asc');
+        lastField.current = saved.campo;
+        position.current = saved.y;
+      }
+      setConflicts(changed);
+      setLista(data);
       setQtdMap(numMap);
       setQtdRaw(rawMap);
       setBaseline(baseMap);
-    } catch (err) {
-      setError(getApiErrorMessage(err, 'Erro ao carregar lista'));
-    } finally {
-      setLoading(false);
+      setLoadedKey(RASCUNHO_KEY);
+    }).catch(err => {
+      if (!cancelled) setError(getApiErrorMessage(err, 'Erro ao carregar lista'));
+    }).finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [listaId, RASCUNHO_KEY, authLoading, userId]);
+
+  useEffect(() => {
+    if (!loadedKey || loading || position.current === undefined) return;
+    if (lastField.current && /^\d+$/.test(lastField.current)) {
+      document.querySelector<HTMLInputElement>(`[data-contagem="${lastField.current}"]`)?.focus({ preventScroll: true });
     }
-  }, [listaId, RASCUNHO_KEY]);
+    window.scrollTo(0, position.current);
+    position.current = undefined;
+  }, [loadedKey, loading]);
 
   useEffect(() => {
-    fetchLista();
-  }, [fetchLista]);
-
-  // ─── Auto-save rascunho (debounce 400ms) ──────────────────────────────────
-
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      localStorage.setItem(RASCUNHO_KEY, JSON.stringify(qtdMap));
-    }, 400);
-    return () => clearTimeout(timer);
-  }, [qtdMap, RASCUNHO_KEY]);
+    if (!RASCUNHO_KEY || loadedKey !== RASCUNHO_KEY || !owner || showSuccess) return;
+    const save = () => {
+      if (!dirty.current) return;
+      try {
+        const raw = Object.fromEntries(Object.entries(qtdRaw).filter(([key, text]) =>
+          text !== String(baseline[Number(key)]) || conflicts[Number(key)] !== undefined));
+        localStorage.setItem(RASCUNHO_KEY, JSON.stringify({
+          raw, base: baseline, filtro: filterNome, campo: lastField.current, y: window.scrollY, ordem: sortField, direcao: sortDir,
+        }));
+      } catch { setError('Não foi possível guardar o rascunho neste aparelho.'); }
+    };
+    const resume = () => {
+      save();
+      if (dirty.current) sessionStorage.setItem('retomar-lista', owner);
+    };
+    const timer = window.setTimeout(save, 400);
+    window.addEventListener('kaizen-guardar', resume);
+    window.addEventListener('pagehide', save);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('kaizen-guardar', resume);
+      window.removeEventListener('pagehide', save);
+    };
+  }, [loadedKey, RASCUNHO_KEY, owner, qtdRaw, baseline, conflicts, filterNome, sortField, sortDir, showSuccess]);
 
   // ─── Input handler ────────────────────────────────────────────────────────
 
   const handleInput = (id: number, value: string) => {
+    dirty.current = true;
+    lastField.current = String(id);
+    if (conflicts[id] !== undefined && parseQtd(value) !== null) {
+      setBaseline(prev => ({ ...prev, [id]: conflicts[id] }));
+      setConflicts(prev => { const next = { ...prev }; delete next[id]; return next; });
+    }
     setQtdRaw((prev) => ({ ...prev, [id]: value }));
     const parsed = parseQtd(value);
     if (parsed !== null) {
@@ -284,7 +337,7 @@ export default function CollaboratorListaDetailPage() {
   // ─── Salvar rascunho ──────────────────────────────────────────────────────
 
   const handleSalvarRascunho = async () => {
-    if (!lista) return;
+    if (!lista || hasConflict || sending.current) return;
     try {
       const itens = lista.itensRef.map((ir) => ({
         itemRefId: ir.id,
@@ -292,7 +345,8 @@ export default function CollaboratorListaDetailPage() {
         quantidadeEsperada: baseline[ir.id] ?? ir.quantidadeAtual ?? 0,
       }));
       await api.put(`/v1/collaborator/listas/${listaId}/estoque`, { itens });
-      localStorage.setItem(RASCUNHO_KEY, JSON.stringify(qtdMap));
+      dirty.current = false;
+      if (RASCUNHO_KEY) localStorage.removeItem(RASCUNHO_KEY);
       // Atualiza baseline após salvar
       const newBaseline: Record<number, number> = {};
       lista.itensRef.forEach((ir) => {
@@ -310,7 +364,8 @@ export default function CollaboratorListaDetailPage() {
   const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const handleSubmeter = async () => {
-    if (!lista) return;
+    if (!lista || hasConflict || sending.current || showSuccess) return;
+    sending.current = true;
     setError('');
     setSubmitting(true);
     try {
@@ -333,7 +388,8 @@ export default function CollaboratorListaDetailPage() {
         setConcluidaSemCompra(false);
       }
 
-      localStorage.removeItem(RASCUNHO_KEY);
+      dirty.current = false;
+      if (RASCUNHO_KEY) localStorage.removeItem(RASCUNHO_KEY);
 
       setCountdown(5);
       setShowSuccess(true);
@@ -351,6 +407,7 @@ export default function CollaboratorListaDetailPage() {
     } catch (err) {
       setError(getApiErrorMessage(err, 'Erro ao submeter lista'));
     } finally {
+      sending.current = false;
       setSubmitting(false);
     }
   };
@@ -402,6 +459,9 @@ export default function CollaboratorListaDetailPage() {
         </div>
 
         {/* ── Alertas ── */}
+        {hasConflict && <Alert variant="warning" role="alert">
+          O estoque mudou enquanto você estava fora. Confira e digite novamente a quantidade dos itens sinalizados.
+        </Alert>}
         {error && (
           <Alert variant="danger" dismissible onClose={() => setError('')}>
             {error}
@@ -528,8 +588,13 @@ export default function CollaboratorListaDetailPage() {
                         onBlur={(e) =>
                           handleResolveExpr(ir.id, e.target.value)
                         }
+                        aria-invalid={conflicts[ir.id] !== undefined}
+                        data-contagem={ir.id}
                         data-estoque-input="true"
                       />
+                      {conflicts[ir.id] !== undefined && <small className="d-block text-danger">
+                        Estoque atualizado para {conflicts[ir.id]}. Digite novamente.
+                      </small>}
                     </td>
                     <td className={styles.td} style={{ textAlign: 'center' }}>
                       {pedido > 0 ? (
@@ -550,14 +615,14 @@ export default function CollaboratorListaDetailPage() {
           <Button
             variant="outline-secondary"
             onClick={handleSalvarRascunho}
-            disabled={submitting}
+            disabled={submitting || hasConflict}
           >
             Salvar Rascunho
           </Button>
           <Button
             variant="success"
             onClick={handleSubmeter}
-            disabled={submitting}
+            disabled={submitting || hasConflict}
           >
             {submitting ? (
               <><Spinner animation="border" size="sm" /> Submetendo...</>

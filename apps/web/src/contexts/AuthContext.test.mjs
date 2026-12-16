@@ -46,9 +46,9 @@ function harness(persistent, search = '') {
   const react = { createContext: () => ({ Provider: 'Provider' }), useContext: () => null,
     useState: v => [v, next => { if (typeof next !== 'boolean') state.user = typeof next === 'function' ? next(state.user) : next; }], useCallback: f => f, useEffect: fn => effects.push(fn) };
   const loaded = load('contexts/AuthContext.tsx', {
-    react, '@/lib/api': { __esModule: true, default: api, invalidateTokenCache() { state.invalidations++; } },
+    react, '@/lib/api': { __esModule: true, default: api, bindIdentity() {}, sameIdentity: () => true, currentSession: () => null, invalidateTokenCache() { state.invalidations++; } },
     '@/lib/logout-local': load('lib/logout-local.ts'), '@/lib/impersonation-context': load('lib/impersonation-context.ts'),
-    '@/lib/push-subscription': { ...pushModule, clearPushSubscription: async client => { state.pushCleanups.push({ server: Boolean(client), token: selected.getItem('accessToken') }); return state.cleanupSuccess; } },
+    '@/lib/push-subscription': { ...pushModule, clearPushSubscription: async client => { state.pushCleanups.push({ server: Boolean(client), token: localStorage.getItem('accessToken') ?? sessionStorage.getItem('accessToken') }); return state.cleanupSuccess; } },
   }, { localStorage, sessionStorage, window });
   return { actions: loaded.AuthProvider({ children: null }).props.value, localStorage, sessionStorage, selected, state, window, startBootstrap: () => effects.forEach(effect => effect()) };
 }
@@ -130,14 +130,15 @@ for (const persistent of [false, true]) {
     const h = harness(persistent);
     await h.actions.impersonate(2, 202);
     assert.equal(h.sessionStorage.getItem('restauranteId'), '202');
-    assert.equal(h.selected.getItem('accessToken'), 'synthetic-target');
+    assert.equal(h.localStorage.getItem('accessToken'), null);
+    assert.equal(h.sessionStorage.getItem('accessToken'), 'synthetic-target');
     h.state.failure = true;
     await assert.rejects(h.actions.endImpersonation(), /network failure/);
     assert.equal(h.sessionStorage.getItem('restauranteId'), '202');
     h.state.failure = false;
     await h.actions.endImpersonation();
     assert.equal(h.sessionStorage.getItem('restauranteId'), '101');
-    assert.equal(h.selected.getItem('accessToken'), 'synthetic-return');
+    assert.equal(h.sessionStorage.getItem('accessToken'), 'synthetic-return');
     assert.equal(h.state.user.role, 'SUPER_ADMIN');
     assert.equal(h.state.invalidations, 2);
     assert.equal(h.window.location.href, '/admin/restaurantes');

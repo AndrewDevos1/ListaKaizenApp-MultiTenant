@@ -19,10 +19,10 @@ if (!dbDisponivel && process.env.REQUIRE_DB_INTEGRATION === '1') {
 }
 export const describeDb = dbDisponivel ? describe : describe.skip;
 
-export async function bootApp(port = 0) {
+export async function bootApp(port = 0, jwtExpiration = '3650d') {
   process.env.DATABASE_URL = process.env.TEST_DATABASE_URL!;
   process.env.JWT_SECRET = randomBytes(32).toString('hex');
-  process.env.JWT_EXPIRATION = '3650d'; // relógio controlado atravessa semanas
+  process.env.JWT_EXPIRATION = jwtExpiration; // relógio controlado atravessa semanas
   const { AppModule } = await import('../../src/app.module');
   const moduleRef = await Test.createTestingModule({ imports: [AppModule] }).compile();
   const app: INestApplication = moduleRef.createNestApplication();

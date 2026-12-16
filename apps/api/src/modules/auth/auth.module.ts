@@ -1,3 +1,4 @@
+import { SessionController } from './session.controller';
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
@@ -26,7 +27,7 @@ import { SuperAdminTenantGuard } from '../almoxarifado/super-admin-tenant.guard'
     ConvitesModule,
     EmailModule,
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, SessionController],
   providers: [AuthService, JwtStrategy, RolesGuard, SuperAdminTenantGuard],
   exports: [AuthService],
 })

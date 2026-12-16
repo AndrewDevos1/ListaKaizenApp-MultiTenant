@@ -1,4 +1,6 @@
-import { Controller, Post, Get, Put, Delete, Body, Req, UseGuards, BadRequestException, ForbiddenException, HttpCode, Header } from '@nestjs/common';
+import type { Response } from 'express';
+import { clearRenewal } from './session';
+import { Res, Controller, Post, Get, Put, Delete, Body, Req, UseGuards, BadRequestException, ForbiddenException, HttpCode, Header } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { UserRole } from '@prisma/client';
@@ -35,8 +37,9 @@ export class AuthController {
 
   @Post('login')
   @ApiOperation({ summary: 'Login' })
-  login(@Body() dto: LoginDto) {
-    return this.authService.login(dto);
+  @Header('Cache-Control', 'no-store')
+  login(@Body() dto: LoginDto, @Res({ passthrough: true }) res: Response) {
+    return this.authService.login(dto, res);
   }
 
   @Post('forgot-password')
@@ -85,7 +88,7 @@ export class AuthController {
     const targetUserId = Number(body.targetUserId);
     const restauranteId = Number(body.restauranteId);
     if (!Number.isInteger(targetUserId) || targetUserId <= 0 || !Number.isInteger(restauranteId) || restauranteId <= 0) throw new BadRequestException('Usuário alvo e restaurante são obrigatórios');
-    return this.authService.startImpersonation(user.id, targetUserId, restauranteId, user.impersonating);
+    return this.authService.startImpersonation(user.id, targetUserId, restauranteId, user.impersonating, user.sessao?.id);
   }
 
   @Post('impersonation/end')
@@ -93,15 +96,20 @@ export class AuthController {
   @ApiBearerAuth()
   endImpersonation(@CurrentUser() user: any) {
     if (!user.impersonationSessionId || !user.operatorId) throw new ForbiddenException('Nenhuma personificação ativa');
-    return this.authService.endImpersonation(user.impersonationSessionId, user.operatorId);
+    return this.authService.endImpersonation(user.impersonationSessionId, user.operatorId, user.operatorSid);
   }
 
   @Post('logout')
   @HttpCode(204)
   @UseGuards(AuthGuard('jwt'))
   @ApiBearerAuth()
-  async logout(@CurrentUser() user: any) {
+  async logout(@CurrentUser() user: any, @Res({ passthrough: true }) res: Response) {
     await this.authService.logout(user.impersonationSessionId, user.operatorId);
+    const sid = user.sessao?.id ?? user.operatorSid;
+    if (sid) {
+      await this.authService.sessions.revoke(sid, user.operatorId ?? user.id);
+      clearRenewal(res, sid);
+    }
   }
 
   @Get('profile')

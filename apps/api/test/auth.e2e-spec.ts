@@ -319,7 +319,7 @@ describe('Auth and password reset (e2e)', () => {
     });
   });
 
-  it('revokes an impersonation session on logout, rejects replay, and preserves normal logout', async () => {
+  it('revokes both normal and impersonated access on logout and rejects replay', async () => {
     const started = await request(app.getHttpServer())
       .post('/api/v1/auth/impersonation/start')
       .set('Authorization', `Bearer ${superAdminToken}`)
@@ -347,7 +347,9 @@ describe('Auth and password reset (e2e)', () => {
     await expect(prisma.appLog.count({ where: { acao: 'IMPERSONATION_ENDED', entidadeId: session.id } })).resolves.toBe(1);
     await request(app.getHttpServer()).get('/api/v1/auth/profile')
       .set('Authorization', `Bearer ${adminAToken}`)
-      .expect(200);
+      .expect(401);
+    adminAToken = (await login('admin.a@e2e.local')).body.accessToken;
+    superAdminToken = (await login('super@e2e.local')).body.accessToken;
   });
 
   it('rejects an impersonation token after its persisted session expires', async () => {

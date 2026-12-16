@@ -10,7 +10,7 @@ const sidebar = await readFile(new URL('./Sidebar.tsx', import.meta.url), 'utf8'
 test('#208 settings routes retain their role layouts and both menu variants', () => {
   assert.match(admin, /<NavbarStyleSettings admin \/>/);
   assert.match(collaborator, /<NavbarStyleSettings admin={false} \/>/);
-  assert.equal((sidebar.match(/href={roleIsAdmin \? '\/admin\/configuracoes' : '\/collaborator\/configuracoes'}/g) ?? []).length, 2);
+  assert.equal((sidebar.match(/href={roleIsAdmin \? '\/admin\/configuracoes' : effectiveRole === UserRole\.CONTADOR \? '\/contador\/configuracoes' : '\/collaborator\/configuracoes'}/g) ?? []).length, 2);
 });
 
 test('#208 only the effective account can submit a server-confirmed navbar preference', () => {

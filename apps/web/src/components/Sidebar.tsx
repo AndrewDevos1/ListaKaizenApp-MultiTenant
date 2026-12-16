@@ -1189,7 +1189,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
                 Ajuda & Suporte
               </Link>
               <Link
-                href={roleIsAdmin ? '/admin/configuracoes' : '/collaborator/configuracoes'}
+                href={roleIsAdmin ? '/admin/configuracoes' : effectiveRole === UserRole.CONTADOR ? '/contador/configuracoes' : '/collaborator/configuracoes'}
                 className={styles.footerLink}
                 onClick={closeMobileMenu}
               >
@@ -1212,7 +1212,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
                 <FaQuestionCircle />
               </Link>
               <Link
-                href={roleIsAdmin ? '/admin/configuracoes' : '/collaborator/configuracoes'}
+                href={roleIsAdmin ? '/admin/configuracoes' : effectiveRole === UserRole.CONTADOR ? '/contador/configuracoes' : '/collaborator/configuracoes'}
                 className={styles.footerIconLink}
                 title="Configurações"
                 onClick={closeMobileMenu}

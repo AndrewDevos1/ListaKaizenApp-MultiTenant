@@ -7,7 +7,7 @@ import React, {
   useCallback,
   useEffect,
 } from 'react';
-import api, { invalidateTokenCache } from '@/lib/api';
+import api, { bindIdentity, sameIdentity, currentSession, invalidateTokenCache, rememberSession } from '@/lib/api';
 import { logoutWithLocalCleanup } from '@/lib/logout-local';
 import { clearPushSubscription, PushIdentityChangeError } from '@/lib/push-subscription';
 import { resolveRestauranteId, storeEffectiveTenant } from '@/lib/impersonation-context';
@@ -16,7 +16,7 @@ import { AuthUser, LoginResponse } from 'shared';
 interface AuthContextType {
   user: AuthUser | null;
   loading: boolean;
-  login: (identificador: string, senha: string, manterConectado?: boolean) => Promise<AuthUser>;
+  login: (identificador: string, senha: string, manterConectado?: boolean, inatividade?: number) => Promise<AuthUser>;
   logout: () => Promise<void>;
   isAdmin: boolean;
   isSuperAdmin: boolean;
@@ -45,6 +45,20 @@ function readStoredToken(): string | null {
   );
 }
 
+function storeLogin(data: LoginResponse, persistent = false) {
+  const storage = !data.user.impersonating && (data.sessao || persistent) ? localStorage : sessionStorage;
+  for (const store of [localStorage, sessionStorage]) {
+    store.removeItem('accessToken');
+    store.removeItem('user');
+    store.removeItem('sessao');
+  }
+  storage.setItem('accessToken', data.accessToken);
+  storage.setItem('user', JSON.stringify(data.user));
+  if (!data.user.impersonating && data.sessao) rememberSession(data.sessao, data.accessToken);
+  invalidateTokenCache();
+  bindIdentity();
+}
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Estado inicial estável entre server/client para evitar hydration mismatch.
   const [user, setUser] = useState<AuthUser | null>(null);
@@ -52,7 +66,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const token = readStoredToken();
+    bindIdentity();
     const storedUser = readStoredUser();
+    const sid = currentSession()?.id;
     if (!token || !storedUser) {
       setUser(null);
       setLoading(false);
@@ -63,7 +79,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setUser({ ...storedUser, restaurante: null });
     void api.get<AuthUser>('/v1/auth/profile')
       .then(({ data }) => {
-        if (readStoredToken() !== token) return;
+        if (readStoredToken() !== token && (!sid || sid !== currentSession()?.id)) return;
         const refreshed = { ...storedUser, ...data, restaurante: data.restaurante ?? null };
         const storage = localStorage.getItem('user') ? localStorage : sessionStorage;
         storage.setItem('user', JSON.stringify(refreshed));
@@ -76,32 +92,35 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .finally(() => { setLoading(false); });
   }, []);
 
-  const login = useCallback(async (identificador: string, senha: string, manterConectado = false) => {
-    const { data } = await api.post<LoginResponse>('/v1/auth/login', { email: identificador, senha });
-    // Dispose of the previous account's browser endpoint before changing credentials.
+  useEffect(() => {
+    if (!user?.impersonating) return;
+    const check = () => {
+      if (!sameIdentity()) {
+        sessionStorage.removeItem('accessToken');
+        sessionStorage.removeItem('user');
+        sessionStorage.removeItem('restauranteId');
+        sessionStorage.removeItem('impersonationOriginalTenant');
+        window.location.replace('/');
+      }
+    };
+    window.addEventListener('storage', check);
+    return () => window.removeEventListener('storage', check);
+  }, [user?.impersonating]);
+
+  const login = useCallback(async (identificador: string, senha: string, manterConectado = false, inatividade?: number) => {
+    // Não iniciar a contagem no outro aparelho se o preparo local falhar.
     if (!await clearPushSubscription(readStoredToken() ? api : undefined)) throw new PushIdentityChangeError();
-
-    const storage = manterConectado ? localStorage : sessionStorage;
-
-    localStorage.removeItem('accessToken');
-    localStorage.removeItem('user');
-    sessionStorage.removeItem('accessToken');
-    sessionStorage.removeItem('user');
-
-    storage.setItem('accessToken', data.accessToken);
-    storage.setItem('user', JSON.stringify(data.user));
-
-    invalidateTokenCache();
+    const { data } = await api.post<LoginResponse>('/v1/auth/login', { email: identificador, senha, ...(manterConectado ? { manterConectado } : inatividade ? { inatividade } : {}) });
+    sessionStorage.removeItem('restauranteId');
+    sessionStorage.removeItem('impersonationOriginalTenant');
+    storeLogin(data, manterConectado);
     setUser(data.user);
     setLoading(false);
     return data.user;
   }, []);
 
   const replaceAuth = useCallback((data: LoginResponse) => {
-    const storage = localStorage.getItem('accessToken') ? localStorage : sessionStorage;
-    storage.setItem('accessToken', data.accessToken);
-    storage.setItem('user', JSON.stringify(data.user));
-    invalidateTokenCache();
+    storeLogin(data);
     setUser(data.user);
   }, []);
 
@@ -126,15 +145,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [replaceAuth]);
 
   const logout = useCallback(async () => {
+    if (!sameIdentity()) { window.location.replace('/'); return; }
     const token = readStoredToken();
+    const sid = currentSession()?.id;
+    const changed = () => sid ? currentSession()?.id !== sid : readStoredToken() !== token;
     await clearPushSubscription(readStoredUser()?.impersonating ? undefined : api, readStoredUser()?.id ?? 0);
-    if (readStoredToken() !== token) return;
+    if (changed()) return;
     try {
       await logoutWithLocalCleanup(
         () => api.post('/v1/auth/logout'),
         () => {
-          if (readStoredToken() !== token) return;
+          if (changed()) return;
           invalidateTokenCache();
+          localStorage.removeItem('sessao');
           localStorage.removeItem('accessToken');
           localStorage.removeItem('user');
           sessionStorage.removeItem('accessToken');
@@ -143,6 +166,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             storage.removeItem('restauranteId');
             storage.removeItem('impersonationOriginalTenant');
           }
+          bindIdentity();
           setUser(null);
           setLoading(false);
         },
