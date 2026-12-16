@@ -506,14 +506,16 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
     const externo = await colaborador('RH Espelho Externo', B.id);
     await post(adminRh, '/admin/escalas-trabalho', { usuarioId: primeiro.u.id, ...escalaSemana('2026-10-01', '18:00', '02:00', []) }).expect(201);
     await post(adminRh, '/admin/escalas-trabalho', { usuarioId: segundo.u.id, ...escalaSemana('2026-10-01') }).expect(201);
+    // Cada batida avança o relógio do teste. A consulta deve ocorrer após a saída de 01/11.
+    await batida(segundo.token, '2026-10-30T11:00:00Z', { tipo: 'ENTRADA' }).expect(201);
     await batida(primeiro.token, '2026-10-31T21:00:00Z', { tipo: 'ENTRADA' }).expect(201);
     await batida(primeiro.token, '2026-11-01T05:00:00Z', { tipo: 'SAIDA' }).expect(201);
-    await batida(segundo.token, '2026-10-30T11:00:00Z', { tipo: 'ENTRADA' }).expect(201);
     const antes = await prisma.registroPonto.count({ where: { restauranteId: rh.id } });
 
     const individual = await get(adminRh, `/admin/espelho-ponto?competencia=2026-10&usuarioId=${primeiro.u.id}`);
     expect(individual.status).toBe(200);
     expect(individual.body.dias.find((x: any) => x.data === '2026-10-31')).toMatchObject({ minutosRealizados: 480, pendente: false });
+    expect(individual.body.totais).toMatchObject({ minutosPrevistos: 31 * 480, minutosRealizados: 480, saldoOperacionalMinutos: -30 * 480 });
     expect((await get(superT, `/admin/espelho-ponto?restauranteId=${rh.id}&competencia=2026-10&usuarioId=${primeiro.u.id}`)).status).toBe(200);
     expect((await get(primeiro.token, `/admin/espelho-ponto?competencia=2026-10&usuarioId=${primeiro.u.id}`)).status).toBe(403);
     expect((await get(adminRh, `/admin/espelho-ponto?competencia=2026-10&usuarioId=${externo.u.id}`)).status).toBe(404);
@@ -522,8 +524,8 @@ describeDb('E2E Ponto/RH (API + PostgreSQL descartável)', () => {
     expect(resumo.status).toBe(200);
     expect(resumo.body).toMatchObject({ competencia: '2026-10', totalColaboradores: 2, totalPendentes: 1 });
     expect(resumo.body.colaboradores).toEqual(expect.arrayContaining([
-      expect.objectContaining({ usuarioId: primeiro.u.id, nome: primeiro.u.nome, pendente: false, minutosRealizados: 480 }),
-      expect.objectContaining({ usuarioId: segundo.u.id, nome: segundo.u.nome, pendente: true }),
+      expect.objectContaining({ usuarioId: primeiro.u.id, nome: primeiro.u.nome, pendente: false, ...individual.body.totais }),
+      expect.objectContaining({ usuarioId: segundo.u.id, nome: segundo.u.nome, pendente: true, diasPendentes: 1, saldoOperacionalMinutos: null }),
     ]));
     expect(resumo.body.colaboradores.some((x: any) => x.usuarioId === externo.u.id)).toBe(false);
     expect(await prisma.registroPonto.count({ where: { restauranteId: rh.id } })).toBe(antes);
