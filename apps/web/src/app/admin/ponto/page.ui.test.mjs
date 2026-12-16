@@ -48,6 +48,17 @@ function resposta(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
+const rotaDashboard = '/api/v1/admin/espelho-ponto/dashboard';
+const agora = Date.parse('2026-12-14T20:45:00-03:00');
+const funcionario = {
+  usuarioId: 76, nome: 'Bia Alves', data: '2026-12-14', inicio: agora - 3600000, fim: agora + 3600000,
+  entrada: agora - 3600000, desde: agora - 3600000, situacao: 'TRABALHANDO', alerta: null,
+};
+const quadro = { restauranteId: 3, agora, fuso: 'America/Sao_Paulo', pessoas: [funcionario,
+  { ...funcionario, usuarioId: 77, nome: 'Lucas Lima', entrada: null, desde: null, situacao: 'ATRASADO', alerta: 'ATRASO' },
+] };
+let dashboard;
+
 function iniciarApi() {
   return new Promise((resolve) => {
     apiServer = createServer((req, res) => {
@@ -57,6 +68,7 @@ function iniciarApi() {
       }
       const url = new URL(req.url, 'http://localhost');
       apiCalls.push(url.pathname + url.search);
+      if (url.pathname === rotaDashboard) return dashboard(res, Number(url.searchParams.get('restauranteId')));
       if (falharEspelho && url.pathname.includes('/espelho-ponto')) return resposta(res, 500, { message: 'offline' });
       if (falharBatidas && url.pathname === '/api/v1/admin/ponto/batidas' && req.method === 'GET') return resposta(res, 500, { message: 'offline' });
       if (url.pathname === '/api/v1/auth/login' && req.method === 'POST') {
@@ -106,6 +118,7 @@ async function esperar(url, tentativas = 120) {
 }
 
 async function iniciarChrome() {
+  dashboard = res => resposta(res, 200, quadro);
   browser = await chromium.launch({ executablePath: browserExecutable, headless: true });
   const context = await browser.newContext();
   page = await context.newPage();
@@ -210,6 +223,7 @@ after(async () => {
 });
 
 beforeEach(async () => {
+  dashboard = res => resposta(res, 200, quadro);
   vinculo = null; vinculosSalvos.length = 0;
   falharEspelho = false; espelhoSemReferencia = false; falharBatidas = false; batidas = []; mutacoes.length = 0; logins.length = 0; conflitarPatch = false; falharAtribuicao = false; falharExcecao = false; excecoes.length = 0; excecaoMutacoes.length = 0; escalas = []; atribuicoesModelo.length = 0; modelosCriados.length = 0;
   await page.goto(`http://127.0.0.1:${webPort}/admin/ponto`);
@@ -220,7 +234,7 @@ beforeEach(async () => {
 });
 
 test('navega pelas áreas e mantém escala legada fora do fluxo primário', async () => {
-  assert.deepEqual(await page.locator('nav[aria-label="Áreas do ponto"] a').allTextContents(), ['Visão geral', 'Jornadas e atribuições', 'Espelho', 'Banco', 'Folgas']);
+  assert.deepEqual(await page.locator('nav[aria-label="Áreas do ponto"] a').allTextContents(), ['Dashboard', 'Jornadas e atribuições', 'Calendário', 'Espelho', 'Banco de horas', 'Folgas']);
   assert.equal(await page.getByText('Nova escala de trabalho').count(), 0);
   await clicar('a', 'Jornadas e atribuições');
   await esperarDom('Criar jornada');
@@ -383,7 +397,7 @@ test('consulta espelho RH pela UI renderizada e mostra resultado', async () => {
   }
   await clicar('button', 'Ver espelho');
   await esperarDom('Espelho individual: realizado 08:00');
-  const espelhoCalls = apiCalls.filter((url) => url.includes('/espelho-ponto'));
+  const espelhoCalls = apiCalls.filter(url => url.includes('/espelho-ponto') && !url.startsWith(rotaDashboard));
   assert.ok(espelhoCalls.length >= 2);
   assert.ok(espelhoCalls.every((url) => [
     '/api/v1/admin/espelho-ponto?competencia=2026-11&usuarioId=7',
@@ -649,3 +663,96 @@ for (const width of [1365, 375]) {
     }
   });
 }
+
+test('dashboard combina filtro e busca, localiza o alerta por teclado e preserva navegação', async () => {
+  const painel = page.locator('#visao-geral');
+  const trabalhando = painel.getByRole('button', { name: /Trabalhando/ });
+  await trabalhando.click();
+  assert.equal(await trabalhando.getAttribute('aria-pressed'), 'true');
+  await painel.getByLabel('Buscar nome').fill('lúcas');
+  await painel.getByText('Nenhuma pessoa corresponde aos filtros.').waitFor();
+  assert.equal(await painel.locator('button[aria-pressed] strong').first().textContent(), '2');
+  await painel.locator('aside button').press('Enter');
+  await painel.locator('#turno-77:focus').waitFor();
+  assert.equal(await trabalhando.getAttribute('aria-pressed'), 'false');
+  assert.equal(await painel.getByLabel('Buscar nome').inputValue(), '');
+  assert.deepEqual(await painel.locator('nav a').evaluateAll(links => links.map(a => a.getAttribute('href'))),
+    ['#visao-geral', '#jornadas', '/admin/calendario-equipe', '#espelho', '#banco', '#folgas']);
+  for (const hash of ['espelho', 'banco', 'jornadas', 'visao-geral']) {
+    await painel.locator(`a[href="#${hash}"]`).click();
+    await painel.locator(`a[href="#${hash}"][aria-current]`).waitFor();
+    assert.equal(new URL(page.url()).hash, '#' + hash);
+  }
+});
+
+test('a sincronização de 15 s conserva foco, filtro, busca e formulário em edição', async () => {
+  const painel = page.locator('#visao-geral');
+  await painel.getByRole('button', { name: /Trabalhando/ }).click();
+  await painel.getByLabel('Buscar nome').fill('bia');
+  const campo = page.getByLabel('Nome do modelo', { exact: true });
+  await campo.fill('Turno em edição');
+  dashboard = res => resposta(res, 200, { ...quadro, pessoas: [{ ...funcionario, nome: 'Bia Silva' }] });
+  await painel.getByText('Bia Silva').waitFor({ timeout: 20000 });
+  assert.equal(await campo.inputValue(), 'Turno em edição');
+  assert.ok(await campo.evaluate(e => document.activeElement === e));
+  assert.equal(await painel.getByLabel('Buscar nome').inputValue(), 'bia');
+  assert.equal(await painel.locator('button[aria-pressed=true] strong').textContent(), '1');
+});
+
+test('falha, conexão e resposta antiga não substituem os dados já sincronizados', async () => {
+  const painel = page.locator('#visao-geral');
+  const atualizar = painel.getByLabel('Atualizar painel');
+  let liberar;
+  let chamadas = 0;
+  dashboard = res => { chamadas++; liberar = () => resposta(res, 200, quadro); };
+  await atualizar.click();
+  await painel.locator('[aria-label="Atualizar painel"][aria-disabled="true"]').waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.waitForRequest(r => r.url().includes(rotaDashboard), { timeout: 100 }).catch(() => {});
+  assert.equal(chamadas, 1);
+  await page.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await painel.getByText(/Dados desatualizados/).waitFor();
+  await painel.locator('#turno-77').waitFor();
+  dashboard = res => resposta(res, 200, { ...quadro, pessoas: [] });
+  await page.evaluate(() => window.dispatchEvent(new Event('online')));
+  await painel.getByText('Nenhuma escala ou batida para o turno.').waitFor();
+  liberar();
+  await page.waitForLoadState('networkidle');
+  assert.equal(await painel.locator('#turno-77').count(), 0);
+  dashboard = res => resposta(res, 403, {});
+  await atualizar.click();
+  await painel.getByText(/Acesso ao painel indisponível/).waitFor();
+  assert.equal(await painel.locator('button[aria-pressed]').count(), 0);
+  dashboard = res => resposta(res, 503, {});
+  await page.reload();
+  await painel.getByText(/Não foi possível atualizar o painel/).waitFor();
+  dashboard = res => resposta(res, 200, quadro);
+  await atualizar.click();
+  await painel.locator('#turno-77').waitFor();
+});
+
+test('a troca de restaurante limpa o painel e rejeita resposta de outro restaurante', async () => {
+  const p = await browser.newPage({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  const user = { id: 2, nome: 'Operador', email: 'op@teste.local', role: 'SUPER_ADMIN', restauranteId: null };
+  try {
+    p.setDefaultTimeout(8000);
+    await p.addInitScript(u => {
+      localStorage.setItem('accessToken', 'teste');
+      localStorage.setItem('user', JSON.stringify(u));
+    }, user);
+    await p.route('**/v1/auth/profile*', r => r.fulfill({ json: user, headers: { 'access-control-allow-origin': '*' } }));
+    await p.goto(`http://127.0.0.1:${webPort}/admin/ponto?restauranteId=3`);
+    const painel = p.locator('#visao-geral');
+    await painel.locator('#turno-77').waitFor();
+    await p.evaluate(() => history.pushState({}, '', '?restauranteId=4'));
+    await painel.getByText(/Não foi possível confirmar o restaurante/).waitFor();
+    assert.equal(await painel.getByText(/Lucas Lima/).count(), 0);
+    const nome = 'Colaborador' + 'Santos'.repeat(20);
+    dashboard = (res, restauranteId) => resposta(res, 200, { ...quadro, restauranteId, pessoas: [{ ...funcionario, nome }] });
+    await painel.getByLabel('Atualizar painel').tap();
+    await painel.getByText(nome).waitFor();
+    assert.ok(await painel.evaluate(e => e.scrollWidth <= e.clientWidth));
+    await painel.locator('summary').first().tap();
+    assert.equal(await painel.locator('details').first().getAttribute('open'), null);
+  } finally { await p.close(); }
+});

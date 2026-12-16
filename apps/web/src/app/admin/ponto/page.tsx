@@ -1,5 +1,6 @@
 'use client';
 
+import DashboardPonto from './DashboardPonto';
 import FolgasCompensatorias from '@/components/FolgasCompensatorias';
 import { useAuth } from '@/contexts/AuthContext';
 import { dataBR } from '@/lib/formatar';
@@ -301,15 +302,9 @@ export default function AdminPontoPage() {
 
   return (
     <>
-      <h2>Ponto e banco de horas</h2>
-      <nav aria-label="Áreas do ponto" className="d-flex flex-wrap gap-2 mb-3">
-        <a className="btn btn-primary" href="#visao-geral">Visão geral</a>
-        <a className="btn btn-outline-primary" href="#jornadas">Jornadas e atribuições</a>
-        <a className="btn btn-outline-primary" href="#espelho">Espelho</a>
-        <a className="btn btn-outline-primary" href="#banco">Banco</a>
-        {gestorLocal && <a className="btn btn-outline-primary" href="#folgas">Folgas</a>}
-      </nav>
-      <section id="visao-geral"><Alert variant="light">Selecione um colaborador no Espelho para informar a admissão. Em Jornadas e atribuições, defina os horários e os dias de trabalho.</Alert></section>
+      <DashboardPonto gestor={gestorLocal} />
+      <h2 className="h4">Ponto e banco de horas</h2>
+      <p>Selecione um colaborador no Espelho para informar a admissão. Em Jornadas e atribuições, defina os horários e os dias de trabalho.</p>
       {erro && <Alert variant="danger">{erro}</Alert>}
       {ok && <Alert variant="success">{ok}</Alert>}
       {gestorLocal && <FolgasCompensatorias gestor aoDecidir={() => {

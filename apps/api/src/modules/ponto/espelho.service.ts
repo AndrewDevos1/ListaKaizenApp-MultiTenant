@@ -1,3 +1,5 @@
+import type { DashboardPonto } from 'shared';
+import { classificarTurno, escolherTurno } from './dashboard-turno';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, VinculoPonto } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -112,6 +114,59 @@ export class EspelhoService {
     return { data, contagens: { foraDoVinculo: colaboradores.filter((v) => v.status === 'FORA_VINCULO').length, total: colaboradores.length, livre: colaboradores.filter((v) => v.status === 'LIVRE').length, vigente: colaboradores.filter((v) => v.status === 'VIGENTE' || v.status === 'SEM_INTERVALO').length, futura: colaboradores.filter((v) => v.status === 'FUTURA').length, semIntervalo: colaboradores.filter((v) => v.status === 'SEM_INTERVALO').length, folga: colaboradores.filter((v) => v.status === 'FOLGA').length, ausencia: colaboradores.filter((v) => v.status === 'AUSENCIA').length, conflito: colaboradores.filter((v) => v.status === 'CONFLITO').length }, colaboradores };
   }
 
+  async dashboardRh(restauranteId: number): Promise<DashboardPonto> {
+    return this.prisma.$transaction(async db => {
+      const agora = Date.now();
+      const local = instanteLocal(new Date(agora));
+      const hoje = local.data;
+      const ontem = adicionarDias(hoje, -1);
+      const meiaNoite = agora - agora % 60_000 - minutos('00:00', local.hora) * 60_000;
+      const quadro: DashboardPonto = { restauranteId, agora, fuso: 'America/Sao_Paulo', pessoas: [] };
+      const usuarios = await db.usuario.findMany({
+        where: { restauranteId, role: 'COLLABORATOR', ativo: true, aprovado: true },
+        select: { id: true, nome: true }, orderBy: [{ nome: 'asc' }, { id: 'asc' }],
+      });
+      if (!usuarios.length) return quadro;
+
+      const [batidas, escalas, atribuicoes, excecoes, atestados, ausencias, , vinculos, folgas] =
+        await this.consultarDados(restauranteId, { in: usuarios.map(u => u.id) },
+          dataUtc(ontem), dataUtc(hoje), undefined, db, false);
+      const registrosDe = porUsuario(batidas), escalasDe = porUsuario(escalas), modelosDe = porUsuario(atribuicoes);
+      const excecoesDe = porUsuario(excecoes), atestadosDe = porUsuario(atestados), ausenciasDe = porUsuario(ausencias);
+      const vinculosDe = porUsuario(vinculos), folgasDe = porUsuario(folgas);
+      for (const { id, nome } of usuarios) {
+        const registros = agruparRegistros(registrosDe(id));
+        const turno = (data: string, zero: number) => {
+          const pedido = folgasDe(id).find(p => dataIso(p.data) === data && p.situacao === 'APROVADA');
+          const { dia, tolerancia, inconsistente } = resolverDia(data, registros, escalasDe(id), modelosDe(id),
+            excecoesDe(id), atestadosDe(id), ausenciasDe(id), [], local, vinculosDe(id)[0], pedido);
+          const j = dia.jornadaEfetiva;
+          const dispensa = !!pedido || !!dia.classificacao ||
+            (!!dia.minutosPrevistos && dia.minutosAbonados >= dia.minutosPrevistos);
+          const escalado = !dispensa && j?.trabalha && j.entradaPrevista && j.saidaPrevista;
+          const inicio = escalado ? zero + minutos('00:00', j.entradaPrevista!) * 60_000 : null;
+          const horaTurno = (hora: string) => inicio! + minutos(j!.entradaPrevista!, hora) * 60_000;
+          const fim = escalado ? horaTurno(j.saidaPrevista!) : null;
+          const referencia = dia.intervaloPrevistoMinutos;
+          const flexivel = j?.modalidadeIntervalo === 'DURACAO_FLEXIVEL';
+          return classificarTurno({
+            usuarioId: id, nome, data, inicio, fim, toleranciaMinutos: tolerancia,
+            batidas: dia.batidas.map(b => ({ tipo: b.tipo, instante: b.registradoEm.getTime() })),
+            inconsistente: inconsistente || dia.conflitos.ativo || (!!dia.batidas.length && !!pedido),
+            intervalo: escalado && referencia ? {
+              inicio: !flexivel && j.intervaloInicio ? horaTurno(j.intervaloInicio) : null,
+              fim: !flexivel && j.intervaloFim ? horaTurno(j.intervaloFim) : null,
+              referencia, maximo: j.intervaloMaximoMinutos,
+            } : null,
+          }, agora);
+        };
+        const pessoa = escolherTurno(turno(ontem, meiaNoite - 86_400_000), turno(hoje, meiaNoite), agora, meiaNoite);
+        if (pessoa) quadro.pessoas.push(pessoa);
+      }
+      return quadro;
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
+  }
+
   async calendarioRh(restauranteId: number, competencia: string, usuarioId?: number, areaId?: number) {
     const { inicio, fim } = competenciaMes(competencia);
     const usuarios = await this.prisma.usuario.findMany({
@@ -163,7 +218,7 @@ export class EspelhoService {
     return minutos;
   }
 
-  private consultarDados(restauranteId: number, usuarioId: UsuarioIdFiltro, inicio: Date, fim: Date, vinculos?: VinculoPonto[], db: Prisma.TransactionClient = this.prisma): Promise<[RegistroEspelho[], EscalaComDias[], AtribuicaoComDias[], ExcecaoEspelho[], AtestadoEspelho[], AusenciaEspelho[], BancoHorasEspelho[], VinculoPonto[], FolgaEspelho[]]> {
+  private consultarDados(restauranteId: number, usuarioId: UsuarioIdFiltro, inicio: Date, fim: Date, vinculos?: VinculoPonto[], db: Prisma.TransactionClient = this.prisma, incluirBanco = true): Promise<[RegistroEspelho[], EscalaComDias[], AtribuicaoComDias[], ExcecaoEspelho[], AtestadoEspelho[], AusenciaEspelho[], BancoHorasEspelho[], VinculoPonto[], FolgaEspelho[]]> {
     return Promise.all([
       db.registroPonto.findMany({ where: { restauranteId, usuarioId, removidoEm: null, dataOperacional: { gte: inicio, lte: fim } }, select: { id: true, usuarioId: true, restauranteId: true, tipo: true, registradoEm: true, dataOperacional: true }, orderBy: [{ dataOperacional: 'asc' }, { registradoEm: 'asc' }, { id: 'asc' }] }),
       db.escalaTrabalho.findMany({ where: { restauranteId, usuarioId, vigenciaInicio: { lte: fim }, OR: [{ vigenciaFim: null }, { vigenciaFim: { gte: inicio } }] }, select: { usuarioId: true, vigenciaInicio: true, vigenciaFim: true, dias: { select: { diaSemana: true, trabalha: true, entradaPrevista: true, saidaPrevista: true, toleranciaMinutos: true } } }, orderBy: { vigenciaInicio: 'desc' } }),
@@ -171,7 +226,7 @@ export class EspelhoService {
       db.jornadaExcecao.findMany({ where: { restauranteId, usuarioId, data: { gte: inicio, lte: fim }, canceladaEm: null }, select: { usuarioId: true, data: true, trabalha: true, entradaPrevista: true, saidaPrevista: true, modalidadeIntervalo: true, intervaloInicio: true, intervaloFim: true, intervaloMinimoMinutos: true, intervaloReferenciaMinutos: true, intervaloMaximoMinutos: true } }),
       db.atestado.findMany({ where: { restauranteId, usuarioId, situacao: 'APROVADO', inicio: { lte: dataUtc(adicionarDias(dataIso(fim), 1)) }, fim: { gte: inicio } }, select: { usuarioId: true, inicio: true, fim: true, horaInicio: true, horaFim: true } }),
       db.classificacaoAusencia.findMany({ where: { restauranteId, usuarioId, data: { gte: inicio, lte: fim } }, select: { usuarioId: true, data: true, tipo: true, motivo: true, pedidoFolgaId: true } }),
-      db.lancamentoBancoHoras.findMany({ where: { restauranteId, usuarioId, dataReferencia: { gte: inicio, lte: fim } }, select: { usuarioId: true, dataReferencia: true, tipo: true, minutosDelta: true, motivo: true } }),
+      !incluirBanco ? [] : db.lancamentoBancoHoras.findMany({ where: { restauranteId, usuarioId, dataReferencia: { gte: inicio, lte: fim } }, select: { usuarioId: true, dataReferencia: true, tipo: true, minutosDelta: true, motivo: true } }),
       vinculos ?? db.vinculoPonto.findMany({ where: { restauranteId, usuarioId } }),
       db.pedidoFolga.findMany({
         where: { restauranteId, usuarioId, data: { gte: inicio, lte: fim }, OR: [
@@ -260,6 +315,7 @@ function apurar(registros: Array<{ tipo: string; registradoEm: Date }>) {
   return {
     minutos: periodos.reduce((total, p) => total + p.minutos, 0),
     periodos,
+    inconsistente,
     pendente: inconsistente || (!!registros.length && anterior !== 'SAIDA'),
   };
 }
@@ -320,7 +376,21 @@ function agruparRegistros(registros: RegistroEspelho[]) {
   for (const registro of registros) { const data = dataCivil(registro.dataOperacional); porDia.set(data, [...(porDia.get(data) ?? []), registro]); }
   return porDia;
 }
-function apurarDiaEspelho(data: string, porDia: Map<string, RegistroEspelho[]>, escalas: EscalaComDias[], atribuicoes: AtribuicaoComDias[], excecoes: ExcecaoEspelho[], atestados: AtestadoEspelho[], ausencias: AusenciaEspelho[], bancoHoras: BancoHorasEspelho[], agora: ReturnType<typeof instanteLocal>, vinculo?: VinculoPonto, pedido?: FolgaEspelho) {
+function porUsuario<T extends { usuarioId: number }>(itens: T[]) {
+  const grupos = new Map<number, T[]>();
+  for (const item of itens) {
+    const grupo = grupos.get(item.usuarioId);
+    if (grupo) grupo.push(item);
+    else grupos.set(item.usuarioId, [item]);
+  }
+  return (id: number) => grupos.get(id) ?? [];
+}
+
+function apurarDiaEspelho(...dados: Parameters<typeof resolverDia>) {
+  return resolverDia(...dados).dia;
+}
+
+function resolverDia(data: string, porDia: Map<string, RegistroEspelho[]>, escalas: EscalaComDias[], atribuicoes: AtribuicaoComDias[], excecoes: ExcecaoEspelho[], atestados: AtestadoEspelho[], ausencias: AusenciaEspelho[], bancoHoras: BancoHorasEspelho[], agora: ReturnType<typeof instanteLocal>, vinculo?: VinculoPonto, pedido?: FolgaEspelho) {
   const folga = pedido?.estornoId ? undefined : pedido?.situacao;
   const foraDoVinculo = foraDoPeriodo(data, vinculo);
   const batidas = porDia.get(data) ?? [];
@@ -378,7 +448,7 @@ function apurarDiaEspelho(data: string, porDia: Map<string, RegistroEspelho[]>, 
     intervaloReferenciaMinutos: diaJornada.intervaloReferenciaMinutos ?? null,
     intervaloMaximoMinutos: diaJornada.intervaloMaximoMinutos ?? null,
   } : null;
-  return {
+  const dia = {
     data, folga, foraDoVinculo, batidas, jornadaEfetiva, minutosPrevistos, intervaloPrevistoMinutos,
     modalidadeIntervalo: diaJornada?.modalidadeIntervalo ?? null,
     intervaloMinimoMinutos: diaJornada?.intervaloMinimoMinutos ?? null,
@@ -391,6 +461,7 @@ function apurarDiaEspelho(data: string, porDia: Map<string, RegistroEspelho[]>, 
     conflitos: { ativo: motivosConflito.length > 0, motivos: motivosConflito },
     saldoOperacionalMinutos,
   };
+  return { dia, tolerancia, inconsistente: apuracao.inconsistente };
 }
 
 type DiaApurado = ReturnType<typeof apurarDiaEspelho>;

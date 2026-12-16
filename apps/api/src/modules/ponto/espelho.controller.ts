@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, Param, ParseIntPipe, Put, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Header, Param, ParseIntPipe, Put, Query, UseGuards } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Modulo, Roles, TenantId } from '../../common/decorators';
@@ -46,6 +46,16 @@ export class EspelhoRhController {
     @Body() dto: VinculoPontoDto,
   ) {
     return this.service.salvarVinculo(restauranteId, adminId, usuarioId, dto);
+  }
+
+  @Get('dashboard')
+  @Header('Cache-Control', 'private, no-store')
+  @ApiOperation({ summary: 'Situação do turno pela escala e pelas batidas do restaurante' })
+  dashboard(@TenantId() restauranteId: number, @Query('restauranteId') solicitado?: string) {
+    if (solicitado !== undefined && Number(solicitado) !== restauranteId) {
+      throw new ForbiddenException('Restaurante não autorizado');
+    }
+    return this.service.dashboardRh(restauranteId);
   }
 
   @Get('cobertura-jornadas')
