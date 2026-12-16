@@ -4,7 +4,7 @@ import { PontoCorrecoesService } from './ponto-correcoes.service';
 const base = { id: 9, usuarioId: 7, restauranteId: 3, tipo: 'ENTRADA' as any, registradoEm: new Date('2026-11-03T11:00:00Z'), dataOperacional: new Date('2026-11-03T00:00:00Z'), observacoes: null, versao: 2, removidoEm: null };
 
 describe('PontoCorrecoesService', () => {
-  const tx = { registroPonto: { findFirst: jest.fn(), updateMany: jest.fn(), create: jest.fn() }, correcaoPonto: { create: jest.fn() }, usuario: { findFirst: jest.fn() } };
+  const tx = { $executeRaw: jest.fn(), registroPonto: { findFirst: jest.fn(), updateMany: jest.fn(), create: jest.fn() }, correcaoPonto: { create: jest.fn() }, usuario: { findFirst: jest.fn() } };
   const prisma = { $transaction: jest.fn((fn) => fn(tx)), registroPonto: { findMany: jest.fn() } } as any;
   const service = new PontoCorrecoesService(prisma);
 

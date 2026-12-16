@@ -15,7 +15,9 @@ export class AtestadosService {
     const usuario = await this.prisma.usuario.findFirst({ where: { id: dto.usuarioId, restauranteId }, select: { id: true } }); if (!usuario) throw new NotFoundException('Usuário não encontrado para este restaurante');
     const solicitacaoHash = createHash('md5').update([restauranteId, usuario.id, dto.inicio, dto.fim, dto.horaInicio ?? '', dto.horaFim ?? '', motivo].join('|')).digest('hex');
     try {
-      return await this.prisma.$transaction(async (tx) => { const atestado = await tx.atestado.create({ data: { usuarioId: usuario.id, restauranteId, inicio, fim, horaInicio: dto.horaInicio, horaFim: dto.horaFim, motivo, criadoPorId: adminId, situacao: 'PENDENTE', solicitacaoHash } }); await tx.appLog.create({ data: { acao: 'ATESTADO_CRIADO', entidade: 'Atestado', entidadeId: atestado.id, restauranteId, usuarioId: adminId, detalhes: { usuarioId: usuario.id, inicio: dto.inicio, fim: dto.fim } } }); return atestado; });
+      return await this.prisma.$transaction(async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(${dto.usuarioId}::int, ${restauranteId}::int)`;
+        const atestado = await tx.atestado.create({ data: { usuarioId: usuario.id, restauranteId, inicio, fim, horaInicio: dto.horaInicio, horaFim: dto.horaFim, motivo, criadoPorId: adminId, situacao: 'PENDENTE', solicitacaoHash } }); await tx.appLog.create({ data: { acao: 'ATESTADO_CRIADO', entidade: 'Atestado', entidadeId: atestado.id, restauranteId, usuarioId: adminId, detalhes: { usuarioId: usuario.id, inicio: dto.inicio, fim: dto.fim } } }); return atestado; });
     } catch (error) {
       if ((error as { code?: string }).code === 'P2002') throw new ConflictException('Atestado duplicado');
       throw error;

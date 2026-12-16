@@ -7,12 +7,14 @@ export class BancoHorasService {
   constructor(private readonly prisma: PrismaService) {}
 
   async criar(restauranteId: number, adminId: number, dto: CriarLancamentoBancoHorasDto) {
+    if (dto.tipo === 'FOLGA_COMPENSATORIA') throw new BadRequestException('Use um pedido de folga para compensar horas.');
     const dataReferencia = parseData(dto.dataReferencia);
     if (!Number.isInteger(dto.minutosDelta) || dto.minutosDelta === 0) throw new BadRequestException('minutosDelta não pode ser zero');
     const inicio = dto.periodoInicio ? parseData(dto.periodoInicio) : undefined;
     const fim = dto.periodoFim ? parseData(dto.periodoFim) : undefined;
     if (inicio && fim && inicio > fim) throw new BadRequestException('periodoFim não pode ser anterior a periodoInicio');
     return this.prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${dto.usuarioId}::int, ${restauranteId}::int)`;
       const usuario = await tx.usuario.findFirst({ where: { id: dto.usuarioId, restauranteId, role: { in: ['ADMIN', 'COLLABORATOR'] } }, select: { id: true } });
       if (!usuario) throw new NotFoundException('Usuário não encontrado');
       const lancamento = await tx.lancamentoBancoHoras.create({ data: { usuarioId: usuario.id, restauranteId, tipo: dto.tipo, minutosDelta: dto.minutosDelta, dataReferencia, periodoInicio: inicio, periodoFim: fim, motivo: dto.motivo.trim(), criadoPorId: adminId } });

@@ -28,8 +28,11 @@ export class AusenciasService {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${usuario.id}::int, ${restauranteId}::int)`;
       const anterior = await tx.classificacaoAusencia.findUnique({
         where: { usuarioId_restauranteId_data: { usuarioId: usuario.id, restauranteId, data } },
-        select: { tipo: true },
+        select: { tipo: true, pedidoFolgaId: true },
       });
+      if (anterior?.pedidoFolgaId) {
+        throw new BadRequestException('Estorne a folga compensatória em Ponto antes de reclassificar o dia.');
+      }
       const classificacao = await tx.classificacaoAusencia.upsert({
         where: { usuarioId_restauranteId_data: { usuarioId: usuario.id, restauranteId, data } },
         create: {

@@ -14,6 +14,7 @@ describe('AtestadosService', () => {
   beforeEach(() => {
     jest.resetAllMocks();
     prisma.$transaction.mockImplementation((callback: (tx: any) => unknown) => callback({
+      $executeRaw: jest.fn(),
       atestado: prisma.atestado, appLog: prisma.appLog,
     }));
   });
