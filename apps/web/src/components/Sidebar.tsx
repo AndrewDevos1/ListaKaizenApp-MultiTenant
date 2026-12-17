@@ -905,7 +905,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
       <nav id="kaizen-sidebar-navigation" className={styles.sidebarWrapper} onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
         {/* Header */}
         <div className={styles.sidebarHeader}>
-          <h1 title={restaurantName}>{restaurantName}</h1>
+          <h1 title={restaurantName}>{restaurantName === 'Gestão Kaizen' && <img src="/brand/k-azul.svg" alt="" width="28" height="26" style={{ verticalAlign: 'middle', marginRight: 6 }} />}{restaurantName}</h1>
           <div className={styles.sidebarHeaderActions}>
             <NotificationBell inactive={isSuperAdmin} />
             <button

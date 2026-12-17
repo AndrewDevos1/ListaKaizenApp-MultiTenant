@@ -87,7 +87,7 @@ test('activation replaces only old shell cache, preserving user data caches', as
   let pending;
   listeners.get('activate')({ waitUntil: value => { pending = value; } });
   await pending;
-  assert.deepEqual(removed, ['kaizen-shell-v6']);
+  assert.deepEqual(removed, ['kaizen-shell-v6', 'kaizen-shell-v7']);
 });
 
 test('push retains emblem icon and monochrome badge', async () => {

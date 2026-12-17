@@ -69,7 +69,7 @@ export default function LoginPage() {
     <div className={styles.loginWrapper}>
       <div className={styles.glassContainer}>
         <div className={styles.cardHeader}>
-          <h1 className={styles.cardTitle}>Gestão Kaizen</h1>
+          <h1 className={styles.cardTitle}><img src="/brand/k-azul.svg" alt="" width="38" height="35" style={{ verticalAlign: 'middle', marginRight: 8 }} />Gestão Kaizen</h1>
           <p className={styles.cardSubtitle}>Organização para o seu restaurante</p>
         </div>
 

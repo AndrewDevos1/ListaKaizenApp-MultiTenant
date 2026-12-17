@@ -1,0 +1,9 @@
+# K azul — referência #238
+
+Fonte: recorte PNG 48×44 (x=31, y=9) do mockup 1586×992 aprovado em 14/12/2026. SHA-256 do recorte decodificado do bloco base64 do ticket: `0dadfdb38c9b9183f0a2112a78f724b6957c97ffbde8aef45301a83d8e57f34c` (2993 bytes); SHA-256 do mockup integral, declarado no ticket, **não verificado localmente**: `ef6cee8451c6de25fbf554ef08f1f005aa9e8df6a47908319d89512220ff4367`.
+
+Traçado próprio `k-azul.svg`: `viewBox="0 0 48 44"`, haste x7–19 / y6–37, braços diagonais separados x20–42 / y6–37; sem fundo. Paleta amostrada: azul central aproximado `#007cf7`, azul alto `#0987ff`, azul baixo `#168eff`; fundo original do mockup aproximadamente `#1a1f24` **não** faz parte do símbolo. O recorte rasterizado contém antialias, ruído e sombreamento por pixel; vetor preserva a silhueta geométrica, não reproduz cada pixel. A assinatura clara/escura mantém tipografia do sistema; nenhuma fonte original foi fornecida.
+
+Gerar derivados: `node apps/web/public/brand/generate.cjs` (usa `sharp` já instalado). PNG regulares transparentes: 32, 180, 192, 512; maskable 192/512 com campo sólido `#1a1f24`, símbolo restrito a 56% do lado, centro dentro do círculo seguro de diâmetro 80%; badge 96 monocromático branco/transparente (cor da barra de notificações depende do sistema). Favicon ICO contém PNGs 16 e 32.
+
+Comparação: `comparison.png` coloca recorte original à esquerda, vetor rasterizado à direita, ambos com o fundo da referência; manter o recorte **somente** como evidência, nunca como asset servido. No login, navbar e home o símbolo aparece junto ao nome; na barra lateral o K aparece somente quando o nome exibido é Gestão Kaizen, preservando a identidade do tenant. O contraste em fundos claros/escuros e tamanhos 16/32 depende do renderer/dispositivo; instalação PWA física, sessões em upgrade e telas autenticadas não foram validadas aqui.
