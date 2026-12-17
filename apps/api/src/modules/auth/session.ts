@@ -201,7 +201,7 @@ export class Sessions {
         else await tx.politicaSessao.upsert({ where: { chave }, create: { chave, minutos: value }, update: { minutos: value } });
         await tx.appLog.create({ data: { acao: 'POLITICA_SESSAO_ALTERADA', entidade: 'PoliticaSessao',
           usuarioId: user.id, restauranteId: global ? null : user.restauranteId,
-          detalhes: { escopo: scope as string, anterior: global ? old.global : old.restaurante, minutos: value } } });
+          detalhes: { escopo: scope as string, anterior: previous, minutos: value } } });
       }, { isolationLevel: 'Serializable' });
     }
     return this.touch(user, id);

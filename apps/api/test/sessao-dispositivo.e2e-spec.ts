@@ -48,6 +48,8 @@ describeDb('Sessões por aparelho #7', () => {
     await set(a, 'global', 30, 403);
     await set(o, 'global', 43200);
     await set(a, 'restaurante', 35);
+    const primeiraAlteracao = await db.appLog.findFirstOrThrow({ where: { acao: 'POLITICA_SESSAO_ALTERADA', usuarioId: admin.id }, orderBy: { id: 'desc' } });
+    expect(primeiraAlteracao.detalhes).toMatchObject({ escopo: 'restaurante', anterior: 43200, minutos: 35 });
     expect((await get(c)).body).toMatchObject({ minutos: 35, origem: 'restaurante' });
     expect((await get(b)).body).toMatchObject({ minutos: 43200, origem: 'global' });
     for (const bad of [-1, 14, 15.5, 172801]) await set(a, 'restaurante', bad, 400);
