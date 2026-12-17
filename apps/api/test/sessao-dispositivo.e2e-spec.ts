@@ -18,7 +18,7 @@ describeDb('Sessões por aparelho #7', () => {
   const set = (t: string, escopo: string, minutos: number | null, status = 200) =>
     api(app).put(path).set(bearer(t)).send({ escopo, minutos }).expect(status);
   beforeAll(async () => {
-    const env = await bootApp(web ? 3011 : 0, '7d');
+    const env = await bootApp(web ? Number(process.env.SESSAO_TEST_API_PORT || 3011) : 0, '7d');
     app = env.app;
     db = env.prisma;
     const a = (await mkTenant(db, 'Sessão A')).id;

@@ -5,7 +5,7 @@ import type { PrismaClient, Usuario } from '@prisma/client';
 import { chromium, type Page } from 'playwright-core';
 import { SENHA } from './e2e-app';
 
-const host = 'http://kaizen.localhost:3034';
+const host = process.env.SESSAO_WEB_ORIGIN || 'http://kaizen.localhost:3034';
 const config = '/collaborator/configuracoes';
 const input = '[data-estoque-input="true"]';
 const launch = { executablePath: process.env.CFT_BROWSER_EXECUTABLE, args: ['--host-resolver-rules=MAP kaizen.localhost 127.0.0.1'] };
