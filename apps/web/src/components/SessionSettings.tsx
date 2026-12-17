@@ -5,9 +5,9 @@ import type { Sessao } from 'shared';
 import { useAuth } from '@/contexts/AuthContext';
 import api, { currentSession, rememberSession } from '@/lib/api';
 
-type Scope = 'pessoal' | 'restaurante' | 'global';
+type Scope = 'restaurante' | 'global';
 type Device = { id: string; dispositivo: string; ultimaAtividade: string };
-const label = { pessoal: 'Neste dispositivo', restaurante: 'Padrão do restaurante', global: 'Padrão global' };
+const label = { restaurante: 'Política do restaurante', global: 'Padrão global' };
 const units = [{ size: 1440, name: 'dias' }, { size: 60, name: 'horas' }, { size: 1, name: 'minutos' }];
 function unitFor(minutes: number) {
   return units.find(unit => minutes % unit.size === 0)!;
@@ -26,7 +26,7 @@ function Policy({ scope, value, save }: { scope: Scope; value: number | null; sa
   const [amount, setAmount] = useState(String((value || 60) / size));
   const [busy, setBusy] = useState(false);
   const minutes = mode === 'padrao' ? null : mode === 'nunca' ? 0 : Number(amount) * size;
-  const valid = mode !== 'tempo' || (Number.isInteger(Number(amount)) && minutes! >= 15 && minutes! <= 43200);
+  const valid = mode !== 'tempo' || (amount.trim() !== '' && Number.isInteger(Number(amount)) && minutes! >= 15 && minutes! <= 172800);
   return <form className="border-top pt-3 mt-3" onSubmit={async e => {
     e.preventDefault();
     if (!valid || busy) return;
@@ -36,13 +36,13 @@ function Policy({ scope, value, save }: { scope: Scope; value: number | null; sa
     <label className="form-label fw-semibold" htmlFor={scope}>{label[scope]}</label>
     <div className="d-flex flex-wrap gap-2">
       <select className="form-select w-auto mw-100" id={scope} value={mode} onChange={e => setMode(e.target.value)}>
-        {scope !== 'global' && <option value="padrao">{scope === 'pessoal' ? 'Usar padrão' : 'Usar padrão global'}</option>}
+        {scope !== 'global' && <option value="padrao">Usar padrão global</option>}
         <option value="nunca">Nunca sair</option>
         <option value="tempo">Sair após</option>
       </select>
       {mode === 'tempo' && <>
         <input className="form-control" style={{ maxWidth: 112 }} aria-label={`Duração · ${label[scope]}`}
-          type="number" min={Math.ceil(15 / size)} max={43200 / size} step="1" required value={amount}
+          type="number" min={Math.ceil(15 / size)} max={172800 / size} step="1" required value={amount}
           onChange={e => setAmount(e.target.value)} />
         <select className="form-select w-auto" aria-label={`Unidade · ${label[scope]}`} value={size} onChange={e => setSize(Number(e.target.value))}>
           {units.map(u => <option key={u.size} value={u.size}>{Number(amount) === 1 ? u.name.slice(0, -1) : u.name}</option>)}
@@ -50,7 +50,7 @@ function Policy({ scope, value, save }: { scope: Scope; value: number | null; sa
       </>}
       <button className="btn btn-primary" disabled={busy || !valid || value === minutes}>Salvar</button>
     </div>
-    {mode === 'tempo' && <small className={valid ? 'text-body-secondary' : 'text-danger'}>De 15 minutos a 30 dias sem atividade. Aviso 1 minuto antes de sair.</small>}
+    {mode === 'tempo' && <small className={valid ? 'text-body-secondary' : 'text-danger'}>De 15 minutos a 120 dias sem atividade. Aviso 1 minuto antes de sair. A credencial pode exigir nova autenticação após 90 dias sem renovação.</small>}
   </form>;
 }
 
@@ -79,8 +79,8 @@ export default function SessionSettings() {
     };
   }, [id, user, info?.aviso?.ate]);
   if (!user || user.impersonating) return null;
-  if (!info || !id || info.id !== id) return <p className="m-3">Entre novamente para configurar a sessão deste dispositivo.</p>;
-  const scopes: Scope[] = ['pessoal'];
+  if (!info || !id || info.id !== id) return <p className="m-3">Entre novamente para consultar sua sessão.</p>;
+  const scopes: Scope[] = [];
   if (user.role === 'SUPER_ADMIN') scopes.push('global');
   if (user.role === 'ADMIN' && user.restauranteId) scopes.push('restaurante');
   async function save(escopo: Scope, minutos: number | null) {
@@ -100,7 +100,7 @@ export default function SessionSettings() {
   return <section className="card p-3 m-3" aria-labelledby="titulo-sessao">
     <h2 id="titulo-sessao" className="h5">Sessão</h2>
     <p className="mb-1">Regra ativa · <strong>{showDuration(info.minutos)}</strong> ({info.origem})</p>
-    <small>Use a conexão contínua apenas em aparelho pessoal. Em outro aparelho, um novo login encerra o anterior em 1 minuto.</small>
+    <small>Nunca desativa apenas a saída por inatividade. Sem renovação válida, a credencial exige novo login em até 90 dias. Em outro aparelho, um novo login encerra o anterior em 1 minuto.</small>
     {scopes.map(scope => <Policy key={`${scope}-${info[scope]}`} scope={scope} value={info[scope]} save={v => save(scope, v)} />)}
     {message && <p className="mt-2" role="status">{message}</p>}
     <h3 className="h6 mt-4">Aparelhos conectados</h3>

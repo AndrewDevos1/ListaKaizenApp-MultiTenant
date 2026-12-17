@@ -13,7 +13,6 @@ export default function LoginPage() {
   const [senha, setSenha] = useState('');
   const [mostrarSenha, setMostrarSenha] = useState(false);
   const [salvarDados, setSalvarDados] = useState(false);
-  const [sessao, setSessao] = useState('padrao');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const { login } = useAuth();
@@ -35,7 +34,7 @@ export default function LoginPage() {
     setLoading(true);
 
     try {
-      const user = await login(email, senha, sessao === 'nunca', sessao === 'curta' ? 15 : undefined);
+      const user = await login(email, senha);
 
       if (salvarDados) {
         localStorage.setItem('loginEmail', email);
@@ -129,18 +128,6 @@ export default function LoginPage() {
               Salvar email
             </label>
           </div>
-          <label htmlFor="tipoSessao" className={styles.formLabel}>Sessão neste dispositivo</label>
-          <select id="tipoSessao" className={styles.formInput} value={sessao}
-            onChange={event => setSessao(event.target.value)} aria-describedby="ajudaSessao">
-            <option value="padrao">Minha preferência</option>
-            <option value="nunca">Nunca sair</option>
-            <option value="curta">Sair após 15 min</option>
-          </select>
-          <small id="ajudaSessao" className="d-block mb-3 mt-1" style={{ color: 'var(--text-secondary)' }}>
-            {sessao === 'curta' ? 'Em aparelho compartilhado, saia também ao terminar de usar.'
-              : sessao === 'nunca' ? 'Manter conectado neste dispositivo. Use apenas em aparelho pessoal.'
-              : 'O padrão inicial mantém você conectado. Em aparelho compartilhado, escolha 15 min.'}
-          </small>
 
           <button
             type="submit"

@@ -13,7 +13,8 @@ const digest = (key: string) => createHash('sha256').update(key).digest('hex');
 const tenantKey = (id: number | null) => `restaurante:${id}`;
 
 export function policy(pessoal: number | null, restaurante: number | null, global: number | null) {
-  if (pessoal !== null) return { minutos: pessoal, origem: 'dispositivo' } as const;
+  // Overrides históricos não têm precedência sobre a política administrativa.
+  void pessoal;
   if (restaurante !== null) return { minutos: restaurante, origem: 'restaurante' } as const;
   return { minutos: global ?? 0, origem: 'global' } as const;
 }
@@ -100,7 +101,7 @@ export function clearRenewal(res: Response, id: string) {
 export class Sessions {
   constructor(private db: PrismaService, private jwt: JwtService) {}
 
-  async open(user: Usuario, minutos: number | null, res?: Response) {
+  async open(user: Usuario, res?: Response) {
     const secret = randomBytes(32).toString('hex');
     // Identificador local de preferência. Nunca autentica ou renova o acesso.
     const deviceKey = readCookie(res?.req, 'kaizen-aparelho') ?? randomBytes(32).toString('hex');
@@ -111,7 +112,7 @@ export class Sessions {
     });
     const row = await this.db.sessaoAcesso.create({ data: {
       usuarioId: user.id, role: user.role, restauranteId: user.restauranteId, credentialVersion: user.credentialVersion,
-      criadaEm: new Date(), aparelhoHash, minutos: minutos ?? previous?.minutos ?? null,
+      criadaEm: new Date(), aparelhoHash, minutos: null,
       dispositivo: device(res?.req.headers['user-agent'] ?? ''), ultimaAtividade: new Date(),
       expiraEm: new Date(Date.now() + lifetime), renovacaoHash: digest(secret),
     } });
@@ -163,10 +164,8 @@ export class Sessions {
 
   async save(user: Actor, id: string, scope: unknown, value: unknown) {
     if (value !== null && (typeof value !== 'number' || !Number.isInteger(value) ||
-      (value !== 0 && (value < 15 || value > 43200)))) throw new BadRequestException('Escolha entre 15 minutos e 30 dias ou Nunca.');
-    if (scope === 'pessoal') {
-      await this.db.sessaoAcesso.updateMany({ where: { id, usuarioId: user.id, revogadaEm: null }, data: { minutos: value } });
-    } else {
+      (value !== 0 && (value < 15 || value > 172800)))) throw new BadRequestException('Escolha entre 15 minutos e 120 dias ou Nunca.');
+    {
       const global = scope === 'global' && user.role === 'SUPER_ADMIN';
       if (!global && !(scope === 'restaurante' && user.role === 'ADMIN' && user.restauranteId)) throw new ForbiddenException();
       const chave = global ? 'global' : tenantKey(user.restauranteId);
@@ -183,7 +182,7 @@ export class Sessions {
           const expired = await tx.sessaoAcesso.groupBy({
             by: ['usuarioId'], _max: { ordem: true },
             where: {
-              revogadaEm: null, minutos: null,
+              revogadaEm: null,
               ultimaAtividade: { lte: new Date(Date.now() - previous * 60000) },
               ...(global ? { OR: [{ restauranteId: null }, { restauranteId: { notIn: ids } }] } : { restauranteId: user.restauranteId }),
             },
@@ -200,6 +199,9 @@ export class Sessions {
         }
         if (value === null) await tx.politicaSessao.deleteMany({ where: { chave } });
         else await tx.politicaSessao.upsert({ where: { chave }, create: { chave, minutos: value }, update: { minutos: value } });
+        await tx.appLog.create({ data: { acao: 'POLITICA_SESSAO_ALTERADA', entidade: 'PoliticaSessao',
+          usuarioId: user.id, restauranteId: global ? null : user.restauranteId,
+          detalhes: { escopo: scope as string, anterior: global ? old.global : old.restaurante, minutos: value } } });
       }, { isolationLevel: 'Serializable' });
     }
     return this.touch(user, id);
