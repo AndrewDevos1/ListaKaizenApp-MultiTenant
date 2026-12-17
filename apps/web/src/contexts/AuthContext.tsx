@@ -16,7 +16,7 @@ import { AuthUser, LoginResponse } from 'shared';
 interface AuthContextType {
   user: AuthUser | null;
   loading: boolean;
-  login: (identificador: string, senha: string, manterConectado?: boolean, inatividade?: number) => Promise<AuthUser>;
+  login: (identificador: string, senha: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
   isAdmin: boolean;
   isSuperAdmin: boolean;
@@ -45,8 +45,8 @@ function readStoredToken(): string | null {
   );
 }
 
-function storeLogin(data: LoginResponse, persistent = false) {
-  const storage = !data.user.impersonating && (data.sessao || persistent) ? localStorage : sessionStorage;
+function storeLogin(data: LoginResponse) {
+  const storage = !data.user.impersonating && data.sessao ? localStorage : sessionStorage;
   for (const store of [localStorage, sessionStorage]) {
     store.removeItem('accessToken');
     store.removeItem('user');
@@ -107,13 +107,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener('storage', check);
   }, [user?.impersonating]);
 
-  const login = useCallback(async (identificador: string, senha: string, manterConectado = false, inatividade?: number) => {
+  const login = useCallback(async (identificador: string, senha: string) => {
     // Não iniciar a contagem no outro aparelho se o preparo local falhar.
     if (!await clearPushSubscription(readStoredToken() ? api : undefined)) throw new PushIdentityChangeError();
-    const { data } = await api.post<LoginResponse>('/v1/auth/login', { email: identificador, senha, ...(manterConectado ? { manterConectado } : inatividade ? { inatividade } : {}) });
+    const { data } = await api.post<LoginResponse>('/v1/auth/login', { email: identificador, senha });
     sessionStorage.removeItem('restauranteId');
     sessionStorage.removeItem('impersonationOriginalTenant');
-    storeLogin(data, manterConectado);
+    storeLogin(data);
     setUser(data.user);
     setLoading(false);
     return data.user;

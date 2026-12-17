@@ -137,6 +137,20 @@
 .pausa progress.excedido { --progresso: var(--atencao); }
 .painel .excesso { font-weight: 600; color: var(--vermelho); }
 .nota { color: var(--cinza); }
+.setores { margin-top: 20px; }
+.setores > div { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 10px; margin: 12px 0; }
+.setores button { border: var(--borda); border-radius: 10px; background: var(--papel); padding: 12px; text-align: left; min-height: 66px; }
+.setores button[aria-pressed='true'] { outline: 2px solid var(--azul); }
+.setores button span, .setores small { display: block; color: var(--cinza); font-size: 13px; }
+.seletor { display: flex; align-items: center; gap: 6px; }
+.seletor select { background: var(--papel); color: var(--texto); border: var(--borda); border-radius: 6px; min-height: 44px; max-width: 180px; }
+.detalhe { position: fixed; margin: 0 0 0 auto; inset: 0; width: min(100%, 520px); height: 100dvh; max-height: 100dvh; border: 0; background: var(--papel); color: var(--texto); padding: 24px; overflow: auto; box-shadow: -8px 0 32px #0005; }
+.detalhe::backdrop { background: #0009; }
+.detalhe header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.detalhe header button { min-height: 44px; padding: 8px; color: var(--azul); }
+.detalhe li { padding: 8px 0; border-bottom: var(--borda); }
+.detalhe nav { margin-top: 20px; }
+.detalhe nav a { min-height: 44px; }
 @container (max-width: 1060px) {
   .indicadores { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .grade { grid-template-columns: minmax(0, 1fr); }

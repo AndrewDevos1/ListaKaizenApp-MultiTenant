@@ -1,5 +1,6 @@
 import type { DashboardPonto } from 'shared';
 import { classificarTurno, escolherTurno } from './dashboard-turno';
+import { duracaoTurno } from './duracao-turno';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, VinculoPonto } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -121,10 +122,12 @@ export class EspelhoService {
       const hoje = local.data;
       const ontem = adicionarDias(hoje, -1);
       const meiaNoite = agora - agora % 60_000 - minutos('00:00', local.hora) * 60_000;
-      const quadro: DashboardPonto = { restauranteId, agora, fuso: 'America/Sao_Paulo', pessoas: [] };
+      const areas = await db.area.findMany({ where: { restauranteId }, select: { id: true, nome: true }, orderBy: { nome: 'asc' } });
+      const quadro: DashboardPonto = { restauranteId, agora, fuso: 'America/Sao_Paulo', areas, pessoas: [] };
       const usuarios = await db.usuario.findMany({
         where: { restauranteId, role: { in: ['COLLABORATOR', 'ADMIN'] }, ativo: true, aprovado: true },
-        select: { id: true, nome: true }, orderBy: [{ nome: 'asc' }, { id: 'asc' }],
+        select: { id: true, nome: true, areas: { where: { area: { restauranteId } }, select: { area: { select: { id: true, nome: true } } } } },
+        orderBy: [{ nome: 'asc' }, { id: 'asc' }],
       });
       if (!usuarios.length) return quadro;
 
@@ -146,7 +149,7 @@ export class EspelhoService {
         ) ultima WHERE ultima.tipo <> 'SAIDA'
       ` : [];
       const antigas = new Set(abertas.map(u => u.id));
-      for (const { id, nome } of usuarios) {
+      for (const { id, nome, areas: vinculosArea } of usuarios) {
         const registros = agruparRegistros(registrosDe(id));
         const turno = (data: string, zero: number) => {
           const pedido = folgasDe(id).find(p => dataIso(p.data) === data && p.situacao === 'APROVADA');
@@ -175,7 +178,17 @@ export class EspelhoService {
           }, agora);
         };
         const pessoa = escolherTurno(turno(ontem, meiaNoite - 86_400_000), turno(hoje, meiaNoite), agora, meiaNoite);
-        if (pessoa) quadro.pessoas.push(pessoa);
+        if (pessoa) {
+          const dia = resolverDia(pessoa.data, registros, escalasDe(id), modelosDe(id),
+            excecoesDe(id), atestadosDe(id), ausenciasDe(id), [], local, vinculosDe(id)[0],
+            folgasDe(id).find(p => dataIso(p.data) === pessoa.data && p.situacao === 'APROVADA')).dia;
+          const batidas = dia.batidas.map(b => ({ tipo: b.tipo, instante: b.registradoEm.getTime() }));
+          const duracao = duracaoTurno(batidas, agora);
+          quadro.pessoas.push({ ...pessoa, areas: vinculosArea.map(v => v.area), batidas,
+            trabalhadoMs: pessoa.situacao !== 'PENDENTE' ? duracao.trabalhadoMs : null,
+            pausaRealMs: duracao.pausaRealMs,
+            pausaPrevistaMinutos: dia.intervaloPrevistoMinutos ?? null });
+        }
       }
       return quadro;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });

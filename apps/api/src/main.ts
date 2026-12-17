@@ -52,8 +52,9 @@ async function bootstrap() {
   const parsedPort = rawPort ? Number(rawPort) : NaN;
   const port = Number.isFinite(parsedPort) && parsedPort > 0 ? parsedPort : 3001;
 
-  await app.listen(port, '0.0.0.0');
-  console.log(`API running on http://0.0.0.0:${port}`);
+  const host = process.env.API_HOST || '0.0.0.0';
+  await app.listen(port, host);
+  console.log(`API running on http://${host}:${port}`);
   console.log(`Swagger docs at http://0.0.0.0:${port}/api/docs`);
 }
 

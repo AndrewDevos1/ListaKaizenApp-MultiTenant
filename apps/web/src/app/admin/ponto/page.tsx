@@ -73,12 +73,11 @@ export default function AdminPontoPage() {
 
   // A sincronização do turno não mexe nos formulários. Trocar de equipe limpa a página inteira.
   return <div key={[user.id, user.role, user.impersonationSessionId, id].join('-')}>
-    <DashboardPonto restauranteId={id} gestor={user.role === 'ADMIN'} />
-    <GestaoPonto gestorLocal={user.role === 'ADMIN'} />
+    <GestaoPonto gestorLocal={user.role === 'ADMIN'} restauranteId={id} />
   </div>;
 }
 
-function GestaoPonto({ gestorLocal }: { gestorLocal: boolean }) {
+function GestaoPonto({ gestorLocal, restauranteId }: { gestorLocal: boolean; restauranteId: number }) {
   const [usuarios, setUsuarios] = useState<Usuario[]>([]);
   const [escalas, setEscalas] = useState<Escala[]>([]);
   const [modelos, setModelos] = useState<ModeloJornada[]>([]);
@@ -111,6 +110,11 @@ function GestaoPonto({ gestorLocal }: { gestorLocal: boolean }) {
   const [carregando, setCarregando] = useState(true);
   const [salvando, setSalvando] = useState(false);
   const [usuarioId, setUsuarioId] = useState('');
+  const abrirEspelho = (id: number, data: string) => {
+    setCompetencia(data.slice(0, 7));
+    setDataBatida(data);
+    setUsuarioId(String(id));
+  };
   const [nome, setNome] = useState('Jornada noturna');
   const [atribuicaoInicio, setAtribuicaoInicio] = useState(dataHojeLocal);
   const [atribuicaoProgramada, setAtribuicaoProgramada] = useState(false);
@@ -315,10 +319,11 @@ function GestaoPonto({ gestorLocal }: { gestorLocal: boolean }) {
     </Form.Group>
   );
 
-  if (carregando) return <Spinner animation="border" />;
-
   return (
     <>
+      <DashboardPonto restauranteId={restauranteId} gestor={gestorLocal} onAtalho={abrirEspelho}
+        podeCorrigir={id => usuarios.some(usuario => usuario.id === id && usuario.role === 'COLLABORATOR')} />
+      {carregando ? <Spinner animation="border" /> : <>
       <h2 className="h4">Ponto e banco de horas</h2>
       <p>Selecione um colaborador no Espelho para informar a admissão. Em Jornadas e atribuições, defina os horários e os dias de trabalho.</p>
       {erro && <Alert variant="danger">{erro}</Alert>}
@@ -494,6 +499,7 @@ function GestaoPonto({ gestorLocal }: { gestorLocal: boolean }) {
           </tbody>
         </Table>
       </Card>
+      </>}
     </>
   );
 }

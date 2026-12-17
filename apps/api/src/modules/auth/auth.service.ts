@@ -359,7 +359,7 @@ export class AuthService {
     }
     if (user.emailVerificationRequired && !user.emailVerifiedAt) throw new UnauthorizedException('Confirme seu e-mail antes de entrar');
 
-    const sessao = await this.sessions.open(user, dto.manterConectado ? 0 : dto.inatividade ?? null, res);
+    const sessao = await this.sessions.open(user, res);
     const payload = {
       sid: sessao.id,
       sub: user.id,

@@ -17,11 +17,17 @@ export type PessoaTurno = {
   desde: number | null;
   pausa: null | { inicio: number; retorno: number | null; limite: number | null };
   alerta: AlertaTurno | null;
+  areas?: { id: number; nome: string }[];
+  batidas?: { tipo: 'ENTRADA' | 'PAUSA' | 'RETORNO' | 'SAIDA'; instante: number }[];
+  trabalhadoMs?: number | null;
+  pausaRealMs?: number | null;
+  pausaPrevistaMinutos?: number | null;
 };
 
 export type DashboardPonto = {
   restauranteId: number;
   agora: number;
   fuso: string;
+  areas?: { id: number; nome: string }[];
   pessoas: PessoaTurno[];
 };

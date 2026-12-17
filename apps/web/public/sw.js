@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kaizen-shell-v7';
+const CACHE_NAME = 'kaizen-shell-v8';
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const STATIC_ASSETS = ['/icons/icon-192.png', '/icons/icon-512.png', '/icons/maskable-192.png', '/icons/maskable-512.png', '/icons/badge-96.png', '/manifest.webmanifest'];
 

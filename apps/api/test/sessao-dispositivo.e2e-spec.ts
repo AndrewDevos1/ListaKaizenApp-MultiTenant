@@ -18,7 +18,7 @@ describeDb('Sessões por aparelho #7', () => {
   const set = (t: string, escopo: string, minutos: number | null, status = 200) =>
     api(app).put(path).set(bearer(t)).send({ escopo, minutos }).expect(status);
   beforeAll(async () => {
-    const env = await bootApp(web ? 3011 : 0, '7d');
+    const env = await bootApp(web ? Number(process.env.SESSAO_TEST_API_PORT || 3011) : 0, '7d');
     app = env.app;
     db = env.prisma;
     const a = (await mkTenant(db, 'Sessão A')).id;
@@ -37,7 +37,7 @@ describeDb('Sessões por aparelho #7', () => {
   });
   afterAll(async () => { await app?.close(); await db?.$disconnect(); });
 
-  it('herda global e restaurante, vence o aparelho, isola perfis e valida de 15 min a 30 dias', async () => {
+  it('herda global e restaurante sem override pessoal; valida até 120 dias', async () => {
     const a = (await login(admin)).body.accessToken;
     const o = (await login(op)).body.accessToken;
     const c = (await login(col)).body.accessToken;
@@ -48,43 +48,55 @@ describeDb('Sessões por aparelho #7', () => {
     await set(a, 'global', 30, 403);
     await set(o, 'global', 43200);
     await set(a, 'restaurante', 35);
+    const primeiraAlteracao = await db.appLog.findFirstOrThrow({ where: { acao: 'POLITICA_SESSAO_ALTERADA', usuarioId: admin.id }, orderBy: { id: 'desc' } });
+    expect(primeiraAlteracao.detalhes).toMatchObject({ escopo: 'restaurante', anterior: 43200, minutos: 35 });
     expect((await get(c)).body).toMatchObject({ minutos: 35, origem: 'restaurante' });
     expect((await get(b)).body).toMatchObject({ minutos: 43200, origem: 'global' });
-    for (const bad of [-1, 14, 15.5, 43201]) await set(c, 'pessoal', bad, 400);
-    expect((await set(c, 'pessoal', 0)).body).toMatchObject({ minutos: 0, origem: 'dispositivo' });
-    expect((await set(c, 'pessoal', null)).body.minutos).toBe(35);
+    for (const bad of [-1, 14, 15.5, 172801]) await set(a, 'restaurante', bad, 400);
+    await set(c, 'pessoal', 0, 403);
+    await set(c, 'restaurante', 0, 403);
+    for (const minutos of [15, 60, 480, 43200, 172800]) {
+      await set(a, 'restaurante', minutos);
+      expect((await get(c)).body).toMatchObject({ minutos, origem: 'restaurante' });
+    }
+    expect(await db.appLog.count({ where: { acao: 'POLITICA_SESSAO_ALTERADA', restauranteId: admin.restauranteId, usuarioId: admin.id } })).toBeGreaterThanOrEqual(5);
+    expect((await get(b)).body.minutos).toBe(43200);
     await set(a, 'restaurante', null);
     expect((await get(c)).body.minutos).toBe(43200);
   });
 
   it('trocar o padrão para Nunca não reabre uma sessão que expirou com o app fechado', async () => {
-    const o = (await login(op, { manterConectado: true })).body.accessToken;
+    const o = (await login(op)).body.accessToken;
     await set(o, 'global', 15);
-    const anterior = (await login(col, { manterConectado: true })).body.accessToken;
+    const anterior = (await login(col)).body.accessToken;
     const c = (await login(col)).body.accessToken;
     // Sem consultas intermediárias, a única transação que vê a troca é a do gestor.
     at(1200000);
-    await set(o, 'global', 0);
+    await get(o, 401);
+    const novoOperador = (await login(op)).body.accessToken;
+    await set(novoOperador, 'global', 0);
     await get(c, 401);
     await get(anterior, 401);
   });
 
-  it('guarda a preferência após a saída só para a mesma pessoa e aparelho', async () => {
+  it('ignora overrides antigos do dispositivo e rejeita override no login', async () => {
     const first = await login(col);
     const device = (first.headers['set-cookie'] as unknown as string[]).find(v => v.startsWith('kaizen-aparelho='))!.split(';')[0];
-    await set(first.body.accessToken, 'pessoal', 95);
+    await db.sessaoAcesso.update({ where: { id: first.body.sessao.id }, data: { minutos: 95 } });
+    await set((await login(admin)).body.accessToken, 'restaurante', 15);
+    expect((await get(first.body.accessToken)).body).toMatchObject({ minutos: 15, origem: 'restaurante' });
     await out(first.body.accessToken);
-    const enter = (u: Usuario) => api(app).post(root + '/login').set('Cookie', device).send({ email: u.email, senha: SENHA }).expect(201);
-    expect((await enter(outro)).body.sessao.minutos).toBe(0);
-    expect((await enter(col)).body.sessao.minutos).toBe(95);
-    expect((await login(col)).body.sessao.minutos).toBe(0);
+    const enter = () => api(app).post(root + '/login').set('Cookie', device).send({ email: col.email, senha: SENHA }).expect(201);
+    expect((await enter()).body.sessao).toMatchObject({ minutos: 15, origem: 'restaurante' });
+    await api(app).post(root + '/login').send({ email: col.email, senha: SENHA, inatividade: 15 }).expect(400);
+    await api(app).post(root + '/login').send({ email: col.email, senha: SENHA, manterConectado: true }).expect(400);
   });
 
   it('avisa os dois aparelhos, cancela se o novo sair, bloqueia o antigo no segundo 60 e não o ressuscita', async () => {
     const a = (await login(col)).body;
     at(1000);
-    const b = (await login(col, { inatividade: 15 })).body;
-    expect(b.sessao).toMatchObject({ minutos: 15, aviso: { tipo: 'novo', ate: start + 61000 } });
+    const b = (await login(col)).body;
+    expect(b.sessao).toMatchObject({ minutos: 0, aviso: { tipo: 'novo', ate: start + 61000 } });
     at(60999);
     expect((await get(a.accessToken)).body).toMatchObject({ minutos: 0, aviso: { tipo: 'anterior', ate: start + 61000 } });
     await out(b.accessToken);
@@ -115,7 +127,9 @@ describeDb('Sessões por aparelho #7', () => {
   });
 
   it('consultas não contam como atividade, digitação renova, atingir o limite encerra', async () => {
-    const c = (await login(col, { inatividade: 15 })).body.accessToken;
+    const adminToken = (await login(admin)).body.accessToken;
+    await set(adminToken, 'restaurante', 15);
+    const c = (await login(col)).body.accessToken;
     at(840000);
     expect((await get(c)).body.ultimaAtividade).toBe(start);
     await api(app).post(path + '/atividade').set(bearer(c)).expect(201);

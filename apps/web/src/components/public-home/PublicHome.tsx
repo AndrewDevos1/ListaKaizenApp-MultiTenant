@@ -102,7 +102,7 @@ export default function PublicHome() {
       <a className={styles.skipLink} href="#conteudo">Pular para o conteúdo</a>
       <header className={styles.header}>
         <div className={`${styles.frame} ${styles.headerInner}`}>
-          <Link className={styles.brand} href="/" aria-label="Gestão Kaizen — início">Gestão Kaizen<span className={styles.brandDot}>.</span></Link>
+          <Link className={styles.brand} href="/" aria-label="Gestão Kaizen — início"><img src="/brand/k-azul.svg" alt="" width="32" height="29" style={{ verticalAlign: 'middle', marginRight: 6 }} />Gestão Kaizen<span className={styles.brandDot}>.</span></Link>
           <nav className={styles.nav} aria-label="Navegação principal">
             <a href="#recursos">Recursos</a>
             <a href="#como-funciona">Como funciona</a>
@@ -177,7 +177,7 @@ export default function PublicHome() {
       </main>
 
       <footer className={`${styles.frame} ${styles.footer}`}>
-        <div><Link className={styles.footerBrand} href="/">Gestão Kaizen<span className={styles.brandDot}>.</span></Link><p>Organização para o dia a dia do restaurante.</p></div>
+        <div><Link className={styles.footerBrand} href="/"><img src="/brand/k-azul.svg" alt="" width="24" height="22" style={{ verticalAlign: 'middle', marginRight: 6 }} />Gestão Kaizen<span className={styles.brandDot}>.</span></Link><p>Organização para o dia a dia do restaurante.</p></div>
         <nav aria-label="Links do rodapé"><a href="#recursos">Recursos</a><Link href="/login">Entrar</Link><Link href="/register">Criar conta</Link></nav>
       </footer>
     </div>

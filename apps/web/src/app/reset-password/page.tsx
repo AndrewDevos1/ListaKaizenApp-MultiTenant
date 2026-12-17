@@ -61,6 +61,7 @@ export default function ResetPasswordPage() {
     <main className={styles.loginWrapper}>
       <div className={styles.glassContainer}>
         <div className={styles.cardHeader}>
+          <img src="/brand/k-azul.svg" alt="Gestão Kaizen" width="38" height="35" />
           <h1 className={styles.cardTitle}>Redefinir senha</h1>
           <p className={styles.cardSubtitle}>Escolha uma nova senha com pelo menos 8 caracteres e no máximo 72 bytes UTF-8.</p>
         </div>

@@ -2,11 +2,17 @@ import { isValid, policy, transicao } from './session';
 const actor = { id: 3, restauranteId: 8, role: 'ADMIN', credentialVersion: 5 };
 const row = { usuarioId: 3, restauranteId: 8, role: 'ADMIN', credentialVersion: 5, revogadaEm: null, expiraEm: new Date(100_000_000), ultimaAtividade: new Date(0) };
 
-test('a preferência local prevalece e zero mantém a conexão', () => {
-  expect(policy(0, 30, 15)).toEqual({ minutos: 0, origem: 'dispositivo' });
+test('a política do restaurante prevalece; preferência antiga do aparelho é ignorada', () => {
+  expect(policy(0, 30, 15)).toEqual({ minutos: 30, origem: 'restaurante' });
+  expect(policy(15, null, 120)).toEqual({ minutos: 120, origem: 'global' });
   expect(policy(null, 0, 15)).toEqual({ minutos: 0, origem: 'restaurante' });
-  expect(policy(null, null, 120)).toEqual({ minutos: 120, origem: 'global' });
   expect(policy(null, null, null).minutos).toBe(0);
+});
+test('o limite de 120 dias é inclusivo sem remover a expiração da credencial', () => {
+  const limite = 120 * 86400000;
+  expect(isValid({ ...row, expiraEm: new Date(limite + 1) }, actor, 172800, limite - 1)).toBe(true);
+  expect(isValid({ ...row, expiraEm: new Date(limite + 1) }, actor, 172800, limite)).toBe(false);
+  expect(isValid(row, actor, 172800, 100_000_000)).toBe(false);
 });
 test('o limite do servidor é exclusivo inclusive depois de consultas automáticas', () => {
   expect(isValid(row, actor, 15, 899999)).toBe(true);

@@ -17,7 +17,7 @@ export default function AppNavbar() {
     <BSNavbar bg="dark" variant="dark" expand="lg" sticky="top">
       <Container fluid>
         <BSNavbar.Brand as={Link} href="/">
-          Gestão Kaizen
+          <img src="/brand/k-azul.svg" alt="" width="32" height="29" style={{ marginRight: 8 }} />Gestão Kaizen
         </BSNavbar.Brand>
         <BSNavbar.Toggle aria-controls="main-nav" />
         <BSNavbar.Collapse id="main-nav">
