@@ -62,6 +62,13 @@ describeDb('Dashboard do Ponto #200', () => {
     }
     await bater(a, ids[0], 'PAUSA', '20:07');
     await bater(a, ids[2], 'PAUSA', '20:33');
+    const salao = await prisma.area.create({ data: { nome: 'Salão sintético', restauranteId: a } });
+    const cozinha = await prisma.area.create({ data: { nome: 'Cozinha sintética', restauranteId: a } });
+    await prisma.area.create({ data: { nome: 'Área vazia', restauranteId: a } });
+    await prisma.areaColaborador.createMany({ data: [
+      { areaId: salao.id, usuarioId: ids[0] }, { areaId: salao.id, usuarioId: ids[1] },
+      { areaId: cozinha.id, usuarioId: ids[1] }, { areaId: cozinha.id, usuarioId: ids[2] },
+    ] });
     const pessoaB = await mkUser(prisma, 'Equipe vizinha', UserRole.COLLABORATOR, b);
     await escala(b, gestorB, pessoaB.id, '19:00');
   });
@@ -85,6 +92,26 @@ describeDb('Dashboard do Ponto #200', () => {
     expect(pessoas[0].pausa?.limite).toBe(Date.now() - 8 * 60000);
     expect(pessoas[2].pausa?.retorno).toBe(Date.parse(local('20:48')));
     expect(pessoas[6].entradaTardia).toBe(false);
+  });
+
+  it('detalhe e grupos de área são exclusivos, sem gravações e sem dados de outro restaurante', async () => {
+    const r = await consultar().expect(200);
+    const pessoas: PessoaTurno[] = r.body.pessoas;
+    expect(r.body.areas.map((area: { nome: string }) => area.nome)).toEqual(['Área vazia', 'Cozinha sintética', 'Salão sintético']);
+    expect(pessoas[0].areas?.map(area => area.nome)).toEqual(['Salão sintético']);
+    expect(pessoas[1].areas).toHaveLength(2);
+    const grupos = pessoas.map(p => !p.areas?.length ? 'SEM_SETOR' : p.areas.length > 1 ? 'MULTIPLAS' : String(p.areas[0].id));
+    expect(grupos).toHaveLength(7);
+    expect(grupos.filter(g => g === 'MULTIPLAS')).toHaveLength(1);
+    expect(grupos.filter(g => g === 'SEM_SETOR')).toHaveLength(4);
+    expect(pessoas[0].batidas?.map(b => b.tipo)).toEqual(['ENTRADA', 'PAUSA']);
+    expect(pessoas[0].trabalhadoMs).toBe(142 * 60_000);
+    expect(pessoas[0].pausaRealMs).toBe(38 * 60_000);
+    expect(pessoas[5].trabalhadoMs).toBeNull();
+    const vizinho = await consultar(adminB).expect(200);
+    expect(vizinho.body.areas).toEqual([]);
+    expect(vizinho.body.pessoas).toHaveLength(1);
+    expect(vizinho.body.pessoas[0].areas).toEqual([]);
   });
 
   it('nega acesso sem perfil, contexto, módulo ou vínculo com o restaurante', async () => {
@@ -122,7 +149,7 @@ describeDb('Dashboard do Ponto #200', () => {
   });
 
   if (web) it('Chrome com Web, API e PostgreSQL em seis combinações de tema e largura', async () => {
-    await conferirDashboardWeb(email, ids[5]);
+    await conferirDashboardWeb(email, ids[5], ids[1]);
   });
 
   it('folga, dispensa, exceção e batida sem escala não geram atrasos indevidos', async () => {

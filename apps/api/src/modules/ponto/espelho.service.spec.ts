@@ -1,11 +1,12 @@
 import { EspelhoService } from './espelho.service';
 
 describe('EspelhoService', () => {
-  const prisma = { pedidoFolga: { findMany: jest.fn() }, vinculoPonto: { findMany: jest.fn() }, usuario: { findMany: jest.fn() }, registroPonto: { findMany: jest.fn() }, escalaTrabalho: { findMany: jest.fn() }, atribuicaoJornada: { findMany: jest.fn() }, jornadaExcecao: { findMany: jest.fn() }, atestado: { findMany: jest.fn() }, classificacaoAusencia: { findMany: jest.fn() }, lancamentoBancoHoras: { findMany: jest.fn() } } as any;
+  const prisma = { area: { findMany: jest.fn() }, pedidoFolga: { findMany: jest.fn() }, vinculoPonto: { findMany: jest.fn() }, usuario: { findMany: jest.fn() }, registroPonto: { findMany: jest.fn() }, escalaTrabalho: { findMany: jest.fn() }, atribuicaoJornada: { findMany: jest.fn() }, jornadaExcecao: { findMany: jest.fn() }, atestado: { findMany: jest.fn() }, classificacaoAusencia: { findMany: jest.fn() }, lancamentoBancoHoras: { findMany: jest.fn() } } as any;
   const service = new EspelhoService(prisma);
 
   beforeEach(() => {
     jest.resetAllMocks();
+    prisma.area.findMany.mockResolvedValue([]);
     prisma.pedidoFolga.findMany.mockResolvedValue([]);
     prisma.vinculoPonto.findMany.mockResolvedValue([]);
     jest.spyOn(Date, 'now').mockReturnValue(new Date('2026-12-01T12:00:00Z').valueOf());
@@ -20,7 +21,7 @@ describe('EspelhoService', () => {
     const data = new Date('2026-12-01');
     prisma.$queryRaw = jest.fn().mockResolvedValue([]);
     prisma.$transaction = (ler: (db: typeof prisma) => unknown) => ler(prisma);
-    prisma.usuario.findMany.mockResolvedValue([{ id: 7, nome: 'Bia' }]);
+    prisma.usuario.findMany.mockResolvedValue([{ id: 7, nome: 'Bia', areas: [] }]);
     prisma.escalaTrabalho.findMany.mockResolvedValue([]);
     prisma.registroPonto.findMany.mockResolvedValue([]);
     prisma.jornadaExcecao.findMany.mockResolvedValue([{
@@ -50,7 +51,7 @@ describe('EspelhoService', () => {
     const data = new Date('2026-12-01');
     prisma.$queryRaw = jest.fn().mockResolvedValue([]);
     prisma.$transaction = (ler: (db: typeof prisma) => unknown) => ler(prisma);
-    prisma.usuario.findMany.mockResolvedValue([{ id: 7, nome: 'Bia' }]);
+    prisma.usuario.findMany.mockResolvedValue([{ id: 7, nome: 'Bia', areas: [] }]);
     prisma.escalaTrabalho.findMany.mockResolvedValue([]);
     prisma.registroPonto.findMany.mockResolvedValue([]);
     prisma.jornadaExcecao.findMany.mockResolvedValue([{

@@ -2,7 +2,7 @@ import { join } from 'path';
 import { chromium } from 'playwright-core';
 import { SENHA } from './e2e-app';
 
-export async function conferirDashboardWeb(email: string, lucasId: number) {
+export async function conferirDashboardWeb(email: string, lucasId: number, biaId: number) {
   const browser = await chromium.launch({ executablePath: process.env.CFT_BROWSER_EXECUTABLE });
   try {
     const page = await browser.newPage({ serviceWorkers: 'block', timezoneId: 'America/Sao_Paulo' });
@@ -19,7 +19,7 @@ export async function conferirDashboardWeb(email: string, lucasId: number) {
     const painel = page.locator('#visao-geral');
     await painel.locator('#turno-' + lucasId).waitFor();
     await page.evaluate(() => document.fonts.ready.then(() => true));
-    const totais = painel.locator('button[aria-pressed]');
+    const totais = painel.locator('button[aria-pressed]').filter({ has: page.locator('svg') });
     for (const [width, linhas] of [[1440, 1], [768, 2], [390, 3]]) {
       await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
       // O menu lateral anima a margem do conteúdo ao trocar entre desktop e tablet.
@@ -43,7 +43,21 @@ export async function conferirDashboardWeb(email: string, lucasId: number) {
     await painel.getByLabel('Buscar nome').fill('Bia');
     expect(await painel.locator('tbody tr').count()).toBe(1);
     await painel.locator('aside button').first().click();
-    await painel.locator('#turno-' + lucasId + ':focus').waitFor();
+    const detalhe = painel.getByRole('dialog', { name: 'Detalhe do turno' });
+    await detalhe.getByText('Lucas Lima').waitFor();
+    await detalhe.getByText('Sem batidas registradas para esta data.').waitFor();
+    await page.keyboard.press('Escape');
+    await detalhe.waitFor({ state: 'detached' });
+    expect(await painel.getByLabel('Buscar nome').inputValue()).toBe('Bia');
+    await painel.getByLabel('Filtrar por área').selectOption('SEM_SETOR');
+    expect(await painel.getByLabel('Filtrar por área').inputValue()).toBe('SEM_SETOR');
+    await painel.getByRole('button', { name: 'Limpar filtros' }).click();
+    await painel.getByRole('button', { name: 'Abrir detalhe de Bia Alves' }).click();
+    await detalhe.getByText('Bia Alves').waitFor();
+    await detalhe.getByRole('link', { name: 'Espelho e correção' }).click();
+    expect(await page.locator('#espelho-colaborador').inputValue()).toBe(String(biaId));
+    expect(await page.locator('#correcao-data').inputValue()).toBe('2026-12-14');
+    expect(await painel.locator('dialog').count()).toBe(0);
     const [consulta] = await Promise.all([
       page.waitForResponse(r => r.url().includes('/espelho-ponto/dashboard')),
       painel.getByLabel('Atualizar painel').click(),

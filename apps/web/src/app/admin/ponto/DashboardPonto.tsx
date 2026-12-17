@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FiAlertTriangle, FiCheckCircle, FiChevronDown, FiClock, FiCoffee, FiRefreshCw, FiSearch, FiUser, FiUsers } from 'react-icons/fi';
 import { LuHourglass } from 'react-icons/lu';
 import type { AlertaTurno, PessoaTurno } from 'shared';
@@ -53,7 +53,7 @@ function detalhe(p: PessoaTurno, agora: number, alerta = false) {
   return p.inicio && p.inicio > agora ? 'Em ' + Math.ceil((p.inicio - agora) / 60_000) + ' min' : 'Na tolerância';
 }
 
-function Equipe({ pessoas, agora }: { pessoas: PessoaTurno[]; agora: number }) {
+function Equipe({ pessoas, agora, abrir }: { pessoas: PessoaTurno[]; agora: number; abrir: (id: number, origem: HTMLElement) => void }) {
   const hoje = diaLocal.format(agora);
   return <table className={s.tabela} aria-label="Pessoas do turno">
     <thead><tr>{['Nome', 'Jornada', 'Entrada', 'Situação', 'Detalhe'].map(t => <th key={t} scope="col">{t}</th>)}</tr></thead>
@@ -61,7 +61,7 @@ function Equipe({ pessoas, agora }: { pessoas: PessoaTurno[]; agora: number }) {
       const [, situacao, Icone] = indicadores[p.situacao];
       const noturno = p.inicio !== null && p.fim !== null && hora(p.fim) < hora(p.inicio);
       return <tr key={p.usuarioId} id={'turno-' + p.usuarioId} tabIndex={-1}>
-        <td><div className={s.nome}><span aria-hidden="true">{iniciais(p.nome)}</span><strong>{p.nome}</strong></div></td>
+        <td><button type="button" className={s.nome} onClick={e => abrir(p.usuarioId, e.currentTarget)} aria-label={'Abrir detalhe de ' + p.nome}><span aria-hidden="true">{iniciais(p.nome)}</span><strong>{p.nome}</strong></button></td>
         <td data-label="Jornada">
           {p.data !== hoje && <small>Dia {p.data.slice(5).split('-').reverse().join('/')}</small>}
           {p.inicio === null ? 'Sem escala' : <>{hora(p.inicio)}–{hora(p.fim)}{noturno && <small> +1 dia</small>}</>}
@@ -91,27 +91,37 @@ function Pausa({ pessoa: p, agora }: { pessoa: PessoaTurno; agora: number }) {
   </div>;
 }
 
-function Painel({ restauranteId }: { restauranteId: number }) {
+function Painel({ restauranteId, onAtalho, podeCorrigir }: { restauranteId: number; onAtalho: (usuarioId: number, data: string) => void; podeCorrigir: (usuarioId: number) => boolean }) {
   const { quadro, agora, referencia, erro, ocupado, atualizar } = useDashboardPonto(restauranteId);
   const [busca, setBusca] = useState('');
   const [filtro, setFiltro] = useState<Filtro | null>(null);
+  const [area, setArea] = useState('TODAS');
+  const [selecionado, setSelecionado] = useState<number | null>(null);
+  const origem = useRef<HTMLElement | null>(null);
+  const dialogo = useRef<HTMLDialogElement | null>(null);
+  useEffect(() => { setSelecionado(null); setArea('TODAS'); }, [restauranteId]);
+  useEffect(() => {
+    if (selecionado === null) return;
+    dialogo.current?.showModal();
+    return () => { dialogo.current?.close(); origem.current?.focus(); };
+  }, [selecionado]);
+  const abrir = (id: number, elemento: HTMLElement) => { origem.current = elemento; setSelecionado(id); };
+  const fechar = () => setSelecionado(null);
   const pessoas = [...(quadro?.pessoas ?? [])].sort((a, b) => ordem(a) - ordem(b));
   const escalados = pessoas.filter(p => p.inicio !== null);
   const alertas = pessoas.filter(p => p.alerta);
   const pausas = pessoas.filter(p => p.pausa);
+  const grupo = (p: PessoaTurno) => !p.areas?.length ? 'SEM_SETOR' : p.areas.length > 1 ? 'MULTIPLAS' : String(p.areas[0].id);
+  const grupos = [
+    ...(quadro?.areas ?? []).map(a => ({ id: String(a.id), nome: a.nome })),
+    { id: 'SEM_SETOR', nome: 'Sem setor' }, { id: 'MULTIPLAS', nome: 'Múltiplas áreas' },
+  ];
+  const areaAtual = area === 'TODAS' || grupos.some(g => g.id === area) ? area : 'TODAS';
   const visiveis = pessoas.filter(p => (!filtro || (p.inicio !== null && (filtro === 'ESCALADOS' || p.situacao === filtro)))
-    && limpar(p.nome).includes(limpar(busca)));
+    && (areaAtual === 'TODAS' || grupo(p) === areaAtual) && limpar(p.nome).includes(limpar(busca)));
   const equipe = visiveis.filter(p => p.inicio !== null);
   const avulsos = visiveis.filter(p => p.inicio === null);
-  const limparFiltros = () => { setBusca(''); setFiltro(null); };
-  function localizar(id: number) {
-    limparFiltros();
-    requestAnimationFrame(() => {
-      const linha = document.getElementById('turno-' + id);
-      linha?.focus({ preventScroll: true });
-      linha?.scrollIntoView({ block: 'center' });
-    });
-  }
+  const limparFiltros = () => { setBusca(''); setFiltro(null); setArea('TODAS'); };
 
   return <>
     <div className={s.cabecalho}>
@@ -139,23 +149,34 @@ function Painel({ restauranteId }: { restauranteId: number }) {
           </button>;
         })}
       </div>
+      <section className={s.setores} aria-label="Cobertura por área atribuída">
+        <h3>Áreas atribuídas</h3><div>{grupos.map(g => {
+          const membros = escalados.filter(p => grupo(p) === g.id);
+          return <button type="button" key={g.id} aria-pressed={areaAtual === g.id} onClick={() => setArea(areaAtual === g.id ? 'TODAS' : g.id)}>
+            <strong>{g.nome}</strong><span>Escalados {membros.length} · Trabalhando {membros.filter(p => p.situacao === 'TRABALHANDO').length} · Intervalo {membros.filter(p => p.situacao === 'INTERVALO').length} · Atrasados {membros.filter(p => p.situacao === 'ATRASADO').length}</span>
+          </button>;
+        })}</div><small>Grupos exclusivos; pessoas com várias áreas ficam apenas em Múltiplas áreas. Total global: {escalados.length} pessoas distintas.</small>
+      </section>
       <div className={s.grade}>
         <section className={s.equipe} aria-label="Equipe do turno">
           <div className={s.busca}>
             <h3>Equipe do turno</h3>
             <label><FiSearch aria-hidden="true" /><input aria-label="Buscar nome" type="search" placeholder="Buscar nome"
               value={busca} onChange={e => setBusca(e.target.value)} /></label>
+            <label className={s.seletor}>Área atribuída <select aria-label="Filtrar por área" value={areaAtual} onChange={e => setArea(e.target.value)}>
+              <option value="TODAS">Todas</option>{grupos.map(g => <option key={g.id} value={g.id}>{g.nome}</option>)}
+            </select></label>
           </div>
-          {(filtro || busca) && <div className={s.filtro}><span role="status">{visiveis.length} de {pessoas.length} · {filtro ? indicadores[filtro][0] : 'Busca'}</span>
+          {(filtro || busca || areaAtual !== 'TODAS') && <div className={s.filtro}><span role="status">{visiveis.length} de {pessoas.length} · {filtro ? indicadores[filtro][0] : areaAtual !== 'TODAS' ? grupos.find(g => g.id === areaAtual)?.nome : 'Busca'}</span>
             <button type="button" onClick={limparFiltros}>Limpar filtros</button></div>}
-          {equipe.length > 0 && <Equipe pessoas={equipe} agora={referencia} />}
-          {avulsos.length > 0 && <><h4>Sem escala de trabalho · fora dos totais</h4><Equipe pessoas={avulsos} agora={referencia} /></>}
+          {equipe.length > 0 && <Equipe pessoas={equipe} agora={referencia} abrir={abrir} />}
+          {avulsos.length > 0 && <><h4>Sem escala de trabalho · fora dos totais</h4><Equipe pessoas={avulsos} agora={referencia} abrir={abrir} /></>}
           {!visiveis.length && <p>{pessoas.length ? 'Nenhuma pessoa corresponde aos filtros.' : 'Nenhuma escala ou batida para o turno.'}</p>}
         </section>
         <aside className={s.lateral} aria-label="Acompanhamento do turno">
           <details open>
             <summary><FiAlertTriangle aria-hidden="true" />Atenção <FiChevronDown aria-hidden="true" /></summary>
-            {alertas.map(p => <button type="button" key={p.usuarioId} className={s.aviso} onClick={() => localizar(p.usuarioId)}
+            {alertas.map(p => <button type="button" key={p.usuarioId} className={s.aviso} onClick={e => abrir(p.usuarioId, e.currentTarget)}
               data-urgente={prioridade[p.alerta!] <= 3}><strong>{p.nome}</strong>{detalhe(p, referencia, true)}</button>)}
             {!alertas.length && <p>Sem alertas no momento.</p>}
           </details>
@@ -166,12 +187,27 @@ function Painel({ restauranteId }: { restauranteId: number }) {
           </details>
         </aside>
       </div>
+      {selecionado !== null && <dialog ref={dialogo} className={s.detalhe} onClose={fechar} aria-label="Detalhe do turno">
+        {(() => { const p = pessoas.find(item => item.usuarioId === selecionado);
+          if (!p) return <><p>Esta pessoa não está mais no turno. Atualize o painel.</p><button type="button" onClick={fechar}>Fechar detalhe</button></>;
+          return <>
+            <header><h3>{p.nome}</h3><button type="button" onClick={fechar} aria-label="Fechar detalhe">Fechar ×</button></header>
+            <p><strong>{indicadores[p.situacao][1] || 'Escalado'}</strong> · Data operacional {p.data} · {p.areas?.length ? p.areas.map(a => a.nome).join(', ') : 'Sem setor'}</p>
+            <p>Previsto: {hora(p.inicio)}–{hora(p.fim)} · Tolerância {p.toleranciaMinutos} min</p>
+            <p>Trabalho líquido até a última atualização (parcial em turno aberto): {p.trabalhadoMs == null ? 'A conferir / sem registro' : duracao(p.trabalhadoMs)} · Pausa realizada: {p.pausaRealMs == null ? 'Não registrada' : duracao(p.pausaRealMs)}</p>
+            <p>Pausa prevista: {p.pausaPrevistaMinutos == null ? 'Não informada' : p.pausaPrevistaMinutos + ' min'} · Retorno previsto: {hora(p.pausa?.retorno ?? null)}</p>
+            <h4>Batidas registradas</h4><ol>{p.batidas?.length ? p.batidas.map((b, i) => <li key={i}>{b.tipo} · {dataLocal.format(b.instante)} {hora(b.instante)}</li>) : <li>Sem batidas registradas para esta data.</li>}</ol>
+            {p.alerta && <p role="status">Atenção: {detalhe(p, referencia, true)}</p>}
+            <nav aria-label="Atalhos autorizados do ponto">{podeCorrigir(p.usuarioId) && <a href="#espelho" onClick={() => { onAtalho(p.usuarioId, p.data); fechar(); }}>Espelho e correção</a>}<a href="#jornadas" onClick={fechar}>Jornadas</a><a href="#banco" onClick={fechar}>Banco de horas</a></nav>
+          </>;
+        })()}
+      </dialog>}
       <small className={s.nota}>Situação pelas batidas registradas · Horário de Brasília · Atualização a cada 15 s</small>
     </>}
   </>;
 }
 
-export default function DashboardPonto({ gestor, restauranteId }: { gestor: boolean; restauranteId: number }) {
+export default function DashboardPonto({ gestor, restauranteId, onAtalho, podeCorrigir }: { gestor: boolean; restauranteId: number; onAtalho: (usuarioId: number, data: string) => void; podeCorrigir: (usuarioId: number) => boolean }) {
   const [ativa, setAtiva] = useState('#visao-geral');
   useEffect(() => {
     const hash = () => setAtiva(location.hash || '#visao-geral');
@@ -187,6 +223,6 @@ export default function DashboardPonto({ gestor, restauranteId }: { gestor: bool
     <nav aria-label="Áreas do ponto">
       {abas.map(([href, nome]) => <a key={href} href={href} aria-current={href === ativa ? 'location' : undefined}>{nome}</a>)}
     </nav>
-    <Painel restauranteId={restauranteId} />
+    <Painel restauranteId={restauranteId} onAtalho={onAtalho} podeCorrigir={podeCorrigir} />
   </section>;
 }
