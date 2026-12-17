@@ -40,6 +40,7 @@ export default function VerifyEmailPage() {
 
   return <main className={styles.loginWrapper}>
     <div className={styles.glassContainer}>
+      <img src="/brand/k-azul.svg" alt="Gestão Kaizen" width="38" height="35" />
       <h1 className={styles.cardTitle}>Confirmar e-mail</h1>
       <p role="status">{result}</p>
       <button type="button" disabled={!token || busy} onClick={confirm}>Confirmar e-mail</button>

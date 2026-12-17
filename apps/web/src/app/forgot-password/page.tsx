@@ -34,6 +34,7 @@ export default function ForgotPasswordPage() {
     <main className={styles.loginWrapper}>
       <div className={styles.glassContainer}>
         <div className={styles.cardHeader}>
+          <img src="/brand/k-azul.svg" alt="Gestão Kaizen" width="38" height="35" />
           <h1 className={styles.cardTitle}>{verification ? 'Confirmar e-mail' : 'Recuperar senha'}</h1>
           <p className={styles.cardSubtitle}>Informe seu e-mail para receber instruções {verification ? 'de confirmação' : 'de recuperação'}.</p>
         </div>
