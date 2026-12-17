@@ -2,18 +2,19 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
-import api from '@/lib/api';
+import api, { currentSession } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
 import { usePushNotifications } from '@/hooks/usePushNotifications';
 import { usePonto } from '@/app/collaborator/ponto/usePonto';
 
 type Lembrete = { id: string; pausaId: number; subscriptionId: number; dueAt: string; expiresAt: string; status: string; serverNow: string };
-type Value = { lembrete: Lembrete | null; dueAt: string | null; agoraServidor: number | null; avisoLocal: string | null; registrarAvisoLocal: (dueAt: string | null) => void; dispensar: () => void; reconciliar: () => Promise<void>; ponto: ReturnType<typeof usePonto> };
+type Value = { identidadeLocal: string; push: ReturnType<typeof usePushNotifications>; lembrete: Lembrete | null; dueAt: string | null; agoraServidor: number | null; avisoLocal: string | null; registrarAvisoLocal: (dueAt: string | null) => void; dispensar: () => void; reconciliar: () => Promise<void>; ponto: ReturnType<typeof usePonto> };
 const Context = createContext<Value | null>(null);
 
 export function IntervaloLembreteProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
-  const { subscriptionId } = usePushNotifications();
+  const push = usePushNotifications();
+  const { subscriptionId } = push;
   const pathname = usePathname();
   const [lembrete, setLembrete] = useState<Lembrete | null>(null);
   const [avisoLocal, setAvisoLocal] = useState<{ chave: string; dueAt: string } | null>(null);
@@ -23,7 +24,10 @@ export function IntervaloLembreteProvider({ children }: { children: React.ReactN
   const invalidar = useCallback(() => { generation.current++; }, []);
   const identityRef = useRef('');
   const tenantId = (user as unknown as { restauranteId?: number })?.restauranteId ?? null;
-  const identidadeLocal = `${user?.id ?? ''}:${tenantId ?? ''}:${user?.impersonating ?? ''}:${user?.impersonationSessionId ?? ''}`;
+  // O login direto omite impersonating e o perfil devolve false. Uma recarga deve
+  // manter a pausa, mas um novo login na mesma conta deve começar sem avisos.
+  const sessao = user?.impersonating ? `assistida-${user.impersonationSessionId}` : currentSession()?.id ?? 'direta';
+  const identidadeLocal = `${user?.id ?? ''}:${tenantId ?? ''}:${sessao}`;
   const identidade = `${identidadeLocal}:${subscriptionId ?? ''}`;
   useEffect(() => { identityRef.current = identidade; generation.current++; }, [identidade]);
   const ponto = usePonto(identidadeLocal);
@@ -31,7 +35,7 @@ export function IntervaloLembreteProvider({ children }: { children: React.ReactN
   const reconciliar = useCallback(async () => {
     const atual = ++generation.current;
     const chave = identityRef.current;
-    if (!user?.id || !subscriptionId || user.impersonating) {
+    if (!user?.id || !tenantId || !subscriptionId || user.impersonating) {
       if (atual === generation.current && chave === identityRef.current) setLembrete(null);
       return;
     }
@@ -77,7 +81,7 @@ export function IntervaloLembreteProvider({ children }: { children: React.ReactN
     setBannerVisivel(!lembrete || sessionStorage.getItem(`intervalo-lembrete:${identidade}:${lembrete.id}`) !== '1');
   }, [identidade, lembrete]);
   const avisoAtual = chaveLocal && avisoLocal?.chave === chaveLocal ? avisoLocal.dueAt : null;
-  return <Context.Provider value={{ lembrete: bannerVisivel ? lembrete : null, dueAt: lembrete?.dueAt ?? avisoAtual, agoraServidor, avisoLocal: avisoAtual, registrarAvisoLocal, dispensar, reconciliar, ponto }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ identidadeLocal, push, lembrete: bannerVisivel ? lembrete : null, dueAt: lembrete?.dueAt ?? avisoAtual, agoraServidor: lembrete ? agoraServidor : null, avisoLocal: avisoAtual, registrarAvisoLocal, dispensar, reconciliar, ponto }}>{children}</Context.Provider>;
 }
 
 export function useIntervaloLembrete() {

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import api, { getApiErrorMessage } from '@/lib/api';
+import api, { getApiErrorMessage, getApiErrorStatus } from '@/lib/api';
 
 export type TipoPonto = 'ENTRADA' | 'PAUSA' | 'RETORNO' | 'SAIDA';
 export type RegistroPonto = { id: number; tipo: TipoPonto; versao?: number; registradoEm: string; dataOperacional: string };
@@ -28,14 +28,21 @@ export function usePonto(identityKey = '', formatarSucesso: (registro: RegistroP
     ocupadoGeneration.current = null;
   }, [identityKey]);
 
-  const carregar = useCallback(async (aposRegistro = false) => {
+  const carregar = useCallback(async (aposRegistro = false, avisoVigente?: () => boolean) => {
     if (ocupado.current && !aposRegistro) return false;
     const identidade = identityRef.current;
     const atual = ++generation.current;
     setLoading(true);
     try {
       setErro(null);
-      const { data } = await api.get<StatusPonto>('/v1/collaborator/ponto/status');
+      const consultar = () => api.get<StatusPonto>('/v1/collaborator/ponto/status');
+      const { data } = await consultar().catch(async error => {
+        // Uma única nova consulta do aviso. Nunca repetir a batida nem uma recusa de acesso.
+        if (!avisoVigente || ![0, 500, 502, 503, 504].includes(getApiErrorStatus(error) ?? 0)) throw error;
+        await new Promise(resolve => window.setTimeout(resolve, 1000));
+        if (!ativo.current || atual !== generation.current || identidade !== identityRef.current || !avisoVigente()) throw error;
+        return consultar();
+      });
       if (ativo.current && identidade === identityRef.current && atual === generation.current) { setStatus(data); return true; }
       return false;
     } catch (error) {

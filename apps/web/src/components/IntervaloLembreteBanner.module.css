@@ -1,6 +1,18 @@
-.banner { position: sticky; top: 0; z-index: 1050; display: flex; justify-content: space-between; gap: 1rem; align-items: center; padding: .9rem 1rem; border: 3px solid; border-radius: .5rem; }
+.banner { position: sticky; top: var(--assisted-offset, 0); z-index: 1050; display: flex; justify-content: space-between; gap: 1rem; align-items: center; padding: .9rem 1rem; border: 3px solid; border-radius: .5rem; }
 .banner.minuto { background: #ffe3a3; color: #3a2300; border-color: #a94d00; animation: aviso 2s ease-in-out 3; }
 .banner.vencido { background: #f9d6d6; color: #520b0b; border-color: #b42323; }
 @keyframes aviso { 50% { border-color: #e27c12; } }
-@media (prefers-reduced-motion: reduce) { .banner { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .banner.minuto { animation: none; } }
 @media (max-width: 576px) { .banner { flex-direction: column; } }
+@media (prefers-reduced-motion: no-preference) {
+  .alerta { animation: entrada .2s ease-out; }
+}
+@keyframes entrada { from { transform: translateY(-.5rem); } to { transform: none; } }
+.alerta a:global(.btn-primary) {
+  color: #fff;
+  --bs-btn-bg: #0b5ed7;
+  --bs-btn-border-color: #0b5ed7;
+  --bs-btn-hover-bg: #094ea8;
+}
+.alerta a:global(.btn-primary):hover { color: #fff; }
+:global([data-theme='dark']) .alerta :global(.btn-close) { filter: invert(1); opacity: .85; }
