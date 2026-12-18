@@ -3,10 +3,11 @@ export type Pair = { giver: Participant; receiver: Participant };
 export type Employee = { id: number; nome: string };
 
 export function normalizePhone(raw: string, countryCode: string): string | null {
-  if (!/^[1-9]\d{0,2}$/.test(countryCode) || !/^[+\d\s().-]+$/.test(raw.trim())) return null;
+  const code = countryCode.trim().replace(/^\+/, '');
+  if (!/^[1-9]\d{0,2}$/.test(code) || !/^[+\d\s().-]+$/.test(raw.trim())) return null;
   const digits = raw.replace(/\D/g, '');
   if (!digits) return null;
-  const full = raw.trim().startsWith('+') ? digits : digits.startsWith(countryCode) && digits.length >= countryCode.length + 10 ? digits : countryCode + digits;
+  const full = raw.trim().startsWith('+') ? digits : digits.startsWith(code) && digits.length >= code.length + 10 ? digits : code + digits;
   if (!/^[1-9]\d{7,14}$/.test(full)) return null;
   // ponytail: Brasil exige DDD e assinante plausíveis; demais países seguem E.164 estrutural.
   if (full.startsWith('55') && (!/^55[1-9]\d(?:[2-9]\d{7,8})$/.test(full) || /^0+$/.test(full.slice(4)))) return null;
@@ -16,6 +17,7 @@ export function normalizePhone(raw: string, countryCode: string): string | null 
 export function parsePaste(text: string, countryCode: string): { groupName: string; participants: Participant[]; errors: string[] } {
   const participants: Participant[] = [];
   const errors: string[] = [];
+  const invalidCode = !/^[1-9]\d{0,2}$/.test(countryCode.trim().replace(/^\+/, ''));
   let groupName = '';
   text.split(/\r?\n/).forEach((raw, index) => {
     const line = raw.trim();
@@ -26,7 +28,7 @@ export function parsePaste(text: string, countryCode: string): { groupName: stri
     }
     const match = line.match(/^([^\d()]+?)[\s,;:\t]+(\+?[\d(][\d\s().-]{5,})$/);
     if (!match || !match[1].trim() || !normalizePhone(match[2], countryCode)) {
-      errors.push(`Linha ${index + 1}: informe nome e telefone válido.`);
+      errors.push(invalidCode ? 'Código do país inválido: informe de 1 a 3 dígitos, com ou sem +.' : `Linha ${index + 1}: informe nome e telefone válido com DDD (com ou sem 55).`);
       return;
     }
     participants.push({ id: crypto.randomUUID(), name: match[1].trim(), phone: match[2].trim() });
@@ -44,6 +46,7 @@ export function addEmployees(current: Participant[], employees: Employee[]): Par
 
 export function validate(participants: Participant[], countryCode: string): string[] {
   const errors: string[] = [];
+  if (!/^[1-9]\d{0,2}$/.test(countryCode.trim().replace(/^\+/, ''))) errors.push('Código do país inválido: informe de 1 a 3 dígitos, com ou sem +.');
   if (participants.length < 2) errors.push('Necessita pelo menos 2 participantes.');
   const names = new Set<string>();
   const phones = new Set<string>();
@@ -52,8 +55,9 @@ export function validate(participants: Participant[], countryCode: string): stri
     const phone = normalizePhone(p.phone, countryCode);
     if (!name) errors.push(`Participante ${index + 1}: nome vazio.`);
     else if (names.has(name)) errors.push(`Participante ${index + 1}: nome duplicado.`);
-    if (!phone) errors.push(`Participante ${index + 1}: telefone inválido.`);
-    else if (phones.has(phone)) errors.push(`Participante ${index + 1}: telefone duplicado.`);
+    if (!phone) {
+      if (!errors.some(error => error.startsWith('Código do país inválido'))) errors.push(`Participante ${index + 1}: telefone inválido. Confira o DDD e o número (com ou sem 55).`);
+    } else if (phones.has(phone)) errors.push(`Participante ${index + 1}: telefone duplicado.`);
     names.add(name);
     if (phone) phones.add(phone);
   }
