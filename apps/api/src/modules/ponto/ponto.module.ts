@@ -7,7 +7,7 @@ import { PontoService } from './ponto.service';
 import { EscalaController } from './escala.controller';
 import { EscalaService } from './escala.service';
 import { EspelhoService } from './espelho.service';
-import { EspelhoController, EspelhoRhController } from './espelho.controller';
+import { EspelhoController, EspelhoRhController, EspelhoEquipeController } from './espelho.controller';
 import { BancoHorasController } from './banco-horas.controller';
 import { BancoHorasColaboradorController } from './banco-horas-colaborador.controller';
 import { BancoHorasService } from './banco-horas.service';
@@ -24,7 +24,7 @@ import { PushModule } from '../push/push.module';
 
 @Module({
   imports: [RestaurantesModule, PushModule],
-  controllers: [FolgasController, FolgasGestorController, PontoController, EscalaController, EspelhoController, EspelhoRhController, BancoHorasController, BancoHorasColaboradorController, PontoCorrecoesController, JornadaModelosController, JornadaExcecoesController],
+  controllers: [FolgasController, FolgasGestorController, PontoController, EscalaController, EspelhoController, EspelhoRhController, EspelhoEquipeController, BancoHorasController, BancoHorasColaboradorController, PontoCorrecoesController, JornadaModelosController, JornadaExcecoesController],
   providers: [FolgasService, PontoService, EscalaService, EspelhoService, BancoHorasService, PontoCorrecoesService, PontoCorrecoesTenantGuard, JornadaModelosService, JornadaExcecoesService, IntervaloLembreteService, IntervaloLembreteQueueService],
   exports: [EspelhoService],
 })

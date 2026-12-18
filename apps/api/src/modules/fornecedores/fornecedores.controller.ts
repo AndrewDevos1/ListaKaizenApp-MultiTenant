@@ -25,6 +25,9 @@ import { SuperAdminTenantGuard } from '../almoxarifado/super-admin-tenant.guard'
 import { FornecedoresImportService } from './fornecedores-import.service';
 import { ConfirmarImportacaoFornecedoresDto, PreviewImportacaoFornecedoresDto } from './dto/importacao-fornecedores.dto';
 import { RolesGuard, TenantGuard } from '../../common/guards';
+import { FornecedoresLeituraGuard } from './fornecedores-leitura.guard';
+
+const LEITURA = ['ADMIN', 'SUPER_ADMIN', 'COLLABORATOR'] as const;
 
 @ApiTags('Fornecedores')
 @Controller('v1/admin/fornecedores')
@@ -38,16 +41,18 @@ export class FornecedoresController {
   ) {}
 
   @Get()
-  @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
+  @Roles(...LEITURA as any)
+  @UseGuards(FornecedoresLeituraGuard)
   @ApiOperation({ summary: 'Listar fornecedores do restaurante' })
   @ApiQuery({ name: 'ativo', required: false, enum: ['true', 'false'] })
   findAll(
     @TenantId() restauranteId: number,
     @Query('ativo') ativo?: string,
+    @CurrentUser() actor?: { id: number; role: string },
   ) {
     const ativoBool =
       ativo === 'true' ? true : ativo === 'false' ? false : undefined;
-    return this.fornecedoresService.findAll(restauranteId, ativoBool);
+    return this.fornecedoresService.findAll(restauranteId, ativoBool, actor?.role === 'COLLABORATOR' ? actor.id : undefined);
   }
 
   @Get('exportar-csv')
@@ -139,13 +144,15 @@ export class FornecedoresController {
   }
 
   @Get(':id')
-  @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
+  @Roles(...LEITURA as any)
+  @UseGuards(FornecedoresLeituraGuard)
   @ApiOperation({ summary: 'Detalhes do fornecedor' })
   findOne(
     @Param('id', ParseIntPipe) id: number,
     @TenantId() restauranteId: number,
+    @CurrentUser() actor: { id: number; role: string },
   ) {
-    return this.fornecedoresService.findOne(id, restauranteId);
+    return this.fornecedoresService.findOne(id, restauranteId, actor?.role === 'COLLABORATOR' ? actor.id : undefined);
   }
 
   @Post()

@@ -1,12 +1,22 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CriarEscalaDto } from './dto/criar-escala.dto';
+import { AtorJornada, autorizarJornada, exigirModuloPonto } from './jornada-delegacao';
 
 @Injectable()
 export class EscalaService {
   constructor(private readonly prisma: PrismaService) {}
 
-  listar(restauranteId: number, usuarioId?: number) {
+  listar(restauranteId: number, usuarioId?: number, ator?: AtorJornada) {
+    if (ator) return this.prisma.$transaction(async (tx) => {
+      await exigirModuloPonto(tx, restauranteId);
+      if (ator.role === 'COLLABORATOR') await autorizarJornada(tx, ator, restauranteId, usuarioId!, true);
+      return tx.escalaTrabalho.findMany({
+        where: { restauranteId, ...(usuarioId ? { usuarioId } : {}) },
+        include: { usuario: { select: { id: true, nome: true } }, dias: { orderBy: { diaSemana: 'asc' } } },
+        orderBy: [{ usuarioId: 'asc' }, { vigenciaInicio: 'desc' }],
+      });
+    });
     return this.prisma.escalaTrabalho.findMany({
       where: { restauranteId, ...(usuarioId ? { usuarioId } : {}) },
       include: { usuario: { select: { id: true, nome: true } }, dias: { orderBy: { diaSemana: 'asc' } } },
@@ -14,10 +24,12 @@ export class EscalaService {
     });
   }
 
-  async cancelar(restauranteId: number, adminId: number, id: number) {
+  async cancelar(restauranteId: number, adminId: number, id: number, ator?: AtorJornada) {
     return this.prisma.$transaction(async (tx) => {
+      if (ator) await exigirModuloPonto(tx, restauranteId);
       const alvo = await tx.escalaTrabalho.findUnique({ where: { id }, select: { restauranteId: true, usuarioId: true } });
       if (!alvo || alvo.restauranteId !== restauranteId) throw new NotFoundException('Escala não encontrada');
+      if (ator) await autorizarJornada(tx, ator, restauranteId, alvo.usuarioId, true);
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${alvo.usuarioId}::int, ${restauranteId}::int)`;
       const escala = await tx.escalaTrabalho.findUnique({ where: { id } });
       if (!escala || escala.restauranteId !== restauranteId) throw new NotFoundException('Escala não encontrada');
@@ -31,7 +43,7 @@ export class EscalaService {
     }, { isolationLevel: 'Serializable' });
   }
 
-  async criar(restauranteId: number, adminId: number, dto: CriarEscalaDto) {
+  async criar(restauranteId: number, adminId: number, dto: CriarEscalaDto, ator?: AtorJornada) {
     const inicio = parseData(dto.vigenciaInicio);
     const fim = dto.vigenciaFim ? parseData(dto.vigenciaFim) : undefined;
     if (inicio <= hojeSaoPaulo()) throw new BadRequestException('A vigência da escala deve começar no futuro');
@@ -39,6 +51,8 @@ export class EscalaService {
     validarDias(dto.dias);
 
     return this.prisma.$transaction(async (tx) => {
+      if (ator) await exigirModuloPonto(tx, restauranteId);
+      if (ator) await autorizarJornada(tx, ator, restauranteId, dto.usuarioId, true);
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(${dto.usuarioId}::int, ${restauranteId}::int)`;
       const usuario = await tx.usuario.findFirst({ where: { id: dto.usuarioId, restauranteId, role: { in: ['ADMIN', 'COLLABORATOR'] } }, select: { id: true } });
       if (!usuario) throw new NotFoundException('Usuário não encontrado para este restaurante');
