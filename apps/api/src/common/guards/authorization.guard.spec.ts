@@ -14,6 +14,7 @@ describe('AuthorizationGuard', () => {
   it('nega sem permissão efetiva e não aceita ID do cliente para rota própria', async () => {
     const { guard, service, context } = fixture();
     await expect(guard.canActivate(context({ user, query: { usuarioId: '3' } }))).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(guard.canActivate(context({ user, query: { restauranteId: '8' } }))).rejects.toBeInstanceOf(ForbiddenException);
     expect(service.allowed).not.toHaveBeenCalled();
   });
   it('nega assunto inexistente e não usa identidade do operador personificador', async () => {
