@@ -36,6 +36,13 @@ export class UsuariosService {
     }
   }
 
+  async participantesAmigoSecreto(restauranteId: number, operator: Operator) {
+    if (!Number.isInteger(restauranteId) || restauranteId <= 0 || !operator || operator.role !== UserRole.ADMIN || operator.restauranteId !== restauranteId || operator.impersonating) throw new ForbiddenException();
+    const restaurante = await this.prisma.restaurante.findFirst({ where: { id: restauranteId, ativo: true }, select: { id: true } });
+    if (!restaurante) throw new ForbiddenException();
+    return this.prisma.usuario.findMany({ where: { restauranteId, role: UserRole.COLLABORATOR, ativo: true, aprovado: true }, select: { id: true, nome: true }, orderBy: [{ nome: 'asc' }, { id: 'asc' }] });
+  }
+
   async findAll(restauranteId: number, filter: FilterUsuariosDto) {
     const where: any = { restauranteId };
 
