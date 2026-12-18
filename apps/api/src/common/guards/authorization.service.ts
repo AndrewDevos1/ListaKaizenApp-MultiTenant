@@ -15,14 +15,19 @@ export class AuthorizationService {
     if (!Number.isInteger(restauranteId) || restauranteId <= 0 || !ACTIONS.includes(action) ||
         principal.restauranteId !== restauranteId || subject.restauranteId !== restauranteId ||
         !subject.ativo || !subject.aprovado) return false;
-    const user = await this.prisma.usuario.findUnique({ where: { id: principal.id }, select: { role: true, ativo: true, aprovado: true, restauranteId: true } });
+    const user = await this.prisma.usuario.findUnique({ where: { id: principal.id }, select: { role: true, ativo: true, aprovado: true, restauranteId: true, cargoId: true } });
     if (!user?.ativo || !user.aprovado || user.role !== principal.role || user.restauranteId !== restauranteId) return false;
     const restaurante = await this.prisma.restaurante.findUnique({ where: { id: restauranteId }, select: { ativo: true, moduloPonto: true } });
     if (!restaurante?.ativo || (action.startsWith('PONTO_') && !restaurante.moduloPonto)) return false;
-    // No delegated actions other than read-only point mirror are activated in this stage.
-    if (action !== 'PONTO_ESPELHO_LER') return false;
-    if (principal.id === subject.id && (user.role === 'ADMIN' || user.role === 'COLLABORATOR')) return true;
-    if (user.role !== 'ADMIN') return false;
+    if (action === 'PONTO_ESPELHO_LER' && principal.id === subject.id && (user.role === 'ADMIN' || user.role === 'COLLABORATOR')) return true;
+    if (user.role === 'COLLABORATOR' && !principal.impersonating && action === 'PONTO_ESPELHO_EQUIPE_LER' && user.cargoId) {
+      const cargo = await this.prisma.cargo.findFirst({ where: { id: user.cargoId, restauranteId, ativo: true }, include: { concessoes: { where: { acao: action } } } });
+      return !!cargo?.concessoes.some(grant =>
+        grant.escopo === 'TODOS' ||
+        (grant.escopo === 'FUNCIONARIO' && grant.alvoId === subject.id) ||
+        (grant.escopo === 'SETOR' && subject.areas?.some(area => area.areaId === grant.alvoId)));
+    }
+    if (action !== 'PONTO_ESPELHO_LER' || user.role !== 'ADMIN') return false;
     const grants = await this.prisma.autorizacaoConcessao.findMany({
       where: { restauranteId, principalId: principal.id, acao: action, revogadaEm: null },
       select: { escopo: true, alvoId: true },
