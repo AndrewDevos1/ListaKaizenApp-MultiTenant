@@ -2,6 +2,8 @@ import { BadRequestException, ConflictException, ForbiddenException, Injectable,
 import { Prisma } from '@prisma/client';
 import { createHash } from 'crypto';
 import { PrismaService } from '../../prisma/prisma.service';
+
+type AtorEpi = { id: number; role: string; restauranteId?: number | null; impersonating?: boolean };
 import { NotificacoesService } from '../notificacoes/notificacoes.service';
 import { CriarEntregaEpiDto, RecusarEntregaEpiDto } from './dto/criar-entrega-epi.dto';
 
@@ -42,6 +44,45 @@ export class EntregasEpiService {
       if (concorrente?.hashCriacao === hashCriacao) return concorrente;
       throw new ConflictException('Chave de idempotência já usada com payload diferente');
     }
+  }
+
+  // ponytail: somente GET por destinatário explícito; documentos e mutações ficam fechados.
+  private async autorizarLeituraDelegada(tx: Prisma.TransactionClient, restauranteId: number, ator: AtorEpi, funcionarioId: number) {
+    if (ator.role !== 'COLLABORATOR' || ator.restauranteId !== restauranteId || ator.impersonating ||
+      !Number.isSafeInteger(restauranteId) || restauranteId < 1 || !Number.isSafeInteger(ator.id) ||
+      !Number.isSafeInteger(funcionarioId) || funcionarioId < 1 || funcionarioId === ator.id) throw new ForbiddenException();
+    const modulos = await tx.$queryRaw<{ modulo_almoxarifado_epi: boolean; ativo: boolean }[]>(Prisma.sql`SELECT modulo_almoxarifado_epi, ativo FROM restaurantes WHERE id = ${restauranteId} FOR SHARE`);
+    if (!modulos[0]?.ativo || !modulos[0].modulo_almoxarifado_epi) throw new ForbiddenException();
+    const atores = await tx.$queryRaw<{ cargo_id: number | null }[]>(Prisma.sql`SELECT cargo_id FROM usuarios WHERE id = ${ator.id} AND restaurante_id = ${restauranteId} AND role = 'COLLABORATOR' AND ativo = true AND aprovado = true FOR SHARE`);
+    const alvos = await tx.$queryRaw<{ id: number }[]>(Prisma.sql`SELECT id FROM usuarios WHERE id = ${funcionarioId} AND restaurante_id = ${restauranteId} AND role = 'COLLABORATOR' AND ativo = true AND aprovado = true FOR SHARE`);
+    if (!atores[0]?.cargo_id || !alvos.length) throw new ForbiddenException();
+    const cargos = await tx.$queryRaw<{ id: number }[]>(Prisma.sql`SELECT id FROM cargos WHERE id = ${atores[0].cargo_id} AND restaurante_id = ${restauranteId} AND ativo = true FOR SHARE`);
+    if (!cargos.length) throw new ForbiddenException();
+    const concessoes = await tx.$queryRaw<{ escopo: string; alvo_id: number | null }[]>(Prisma.sql`SELECT escopo, alvo_id FROM cargo_concessoes WHERE cargo_id = ${atores[0].cargo_id} AND restaurante_id = ${restauranteId} AND acao = 'EPI_ENTREGAS_LER' FOR SHARE`);
+    if (!concessoes.length) throw new ForbiddenException();
+    const setores = await tx.$queryRaw<{ area_id: number }[]>(Prisma.sql`SELECT area_id FROM area_colaborador WHERE usuario_id = ${funcionarioId} FOR SHARE`);
+    if (!concessoes.some((g) => g.escopo === 'TODOS' ||
+      (g.escopo === 'FUNCIONARIO' && g.alvo_id === funcionarioId) ||
+      (g.escopo === 'SETOR' && setores.some((s) => s.area_id === g.alvo_id)))) throw new ForbiddenException();
+  }
+
+  private readonly leituraDelegada = { select: { id: true, restauranteId: true, funcionarioId: true, status: true, statusFisico: true, statusAceite: true, criadoEm: true, entregueFisicamenteEm: true, itens: { select: { id: true, materialNomeSnapshot: true, varianteSnapshot: true, quantidade: true, retornavelSnapshot: true } }, custodias: { select: { id: true, quantidadeEmPosse: true, retornavel: true, iniciadaEm: true } } } } as const;
+
+  async listarDelegado(restauranteId: number, ator: AtorEpi, funcionarioId: number) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.autorizarLeituraDelegada(tx, restauranteId, ator, funcionarioId);
+      return tx.entregaEpi.findMany({ where: { restauranteId, funcionarioId }, ...this.leituraDelegada, orderBy: { criadoEm: 'desc' } });
+    });
+  }
+
+  async detalheDelegado(restauranteId: number, ator: AtorEpi, id: number, funcionarioId: number = NaN) {
+    if (!Number.isSafeInteger(funcionarioId) || !Number.isSafeInteger(id) || id < 1) throw new ForbiddenException();
+    return this.prisma.$transaction(async (tx) => {
+      await this.autorizarLeituraDelegada(tx, restauranteId, ator, funcionarioId);
+      const entrega = await tx.entregaEpi.findFirst({ where: { id, restauranteId, funcionarioId }, ...this.leituraDelegada });
+      if (!entrega) throw new ForbiddenException();
+      return entrega;
+    });
   }
 
   listarMateriaisEpi(restauranteId: number) { return this.prisma.posicaoMaterialAlmoxarifado.findMany({ where: { restauranteId, ativo: true, material: { ativo: true, categoria: 'EPI' } }, include: { material: { select: { id: true, nome: true, categoria: true, retornavel: true, valorReferencia: true } }, variante: { select: { id: true, tamanho: true, descricao: true } } }, orderBy: [{ material: { nome: 'asc' } }, { id: 'asc' }] }); }

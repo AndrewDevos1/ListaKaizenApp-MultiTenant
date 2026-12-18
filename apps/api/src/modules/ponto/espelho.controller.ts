@@ -5,6 +5,7 @@ import { CurrentUser, Modulo, Roles, TenantId } from '../../common/decorators';
 import { ModuloGuard, RolesGuard, TenantGuard } from '../../common/guards';
 import { AuthorizationGuard, RequireAction } from '../../common/guards/authorization.guard';
 import { VinculoPontoDto } from './dto/vinculo-ponto.dto';
+
 import { PrismaService } from '../../prisma/prisma.service';
 import { AuthorizationService } from '../../common/guards/authorization.service';
 import { EspelhoService } from './espelho.service';
@@ -46,9 +47,7 @@ export class EspelhoEquipeController {
   async consultar(@CurrentUser() ator: any, @TenantId() restauranteId: number, @Query('usuarioId') usuarioId: string, @Query('competencia') competencia: string) {
     const id = Number(usuarioId);
     if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(restauranteId)) throw new ForbiddenException();
-    const alvo = await this.prisma.usuario.findFirst({ where: { id, restauranteId, role: 'COLLABORATOR' }, select: { id: true, restauranteId: true, ativo: true, aprovado: true, areas: { select: { areaId: true } } } });
-    if (!alvo || !await this.authorization.allowed(ator, restauranteId, 'PONTO_ESPELHO_EQUIPE_LER', alvo)) throw new ForbiddenException();
-    return this.service.consultarRh(restauranteId, id, competencia);
+    return this.service.consultarEquipe(ator, restauranteId, id, competencia, this.authorization);
   }
 }
 

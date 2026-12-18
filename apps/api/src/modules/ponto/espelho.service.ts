@@ -1,9 +1,10 @@
 import type { DashboardPonto } from 'shared';
 import { classificarTurno, escolherTurno } from './dashboard-turno';
 import { duracaoTurno } from './duracao-turno';
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma, VinculoPonto } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { AuthorizationService } from '../../common/guards/authorization.service';
 import { VinculoPontoDto } from './dto/vinculo-ponto.dto';
 import { calcularIntervaloPrevistoMinutos } from './intervalo-previsto';
 
@@ -28,6 +29,27 @@ export class EspelhoService {
   async consultarRh(restauranteId: number, usuarioId: number, competencia: string) {
     await this.exigirColaborador(restauranteId, usuarioId);
     return { usuarioId, ...await this.consultar(restauranteId, usuarioId, competencia, { comAcumulado: true }) };
+  }
+
+  async consultarEquipe(ator: { id: number; role: string; restauranteId: number | null; impersonating?: boolean }, restauranteId: number, usuarioId: number, competencia: string, authorization: AuthorizationService) {
+    if (!Number.isInteger(usuarioId) || usuarioId <= 0 || !Number.isInteger(restauranteId) || ator.restauranteId !== restauranteId || ator.id === usuarioId) throw new ForbiddenException();
+    return this.prisma.$transaction(async db => {
+      // Mesma ordem dos revogadores: ator antes do alvo. SHARE bloqueia UPDATE sem modificar linhas.
+      const actor = await db.$queryRaw<{ id: number; cargo_id: number | null }[]>`SELECT id, cargo_id FROM usuarios WHERE id = ${ator.id} AND restaurante_id = ${restauranteId} FOR SHARE`;
+      if (!actor.length) throw new ForbiddenException();
+      const target = await db.$queryRaw<{ id: number }[]>`SELECT id FROM usuarios WHERE id = ${usuarioId} AND restaurante_id = ${restauranteId} AND role = 'COLLABORATOR' FOR SHARE`;
+      if (!target.length) throw new ForbiddenException();
+      if (actor[0].cargo_id) {
+        await db.$queryRaw`SELECT id FROM cargos WHERE id = ${actor[0].cargo_id} AND restaurante_id = ${restauranteId} FOR SHARE`;
+        await db.$queryRaw`SELECT id FROM cargo_concessoes WHERE cargo_id = ${actor[0].cargo_id} AND acao = 'PONTO_ESPELHO_EQUIPE_LER' FOR SHARE`;
+      }
+      // A remoção do vínculo de setor trava a linha; área e concessão ficam estáveis até concluir a leitura.
+      await db.$queryRaw`SELECT id FROM area_colaborador WHERE usuario_id = ${usuarioId} FOR SHARE`;
+      const alvo = await db.usuario.findFirst({ where: { id: usuarioId, restauranteId, role: 'COLLABORATOR' }, select: { id: true, restauranteId: true, ativo: true, aprovado: true, areas: { select: { areaId: true } } } });
+      if (!alvo || !await authorization.allowed(ator, restauranteId, 'PONTO_ESPELHO_EQUIPE_LER', alvo, db)) throw new ForbiddenException();
+      await this.exigirColaborador(restauranteId, usuarioId, db);
+      return { usuarioId, ...await this.consultar(restauranteId, usuarioId, competencia, { comAcumulado: true, db }) };
+    }, { timeout: 30000 });
   }
 
   async salvarVinculo(restauranteId: number, adminId: number, usuarioId: number, dto: VinculoPontoDto) {

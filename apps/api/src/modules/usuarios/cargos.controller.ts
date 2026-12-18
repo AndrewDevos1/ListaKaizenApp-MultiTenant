@@ -10,6 +10,9 @@ import { CargosService } from './cargos.service';
 export class CargosController {
   constructor(private readonly cargos: CargosService) {}
 
+  @Get('colaboradores')
+  colaboradores(@CurrentUser() ator: any, @TenantId() tenant: number) { return this.cargos.colaboradores(ator, tenant); }
+
   @Get()
   listar(@CurrentUser() ator: any, @TenantId() tenant: number) { return this.cargos.listar(ator, tenant); }
 

@@ -685,6 +685,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
           icon: <FaUsersCog />,
           status: 'available',
         },
+        ...(user?.role === UserRole.ADMIN ? [{ label: 'Cargos', href: '/admin/cargos', icon: <FaUsersCog />, status: 'available' as const }] : []),
         {
           label: 'Convites',
           href: '/admin/convites',

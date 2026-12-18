@@ -1,5 +1,6 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service';
+import { Prisma } from '@prisma/client';
 import { CreateFornecedorDto } from './dto/create-fornecedor.dto';
 import { UpdateFornecedorDto } from './dto/update-fornecedor.dto';
 import { normalizarNomeFornecedor, serializarFornecedoresCsv } from './fornecedores-csv';
@@ -45,7 +46,22 @@ export class FornecedoresService {
     return ids;
   }
 
-  async findAll(restauranteId: number, ativo?: boolean) {
+  private async leituraDelegada<T>(restauranteId: number, actorId: number, read: (tx: Prisma.TransactionClient) => Promise<T>): Promise<T> {
+    return this.prisma.$transaction(async (tx) => {
+      const tenant = await tx.$queryRaw<{ id: number }[]>`SELECT id FROM restaurantes WHERE id = ${restauranteId} AND ativo = true FOR SHARE`;
+      const users = await tx.$queryRaw<{ cargo_id: number | null }[]>`SELECT cargo_id FROM usuarios WHERE id = ${actorId} AND restaurante_id = ${restauranteId} AND role = 'COLLABORATOR' AND ativo = true AND aprovado = true FOR SHARE`;
+      if (!tenant.length || !users[0]?.cargo_id) throw new ForbiddenException();
+      const grants = await tx.$queryRaw<{ id: number }[]>`SELECT g.id FROM cargos c JOIN cargo_concessoes g ON g.cargo_id = c.id AND g.restaurante_id = c.restaurante_id WHERE c.id = ${users[0].cargo_id} AND c.restaurante_id = ${restauranteId} AND c.ativo = true AND g.acao = 'FORNECEDOR_LER' AND g.escopo = 'TODOS' AND g.alvo_id IS NULL FOR SHARE OF c, g`;
+      if (!grants.length) throw new ForbiddenException();
+      return read(tx);
+    });
+  }
+
+  async findAll(restauranteId: number, ativo?: boolean, actorId?: number) {
+    if (actorId !== undefined) return this.leituraDelegada(restauranteId, actorId, async (tx) => {
+      const r = await tx.fornecedor.findMany({ where: { restauranteId, ...(ativo !== undefined ? { ativo } : {}) }, include: { _count: { select: { itens: true } }, ...INCLUDE_LISTAS }, orderBy: { nome: 'asc' } });
+      return r.map((f) => this.view(f));
+    });
     const r = await this.prisma.fornecedor.findMany({
       where: {
         restauranteId,
@@ -60,7 +76,12 @@ export class FornecedoresService {
     return r.map((f) => this.view(f));
   }
 
-  async findOne(id: number, restauranteId: number) {
+  async findOne(id: number, restauranteId: number, actorId?: number) {
+    if (actorId !== undefined) return this.leituraDelegada(restauranteId, actorId, async (tx) => {
+      const fornecedor = await tx.fornecedor.findFirst({ where: { id, restauranteId }, include: { itens: { select: { id: true, nome: true, unidadeMedida: true } }, ...INCLUDE_LISTAS } });
+      if (!fornecedor) throw new NotFoundException('Fornecedor não encontrado');
+      return this.view(fornecedor);
+    });
     const fornecedor = await this.prisma.fornecedor.findFirst({
       where: { id, restauranteId },
       include: {
