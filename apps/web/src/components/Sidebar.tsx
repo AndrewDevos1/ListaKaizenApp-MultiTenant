@@ -569,6 +569,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
     { id: 'dashboard', label: 'DASHBOARD', items: [
       { label: 'Dashboard Admin', href: '/admin/dashboard', icon: <FaClipboardCheck /> },
       ...(user?.role === UserRole.ADMIN ? [{ label: 'Estatísticas', href: '/admin/estatisticas', icon: <FaChartBar /> }] : []),
+      ...(user?.role === UserRole.ADMIN && !user.impersonating ? [{ label: 'Amigo Secreto', href: '/admin/amigo-secreto', icon: <FaUserShield /> }] : []),
       ...(roleIsSuperAdmin ? [{ label: 'Dashboard Global', href: '/admin/global', icon: <FaStore /> }] : []),
     ] },
     // Os links continuam sujeitos aos guards da API; esconder itens não concede acesso.
@@ -695,7 +696,7 @@ export default function Sidebar({ children }: { children: React.ReactNode }) {
       ],
     },
    
-  ], [roleIsSuperAdmin, funcionariosEnabled, pontoEnabled, almoxarifadoEnabled, user?.role]);
+  ], [roleIsSuperAdmin, funcionariosEnabled, pontoEnabled, almoxarifadoEnabled, user?.role, user?.impersonating]);
 
    
   const collaboratorMenuGroups = useMemo<MenuGroup[]>(() => [

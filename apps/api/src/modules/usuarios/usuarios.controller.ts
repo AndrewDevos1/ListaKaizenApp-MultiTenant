@@ -28,6 +28,12 @@ import { RolesGuard, TenantGuard } from '../../common/guards';
 export class UsuariosController {
   constructor(private usuariosService: UsuariosService) {}
 
+  @Get('amigo-secreto/funcionarios')
+  @Roles('ADMIN' as any)
+  participantesAmigoSecreto(@TenantId() restauranteId: number, @CurrentUser() actor: any) {
+    return this.usuariosService.participantesAmigoSecreto(restauranteId, actor);
+  }
+
   @Get()
   @Roles('ADMIN' as any, 'SUPER_ADMIN' as any)
   @ApiOperation({ summary: 'Listar usuários do restaurante' })
