@@ -18,7 +18,7 @@ import { Area, Item, Lista } from 'shared';
 import styles from './Dashboard.module.css';
 import {
   FaBoxes, FaMapMarkerAlt, FaList, FaChartBar, FaUsers,
-  FaClipboardCheck, FaShoppingCart, FaUsersCog, FaBolt, FaTasks,
+  FaClipboardCheck, FaShoppingCart, FaUsersCog, FaBolt, FaTasks, FaGift,
 } from 'react-icons/fa';
 import { Spinner } from 'react-bootstrap';
 import InstallAppButton from '@/components/InstallAppButton';
@@ -128,7 +128,7 @@ export default function AdminDashboard() {
               <Link href="/admin/ponto#jornadas">Abrir Ponto e jornadas</Link>
             </section>
             <WidgetsPanel data={data} />
-            <QuickActions />
+            <QuickActions user={user} />
             <ListsPanel listas={data.listas} />
           </>
         ) : null}
@@ -183,7 +183,7 @@ function WidgetsPanel({ data }: { data: DashboardData }) {
 
 // ─── Quick Actions ────────────────────────────────────────────────────────────
 
-function QuickActions() {
+function QuickActions({ user }: { user: ReturnType<typeof useAuth>['user'] }) {
   return (
     <div className={styles.quickActionsSection}>
       <h2 className={styles.sectionTitle}>Ações rápidas</h2>
@@ -209,7 +209,11 @@ function QuickActions() {
         <Link href="/admin/checklists" className={styles.actionButton}>
           <FaTasks className={styles.actionIcon} /> Checklists
         </Link>
-
+        {user?.role === 'ADMIN' && !user.impersonating && (
+          <Link href="/admin/amigo-secreto" className={styles.actionButton}>
+            <FaGift className={styles.actionIcon} /> Amigo Secreto
+          </Link>
+        )}
       </div>
     </div>
   );
