@@ -23,6 +23,18 @@ test('código do país e telefone editado são revalidados; rejeita entradas amb
   assert.equal(normalizePhone('abc11987654321', '55'), null);
   assert.equal(normalizePhone('11987654321', '0'), null);
   assert.equal(normalizePhone('11000000000', '55'), null);
+  for (const code of ['55', '+55', ' 55 ']) {
+    for (const phone of ['53987654321', '5553987654321', '+55 (53) 98765-4321', '(53) 98765-4321']) {
+      assert.equal(normalizePhone(phone, code), '5553987654321', `${code}: ${phone}`);
+    }
+  }
+  assert.equal(normalizePhone('(53) 3222-1234', '+55'), '555332221234');
+  assert.ok(validate([{ id: 'a', name: 'Ana', phone: '53987654321' }, { id: 'b', name: 'Beto', phone: '+55 (53) 98765-4321' }], '+55').some(e => e.includes('duplicado')));
+  assert.deepEqual(validate([{ id: 'a', name: 'Ana', phone: '53987654321' }, { id: 'b', name: 'Beto', phone: '11987654321' }], '+55'), []);
+  assert.ok(validate(people, '+abc').some(e => e.includes('Código do país inválido')));
+  assert.ok(validate([{ id: 'a', name: 'Ana', phone: '123' }, people[1]], '55').some(e => e.includes('DDD')));
+  assert.equal(normalizePhone('53987654321', '0'), null);
+  assert.equal(normalizePhone('abc53987654321', '+55'), null);
 });
 test('funcionários e manuais combinam sem repetir ID; nomes e números duplicados impedem sorteio', () => {
   assert.equal(addEmployees(people, [{ id: 7, nome: 'Dani' }, { id: 7, nome: 'Dani' }]).length, 4);
