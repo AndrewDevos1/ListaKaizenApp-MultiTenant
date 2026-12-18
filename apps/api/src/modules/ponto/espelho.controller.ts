@@ -3,14 +3,16 @@ import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Modulo, Roles, TenantId } from '../../common/decorators';
 import { ModuloGuard, RolesGuard, TenantGuard } from '../../common/guards';
+import { AuthorizationGuard, RequireAction } from '../../common/guards/authorization.guard';
 import { VinculoPontoDto } from './dto/vinculo-ponto.dto';
 import { EspelhoService } from './espelho.service';
 
 @ApiTags('Colaborador — Espelho de ponto')
 @Controller('v1/collaborator/espelho-ponto')
 @Modulo('moduloPonto')
-@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard, ModuloGuard)
+@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard, ModuloGuard, AuthorizationGuard)
 @Roles('COLLABORATOR' as any, 'ADMIN' as any)
+@RequireAction('PONTO_ESPELHO_LER')
 @ApiBearerAuth()
 export class EspelhoController {
   constructor(private readonly service: EspelhoService) {}

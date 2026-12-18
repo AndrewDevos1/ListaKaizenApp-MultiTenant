@@ -16,6 +16,14 @@ enum UserRole {
   CONTADOR
 }
 
+enum AutorizacaoEscopo {
+  PROPRIO
+  FUNCIONARIO
+  SETOR
+  TODOS
+  VINCULO_EXTERNO
+}
+
 enum ContadorPermissao {
   PONTO
   DOCUMENTOS
@@ -193,6 +201,7 @@ model Restaurante {
   impersonationSessions               ImpersonationSession[]
   fornecedorAcessos                   FornecedorAcesso[]
   fornecedorConvites                  FornecedorConvite[]
+  autorizacaoConcessoes               AutorizacaoConcessao[]
 
   @@map("restaurantes")
 }
@@ -347,9 +356,28 @@ model Usuario {
   impersonacoesOperadas               ImpersonationSession[]               @relation("ImpersonationOperator")
   impersonacoesAlvo                   ImpersonationSession[]               @relation("ImpersonationTarget")
   fornecedorAcessos                   FornecedorAcesso[]
+  autorizacaoConcessoes               AutorizacaoConcessao[]
   lembretesIntervalo                  LembreteIntervalo[]
 
+  @@unique([id, restauranteId], map: "usuarios_id_restaurante_id_authz_key")
+
   @@map("usuarios")
+}
+
+model AutorizacaoConcessao {
+  id            Int               @id @default(autoincrement())
+  restauranteId Int               @map("restaurante_id")
+  principalId   Int               @map("principal_id")
+  acao          String
+  escopo        AutorizacaoEscopo
+  alvoId        Int?              @map("alvo_id")
+  criadaEm      DateTime          @default(now()) @map("criada_em")
+  revogadaEm    DateTime?         @map("revogada_em")
+  restaurante   Restaurante       @relation(fields: [restauranteId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "autorizacao_concessoes_restaurante_id_fkey")
+  principal     Usuario           @relation(fields: [principalId, restauranteId], references: [id, restauranteId], onDelete: Cascade, onUpdate: Restrict, map: "autorizacao_concessoes_principal_tenant_fkey")
+
+  @@index([restauranteId, principalId, acao, revogadaEm], map: "autorizacao_concessoes_lookup_idx")
+  @@map("autorizacao_concessoes")
 }
 
 model RegistroPonto {
