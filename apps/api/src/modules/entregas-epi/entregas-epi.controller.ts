@@ -17,6 +17,9 @@ export class EntregasEpiController {
   constructor(private readonly service: EntregasEpiService, private readonly termos: AceiteTermoEpiService) {}
   @Post('admin/entregas-epi') @Roles('ADMIN' as any, 'SUPER_ADMIN' as any) criar(@TenantId() t: number, @CurrentUser() u: any, @Body() d: CriarEntregaEpiDto) { return this.service.criar(t, u, d); }
   @Get('admin/entregas-epi') @Roles('ADMIN' as any, 'SUPER_ADMIN' as any) listarAdmin(@TenantId() t: number) { return this.service.listar(t); }
+  @Get('admin/entregas-epi/funcionarios/:funcionarioId') @Roles('COLLABORATOR' as any) listarDelegadas(@TenantId() t: number, @CurrentUser() u: any, @Param('funcionarioId', ParseIntPipe) funcionarioId: number) { return this.service.listarDelegado(t, u, funcionarioId); }
+  @Get('admin/entregas-epi/funcionarios/:funcionarioId/:id') @Roles('COLLABORATOR' as any) detalheDelegado(@TenantId() t: number, @CurrentUser() u: any, @Param('funcionarioId', ParseIntPipe) funcionarioId: number, @Param('id', ParseIntPipe) id: number) { return this.service.detalheDelegado(t, u, id, funcionarioId); }
+
   @Get('admin/entregas-epi/materiais') @Roles('ADMIN' as any, 'SUPER_ADMIN' as any) listarMateriais(@TenantId() t: number) { return this.service.listarMateriaisEpi(t); }
   @Get('admin/entregas-epi/:id') @Roles('ADMIN' as any, 'SUPER_ADMIN' as any) detalheAdmin(@TenantId() t: number, @Param('id', ParseIntPipe) id: number) { return this.service.detalhe(t, id); }
   @Get('admin/custodias-epi') @Roles('ADMIN' as any, 'SUPER_ADMIN' as any) listarCustodiasAdmin(@TenantId() t: number) { return this.service.listarCustodias(t); }

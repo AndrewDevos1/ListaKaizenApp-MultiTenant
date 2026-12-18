@@ -3,14 +3,19 @@ import { AuthGuard } from '@nestjs/passport';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser, Modulo, Roles, TenantId } from '../../common/decorators';
 import { ModuloGuard, RolesGuard, TenantGuard } from '../../common/guards';
+import { AuthorizationGuard, RequireAction } from '../../common/guards/authorization.guard';
 import { VinculoPontoDto } from './dto/vinculo-ponto.dto';
+
+import { PrismaService } from '../../prisma/prisma.service';
+import { AuthorizationService } from '../../common/guards/authorization.service';
 import { EspelhoService } from './espelho.service';
 
 @ApiTags('Colaborador — Espelho de ponto')
 @Controller('v1/collaborator/espelho-ponto')
 @Modulo('moduloPonto')
-@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard, ModuloGuard)
+@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard, ModuloGuard, AuthorizationGuard)
 @Roles('COLLABORATOR' as any, 'ADMIN' as any)
+@RequireAction('PONTO_ESPELHO_LER')
 @ApiBearerAuth()
 export class EspelhoController {
   constructor(private readonly service: EspelhoService) {}
@@ -25,6 +30,24 @@ export class EspelhoController {
   ) {
     if (!restauranteId) throw new ForbiddenException('Usuário não está vinculado a nenhum restaurante');
     return this.service.consultarColaborador(restauranteId, usuarioId, competencia, acumulado === 'true');
+  }
+}
+
+@ApiTags('Colaborador — Equipe de ponto')
+@Controller('v1/collaborator/equipe/espelho-ponto')
+@Modulo('moduloPonto')
+@UseGuards(AuthGuard('jwt'), RolesGuard, TenantGuard, ModuloGuard)
+@Roles('COLLABORATOR' as any)
+@ApiBearerAuth()
+export class EspelhoEquipeController {
+  constructor(private readonly service: EspelhoService, private readonly prisma: PrismaService, private readonly authorization: AuthorizationService) {}
+
+  @Get()
+  @Header('Cache-Control', 'private, no-store')
+  async consultar(@CurrentUser() ator: any, @TenantId() restauranteId: number, @Query('usuarioId') usuarioId: string, @Query('competencia') competencia: string) {
+    const id = Number(usuarioId);
+    if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(restauranteId)) throw new ForbiddenException();
+    return this.service.consultarEquipe(ator, restauranteId, id, competencia, this.authorization);
   }
 }
 

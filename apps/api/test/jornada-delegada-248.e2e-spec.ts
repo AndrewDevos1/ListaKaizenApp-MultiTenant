@@ -1,0 +1,76 @@
+import { INestApplication } from '@nestjs/common';
+import { PrismaClient, UserRole } from '@prisma/client';
+import { api, bearer, bootApp, login, mkTenant, mkUser } from './helpers/e2e-app';
+import { isDisposableTestDatabaseUrl } from './disposable-test-db';
+
+const url = process.env.TEST_DATABASE_URL;
+const enabled = process.env.AUTHZ248_JORNADA_HTTP === '1';
+if (enabled && (!isDisposableTestDatabaseUrl(url) || new URL(url!).pathname !== '/authz248_jornada_test' || new URL(url!).port !== '55495')) throw new Error('Banco exclusivo authz248_jornada_test na porta 55495 obrigatório');
+
+(enabled ? describe : describe.skip)('jornadas delegadas por pessoa via HTTP', () => {
+  let app: INestApplication, db: PrismaClient;
+  let tenant: number, otherTenant: number, actor: number, peer: number, outside: number, foreign: number, admin: number, sector: number, cargo: number;
+  let token: string, adminToken: string;
+  const path = '/api/v1/admin/escalas-trabalho';
+  const create = (usuarioId: number) => api(app).post(path).set(bearer(token)).send({ usuarioId, nome: 'Escala sintética', vigenciaInicio: '2030-01-01', dias: [{ diaSemana: 1, trabalha: true, entradaPrevista: '08:00', saidaPrevista: '17:00', toleranciaMinutos: 0 }] });
+  beforeAll(async () => {
+    ({ app, prisma: db } = await bootApp());
+    tenant = (await mkTenant(db, 'Jornada 248 A')).id;
+    otherTenant = (await mkTenant(db, 'Jornada 248 B')).id;
+    actor = (await mkUser(db, 'Jornada Actor', UserRole.COLLABORATOR, tenant)).id;
+    peer = (await mkUser(db, 'Jornada Peer', UserRole.COLLABORATOR, tenant)).id;
+    outside = (await mkUser(db, 'Jornada Outside', UserRole.COLLABORATOR, tenant)).id;
+    foreign = (await mkUser(db, 'Jornada Foreign', UserRole.COLLABORATOR, otherTenant)).id;
+    const adm = await mkUser(db, 'Jornada Admin', UserRole.ADMIN, tenant); admin = adm.id;
+    sector = (await db.area.create({ data: { nome: 'Jornada sector', restauranteId: tenant } })).id;
+    await db.areaColaborador.create({ data: { areaId: sector, usuarioId: peer } });
+    const leader = await db.usuario.findUniqueOrThrow({ where: { id: actor } });
+    token = await login(app, leader.email); adminToken = await login(app, adm.email);
+    cargo = (await db.cargo.create({ data: { restauranteId: tenant, nome: 'Jornada restrita', concessoes: { create: [{ acao: 'PONTO_JORNADA_GERIR', escopo: 'SETOR', alvoId: sector }] } } })).id;
+    await db.usuario.update({ where: { id: actor }, data: { cargoId: cargo } });
+  });
+  afterAll(async () => { await app?.close(); await db?.$disconnect(); });
+  it('concede somente escala do colaborador no setor; revogação imediata', async () => {
+    await db.usuario.update({ where: { id: actor }, data: { cargoId: null } });
+    await create(peer).expect(403);
+    await db.usuario.update({ where: { id: actor }, data: { cargoId: cargo } });
+    await create(outside).expect(403);
+    await create(foreign).expect(403);
+    await create(actor).expect(403);
+    const created = await create(peer).expect(201);
+    const id = created.body.id;
+    expect((await db.escalaTrabalho.findUniqueOrThrow({ where: { id } })).usuarioId).toBe(peer);
+    await api(app).get(path).set(bearer(token)).expect(403);
+    await api(app).get(`${path}?usuarioId=${peer}`).set(bearer(token)).expect(200);
+    await api(app).get(`${path}?usuarioId=${outside}`).set(bearer(token)).expect(403);
+    await db.cargoConcessao.deleteMany({ where: { cargoId: cargo } });
+    await api(app).delete(`${path}/${id}`).set(bearer(token)).expect(403);
+    expect(await db.escalaTrabalho.count({ where: { id } })).toBe(1);
+    await api(app).delete(`${path}/${id}`).set(bearer(adminToken)).expect(200);
+  });
+  it('nega exceção alheia e listagem ampla; aceita alvo explícito com concessão', async () => {
+    await db.cargoConcessao.create({ data: { restauranteId: tenant, cargoId: cargo, acao: 'PONTO_JORNADA_GERIR', escopo: 'SETOR', alvoId: sector } });
+    const p = '/api/v1/admin/jornada-excecoes';
+    const payload = (usuarioId: number) => ({ usuarioId, data: '2030-01-02', trabalha: false, chaveIdempotencia: `journey-${usuarioId}` });
+    await api(app).get(p).set(bearer(token)).expect(403);
+    await api(app).post(p).set(bearer(token)).send(payload(outside)).expect(403);
+    const created = await api(app).post(p).set(bearer(token)).send(payload(peer)).expect(201);
+    await api(app).get(`${p}?usuarioId=${peer}`).set(bearer(token)).expect(200);
+    await db.areaColaborador.delete({ where: { areaId_usuarioId: { areaId: sector, usuarioId: peer } } });
+    await api(app).delete(`${p}/${created.body.id}`).set(bearer(token)).expect(403);
+    expect((await db.jornadaExcecao.findUniqueOrThrow({ where: { id: created.body.id } })).canceladaEm).toBeNull();
+    await api(app).get(`/api/v1/admin/modelos-jornada`).set(bearer(token)).expect(403);
+    await api(app).post(`/api/v1/admin/modelos-jornada/atribuicoes`).set(bearer(token)).send({}).expect(403);
+    await api(app).post(`${p}?restauranteId=${otherTenant}`).set(bearer(token)).send(payload(peer)).expect(403);
+    await db.areaColaborador.create({ data: { areaId: sector, usuarioId: peer } });
+    await db.usuario.update({ where: { id: peer }, data: { role: UserRole.ADMIN } });
+    await api(app).delete(`${p}/${created.body.id}`).set(bearer(token)).expect(403);
+    await db.usuario.update({ where: { id: peer }, data: { role: UserRole.COLLABORATOR } });
+    await db.restaurante.update({ where: { id: tenant }, data: { moduloPonto: false } });
+    await api(app).get(`${p}?usuarioId=${peer}`).set(bearer(token)).expect(403);
+    await db.restaurante.update({ where: { id: tenant }, data: { moduloPonto: true } });
+    await db.usuario.update({ where: { id: actor }, data: { cargoId: null } });
+    await api(app).get(`${p}?usuarioId=${peer}`).set(bearer(token)).expect(403);
+    expect((await db.jornadaExcecao.findUniqueOrThrow({ where: { id: created.body.id } })).canceladaEm).toBeNull();
+  });
+});

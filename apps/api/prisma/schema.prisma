@@ -16,6 +16,14 @@ enum UserRole {
   CONTADOR
 }
 
+enum AutorizacaoEscopo {
+  PROPRIO
+  FUNCIONARIO
+  SETOR
+  TODOS
+  VINCULO_EXTERNO
+}
+
 enum ContadorPermissao {
   PONTO
   DOCUMENTOS
@@ -193,6 +201,9 @@ model Restaurante {
   impersonationSessions               ImpersonationSession[]
   fornecedorAcessos                   FornecedorAcesso[]
   fornecedorConvites                  FornecedorConvite[]
+  autorizacaoConcessoes               AutorizacaoConcessao[]
+  cargos                              Cargo[]
+  cargosAuditoria                     CargoAuditoria[]
 
   @@map("restaurantes")
 }
@@ -347,9 +358,72 @@ model Usuario {
   impersonacoesOperadas               ImpersonationSession[]               @relation("ImpersonationOperator")
   impersonacoesAlvo                   ImpersonationSession[]               @relation("ImpersonationTarget")
   fornecedorAcessos                   FornecedorAcesso[]
+  autorizacaoConcessoes               AutorizacaoConcessao[]
+  cargoId                             Int? @map("cargo_id")
+  cargo                               Cargo? @relation(fields: [cargoId, restauranteId], references: [id, restauranteId], onDelete: Restrict)
+  cargosAuditoriaAutor                CargoAuditoria[]
   lembretesIntervalo                  LembreteIntervalo[]
 
+  @@unique([id, restauranteId], map: "usuarios_id_restaurante_id_authz_key")
+
   @@map("usuarios")
+}
+
+model Cargo {
+  id Int @id @default(autoincrement())
+  restauranteId Int @map("restaurante_id")
+  nome String @db.VarChar(80)
+  ativo Boolean @default(true)
+  restaurante Restaurante @relation(fields: [restauranteId], references: [id], onDelete: Cascade)
+  usuarios Usuario[]
+  concessoes CargoConcessao[]
+  @@unique([id, restauranteId])
+  @@unique([restauranteId, nome])
+  @@map("cargos")
+}
+
+model CargoConcessao {
+  id Int @id @default(autoincrement())
+  cargoId Int @map("cargo_id")
+  restauranteId Int @map("restaurante_id")
+  acao String
+  escopo AutorizacaoEscopo
+  alvoId Int? @map("alvo_id")
+  cargo Cargo @relation(fields: [cargoId, restauranteId], references: [id, restauranteId], onDelete: Cascade)
+  @@index([cargoId, acao])
+  @@map("cargo_concessoes")
+}
+
+model CargoAuditoria {
+  id Int @id @default(autoincrement())
+  restauranteId Int @map("restaurante_id")
+  autorId Int @map("autor_id")
+  alvoId Int? @map("alvo_id")
+  cargoId Int? @map("cargo_id")
+  operacao String
+  antes Json?
+  depois Json?
+  criadoEm DateTime @default(now()) @map("criado_em")
+  restaurante Restaurante @relation(fields: [restauranteId], references: [id], onDelete: Restrict)
+  autor Usuario @relation(fields: [autorId], references: [id], onDelete: Restrict)
+  @@index([restauranteId, criadoEm])
+  @@map("cargo_auditoria")
+}
+
+model AutorizacaoConcessao {
+  id            Int               @id @default(autoincrement())
+  restauranteId Int               @map("restaurante_id")
+  principalId   Int               @map("principal_id")
+  acao          String
+  escopo        AutorizacaoEscopo
+  alvoId        Int?              @map("alvo_id")
+  criadaEm      DateTime          @default(now()) @map("criada_em")
+  revogadaEm    DateTime?         @map("revogada_em")
+  restaurante   Restaurante       @relation(fields: [restauranteId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "autorizacao_concessoes_restaurante_id_fkey")
+  principal     Usuario           @relation(fields: [principalId, restauranteId], references: [id, restauranteId], onDelete: Cascade, onUpdate: Restrict, map: "autorizacao_concessoes_principal_tenant_fkey")
+
+  @@index([restauranteId, principalId, acao, revogadaEm], map: "autorizacao_concessoes_lookup_idx")
+  @@map("autorizacao_concessoes")
 }
 
 model RegistroPonto {
