@@ -35,6 +35,19 @@ test('histórico, ordem manual e revelação explícita independem da colagem', 
   assert.match(source, /\/reveal`/);
   assert.match(source, /setPairs\(\(data\.pairs \|\| \[\]\)/);
 });
+test('fila simulada invalida respostas antigas e consentimentos ao trocar sorteio', async () => {
+  const source = await page();
+  assert.match(source, /const envioVersion = \+\+envioRevision\.current; setEnvio\(null\);[^\n]*setOwnerConsent\(false\); setRecipientConsentIds\(\[\]\)/);
+  assert.match(source, /envioRevision\.current\+\+; setEntryId\(null\);[^\n]*setEnvio\(null\);[^\n]*setOwnerConsent\(false\); setRecipientConsentIds\(\[\]\)/);
+  assert.match(source, /envioVersion === envioRevision\.current && identity === currentIdentity\.current\) setEnvio\(response\.data\)/);
+  assert.match(source, /getApiErrorStatus\(error\) !== 404\) setEnvioError\(true\)/);
+  assert.match(source, /if \(!entryId \|\| envioActionPending\.current\) return/);
+  assert.match(source, /setEnvioPending\(true\); setEnvioLoading\(false\)/);
+  assert.match(source, /finally \{ envioActionPending\.current = false; setEnvioPending\(false\); \}/);
+  assert.match(source, /!envio && !envioLoading && !envioError/);
+  assert.match(source, /const envioAction = async[\s\S]*?const envioVersion = \+\+envioRevision\.current;[\s\S]*?envioVersion === envioRevision\.current/);
+  assert.match(source, /const refreshEnvio = async[\s\S]*?const envioVersion = \+\+envioRevision\.current;[\s\S]*?envioVersion === envioRevision\.current/);
+});
 test('menu expõe rota somente ao ADMIN autenticado', async () => {
   const sidebar = await readFile(new URL('../../../components/Sidebar.tsx', import.meta.url), 'utf8');
   assert.match(sidebar, /user\?\.role === UserRole\.ADMIN && !user\.impersonating \? \[\{ label: 'Amigo Secreto', href: '\/admin\/amigo-secreto'/);

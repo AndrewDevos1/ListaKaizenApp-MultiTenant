@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Card, Col, Container, Form, Row, Table } from 'react-bootstrap';
 import { UserRole } from 'shared';
 import { useAuth } from '@/contexts/AuthContext';
-import api from '@/lib/api';
+import api, { getApiErrorStatus } from '@/lib/api';
 import { addEmployees, DEFAULT_TEMPLATE, normalizePhone, parsePaste, renderMessage, validate, whatsappUrl, type Employee, type Pair, type Participant } from './logic';
 
 export default function AmigoSecretoPage() {
@@ -26,6 +26,14 @@ export default function AmigoSecretoPage() {
   const [history, setHistory] = useState<{ id: number; name: string; status: string; mode: string; createdAt: string }[]>([]);
   const [entryId, setEntryId] = useState<number | null>(null);
   const [status, setStatus] = useState<'DRAFT' | 'FINAL'>('DRAFT');
+  const [envio, setEnvio] = useState<{ status: string; counts: Record<string, number>; intervalSeconds: number } | null>(null);
+  const [envioLoading, setEnvioLoading] = useState(false);
+  const [envioError, setEnvioError] = useState(false);
+  const [envioPending, setEnvioPending] = useState(false);
+  const envioActionPending = useRef(false);
+  const [intervalSeconds, setIntervalSeconds] = useState(60);
+  const [ownerConsent, setOwnerConsent] = useState(false);
+  const [recipientConsentIds, setRecipientConsentIds] = useState<string[]>([]);
   const [mode, setMode] = useState<'random' | 'manual' | 'secret'>('random');
   const [fixed, setFixed] = useState<{ giverId: string; receiverId: string }[]>([]);
   const [drawn, setDrawn] = useState(false);
@@ -33,15 +41,17 @@ export default function AmigoSecretoPage() {
   const identity = `${user?.id ?? ''}:${user?.restauranteId ?? ''}:${user?.role ?? ''}:${user?.impersonating ?? false}`;
   const requestScope = useRef(0);
   const drawRevision = useRef(0);
+  const envioRevision = useRef(0);
   const currentIdentity = useRef(identity);
   currentIdentity.current = identity;
 
   useEffect(() => {
     requestScope.current++;
     drawRevision.current++;
+    envioRevision.current++;
     setParticipants([]);
     setPairs([]);
-    setHistory([]); setEntryId(null); setDrawn(false); setDirty(false); setStatus('DRAFT'); setMode('random'); setFixed([]);
+    setHistory([]); setEntryId(null); setDrawn(false); setDirty(false); setStatus('DRAFT'); setMode('random'); setFixed([]); setEnvio(null); setEnvioLoading(false); setEnvioError(false); setOwnerConsent(false); setRecipientConsentIds([]);
     setEmployees([]);
     setSelected([]);
     setPaste('');
@@ -71,9 +81,9 @@ export default function AmigoSecretoPage() {
       let next: { id?: number; restauranteId?: number; role?: string; impersonating?: boolean } | null = null;
       try { next = event.newValue ? JSON.parse(event.newValue) : null; } catch { /* Identidade inválida: bloqueia. */ }
       if (`${next?.id ?? ''}:${next?.restauranteId ?? ''}:${next?.role ?? ''}:${next?.impersonating ?? false}` === identity) return;
-      requestScope.current++; drawRevision.current++;
+      requestScope.current++; drawRevision.current++; envioRevision.current++;
       setSessionChanged(true);
-      setParticipants([]); setPairs([]); setHistory([]); setEntryId(null); setEmployees([]); setSelected([]); setErrors([]); setPasteInvalid(false);
+      setParticipants([]); setPairs([]); setHistory([]); setEntryId(null); setEmployees([]); setSelected([]); setErrors([]); setPasteInvalid(false); setEnvio(null); setEnvioLoading(false); setEnvioError(false); setOwnerConsent(false); setRecipientConsentIds([]);
     };
     window.addEventListener('storage', changed);
     return () => window.removeEventListener('storage', changed);
@@ -96,11 +106,19 @@ export default function AmigoSecretoPage() {
     } catch { if (scope === requestScope.current && identity === currentIdentity.current) setErrors(['Não foi possível salvar. Confira participantes, telefones e preferências.']); }
   };
   const load = async (id: number) => {
-    const scope = ++requestScope.current; drawRevision.current++;
+    const scope = ++requestScope.current; drawRevision.current++; const envioVersion = ++envioRevision.current; setEnvio(null); setEnvioLoading(false); setEnvioError(false); setOwnerConsent(false); setRecipientConsentIds([]);
     try {
       const { data } = await api.get<{ id: number; name: string; countryCode: string; mode: 'random' | 'manual' | 'secret'; status: 'DRAFT' | 'FINAL'; drawn: boolean; participants: Participant[]; fixed: typeof fixed }>(`/v1/admin/amigo-secreto/${id}`);
       if (scope !== requestScope.current || identity !== currentIdentity.current) return;
       setEntryId(data.id); setGroupName(data.name); setCountryCode(data.countryCode); setMode(data.mode); setStatus(data.status); setParticipants(data.participants); setFixed(data.fixed); setPairs([]); setDirty(false); setDrawn(data.drawn); setNotice(data.drawn ? 'Resultado oculto. Finalize e use Revelar resultado para acesso auditado.' : 'Rascunho aberto.');
+      if (data.status === 'FINAL') {
+        setEnvioLoading(true);
+        void api.get<NonNullable<typeof envio>>(`/v1/admin/amigo-secreto/${id}/envio`).then(response => {
+          if (scope === requestScope.current && envioVersion === envioRevision.current && identity === currentIdentity.current) setEnvio(response.data);
+        }).catch(error => {
+          if (scope === requestScope.current && envioVersion === envioRevision.current && identity === currentIdentity.current && getApiErrorStatus(error) !== 404) setEnvioError(true);
+        }).finally(() => { if (scope === requestScope.current && envioVersion === envioRevision.current && identity === currentIdentity.current) setEnvioLoading(false); });
+      }
       if (data.drawn && data.mode !== 'secret') {
         const revision = drawRevision.current;
         const result = await api.get<{ pairs: { giverId: string; receiverId: string }[] }>(`/v1/admin/amigo-secreto/${id}/pairs`);
@@ -120,6 +138,25 @@ export default function AmigoSecretoPage() {
     } catch { if (scope === requestScope.current && revision === drawRevision.current && identity === currentIdentity.current) setErrors(['Não foi possível sortear. Preferências conflitantes ou rascunho alterado.']); }
   };
   const changeCountryCode = (next: string) => { drawRevision.current++; setCountryCode(next); setDirty(true); setDrawn(false); setPairs([]); setErrors([]); };
+  const envioAction = async (action: 'start' | 'pause' | 'resume' | 'cancel') => {
+    if (!entryId || envioActionPending.current) return;
+    if (action === 'cancel' && !window.confirm('Cancelar definitivamente os envios pendentes?')) return;
+    const scope = requestScope.current; const envioVersion = ++envioRevision.current;
+    envioActionPending.current = true; setEnvioPending(true); setEnvioLoading(false);
+    try {
+      const { data } = await api.post<NonNullable<typeof envio>>(`/v1/admin/amigo-secreto/${entryId}/envio${action === 'start' ? '' : `/${action}`}`, action === 'start' ? { ownerConsent, recipientConsentIds, intervalSeconds } : {});
+      if (scope === requestScope.current && envioVersion === envioRevision.current && identity === currentIdentity.current) { setEnvio(data); setEnvioError(false); setNotice('Fila simulada atualizada. Nenhuma mensagem externa enviada.'); }
+    } catch { if (scope === requestScope.current && envioVersion === envioRevision.current && identity === currentIdentity.current) { setEnvioError(true); setErrors(['Estado da fila incerto. Atualize antes de outra ação.']); } }
+    finally { envioActionPending.current = false; setEnvioPending(false); }
+  };
+  const refreshEnvio = async () => {
+    if (!entryId || envioActionPending.current) return;
+    const scope = requestScope.current; const envioVersion = ++envioRevision.current;
+    setEnvioLoading(true);
+    try { const { data } = await api.get<NonNullable<typeof envio>>(`/v1/admin/amigo-secreto/${entryId}/envio`); if (scope === requestScope.current && envioVersion === envioRevision.current && identity === currentIdentity.current) { setEnvio(data); setEnvioError(false); } }
+    catch (error) { if (scope === requestScope.current && envioVersion === envioRevision.current && identity === currentIdentity.current) { setEnvioError(getApiErrorStatus(error) !== 404); if (getApiErrorStatus(error) !== 404) setErrors(['Não foi possível atualizar contadores.']); } }
+    finally { if (scope === requestScope.current && envioVersion === envioRevision.current && identity === currentIdentity.current) setEnvioLoading(false); }
+  };
   const problems = validate(participants, countryCode);
   const openPair = (pair: Pair) => {
     const message = renderMessage(template, pair, groupName);
@@ -133,7 +170,7 @@ export default function AmigoSecretoPage() {
   return <Container fluid className="py-4" style={{ maxWidth: 1100 }}>
     <h1>Amigo Secreto</h1>
     <p>Histórico salvo no restaurante. Abrir ou copiar mensagem revela o par; WhatsApp não envia automaticamente.</p>
-    <Card className="mb-3"><Card.Body><h2 className="h4">Histórico</h2><Button variant="outline-primary" onClick={() => { requestScope.current++; drawRevision.current++; setEntryId(null); setStatus('DRAFT'); setParticipants([]); setPairs([]); setDrawn(false); setFixed([]); setGroupName(''); }}>Novo sorteio</Button>{history.map(item => <Button key={item.id} variant="link" onClick={() => void load(item.id)}>{item.name} — {item.status} — {new Date(item.createdAt).toLocaleDateString('pt-BR')}</Button>)}</Card.Body></Card>
+    <Card className="mb-3"><Card.Body><h2 className="h4">Histórico</h2><Button variant="outline-primary" onClick={() => { requestScope.current++; drawRevision.current++; envioRevision.current++; setEntryId(null); setStatus('DRAFT'); setParticipants([]); setPairs([]); setDrawn(false); setFixed([]); setGroupName(''); setEnvio(null); setEnvioLoading(false); setEnvioError(false); setOwnerConsent(false); setRecipientConsentIds([]); setIntervalSeconds(60); }}>Novo sorteio</Button>{history.map(item => <Button key={item.id} variant="link" onClick={() => void load(item.id)}>{item.name} — {item.status} — {new Date(item.createdAt).toLocaleDateString('pt-BR')}</Button>)}</Card.Body></Card>
     {errors.map((error, index) => <Alert variant="danger" key={index}>{error}</Alert>)}
     {notice && <Alert variant="info" role="status">{notice}</Alert>}
     <fieldset disabled={status === 'FINAL'}><Card className="mb-3"><Card.Body>
@@ -159,6 +196,16 @@ export default function AmigoSecretoPage() {
     </Card.Body></Card></fieldset>
     {drawn && !dirty && entryId && status === 'DRAFT' && <Button className="mb-3" variant="warning" onClick={async () => { if (!window.confirm('Finalizar este sorteio? O resultado não poderá ser alterado.')) return; const scope = requestScope.current; const revision = drawRevision.current; try { await api.post(`/v1/admin/amigo-secreto/${entryId}/finalize`); if (scope !== requestScope.current || revision !== drawRevision.current || identity !== currentIdentity.current) return; setStatus('FINAL'); setNotice('Finalizado. Para alterações, crie novo sorteio.'); const list = await api.get<typeof history>('/v1/admin/amigo-secreto'); if (scope === requestScope.current && identity === currentIdentity.current) setHistory(list.data); } catch { if (scope === requestScope.current && identity === currentIdentity.current) setErrors(['Não foi possível finalizar. Salve e sorteie novamente.']); } }}>Finalizar sorteio</Button>}
     {entryId && status === 'FINAL' && <Button className="mb-3" variant="outline-danger" onClick={async () => { if (!window.confirm('Revelar resultado? Esta ação será auditada e expõe todos os pares.')) return; const scope = requestScope.current; try { const { data } = await api.post<{ pairs: { giverId: string; receiverId: string }[] }>(`/v1/admin/amigo-secreto/${entryId}/reveal`); if (scope !== requestScope.current || identity !== currentIdentity.current) return; setPairs(data.pairs.map(edge => ({ giver: participants.find(p => p.id === edge.giverId)!, receiver: participants.find(p => p.id === edge.receiverId)! }))); } catch { if (scope === requestScope.current && identity === currentIdentity.current) setErrors(['Revelação não autorizada.']); } }}>Revelar resultado (auditado)</Button>}
+    {entryId && status === 'FINAL' && <Card className="mb-3"><Card.Body><h2 className="h4">Fila WhatsApp simulada</h2>
+      <p>PoC local: nenhuma conta conectada, nenhum disparo externo. Mensagens reais podem ser vistas por quem controla a conta; sigilo não é absoluto. Prefira número dedicado.</p>
+      {envioLoading && <p role="status">Consultando estado da fila…</p>}
+      {envioError && <Alert variant="danger">Estado da fila indisponível. Não confirme outra fila antes de atualizar. <Button variant="outline-danger" disabled={envioPending || envioLoading} onClick={() => void refreshEnvio()}>Tentar novamente</Button></Alert>}
+      {!envio && !envioLoading && !envioError ? <><Form.Check id="as-owner-consent" label="Confirmo autorização do titular da conta para esta simulação" checked={ownerConsent} onChange={e => setOwnerConsent(e.target.checked)} />
+        <p>Confirme autorização explícita de cada destinatário:</p>{participants.map(p => <Form.Check key={p.id} id={`as-consent-${p.id}`} label={p.name} checked={recipientConsentIds.includes(p.id)} onChange={e => setRecipientConsentIds(e.target.checked ? [...recipientConsentIds, p.id] : recipientConsentIds.filter(id => id !== p.id))} />)}
+        <Form.Group controlId="as-interval"><Form.Label>Intervalo mínimo (segundos)</Form.Label><Form.Control type="number" min={60} max={3600} value={intervalSeconds} onChange={e => setIntervalSeconds(Number(e.target.value))} /></Form.Group>
+        <Button disabled={envioPending || !ownerConsent || recipientConsentIds.length !== participants.length || intervalSeconds < 60 || intervalSeconds > 3600} onClick={() => void envioAction('start')}>Confirmar fila simulada</Button></> : envio ? <><p role="status">Estado: {envio.status}. Intervalo: {envio.intervalSeconds}s. Pendentes: {envio.counts.PENDING || 0}; enviados simulados: {envio.counts.SENT || 0}; falhas: {envio.counts.FAILED || 0}; ambíguos (sem reenvio): {envio.counts.AMBIGUOUS || 0}.</p>
+        <Button variant="outline-secondary" disabled={envioPending || envioLoading} onClick={() => void refreshEnvio()}>Atualizar contadores</Button>{envio.status === 'RUNNING' && <Button variant="warning" disabled={envioPending || envioError} onClick={() => void envioAction('pause')}>Pausar</Button>}{envio.status === 'PAUSED' && <Button disabled={envioPending || envioError} onClick={() => void envioAction('resume')}>Retomar</Button>}{envio.status !== 'CANCELLED' && <Button variant="danger" disabled={envioPending || envioError} onClick={() => void envioAction('cancel')}>Cancelar</Button>}</> : null}
+    </Card.Body></Card>}
     {pairs.length > 0 && <Card><Card.Body><h2 className="h4">Resultados — {groupName || 'Amigo Secreto'}</h2>
       <Form.Group controlId="as-template" className="mb-3"><Form.Label>Modelo da mensagem (editável)</Form.Label><Form.Control as="textarea" rows={3} value={template} onChange={e => setTemplate(e.target.value)} /><Form.Text>Use {'{giver_name}'}, {'{receiver_name}'}, {'{group_name}'}, {'{receiver_phone}'}; telefone do sorteado só aparece se você incluir {'{receiver_phone}'}.</Form.Text></Form.Group>
       <Button variant="success" className="mb-3" onClick={() => { if (!window.confirm(`Abrir ${pairs.length} abas do WhatsApp? O navegador pode bloquear pop-ups. Nenhuma mensagem será enviada automaticamente.`)) return; pairs.forEach(openPair); }}>Abrir todos no WhatsApp</Button>
