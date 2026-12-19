@@ -147,6 +147,7 @@ model Restaurante {
 
   // ponytail: ponto starts opt-in; enable per tenant during rollout.
 
+  amigoSecretos                       AmigoSecreto[]
   usuarios                            Usuario[]
   items                               Item[]
   areas                               Area[]
@@ -277,6 +278,8 @@ model SessaoAcesso {
 }
 
 model Usuario {
+  amigoSecretos AmigoSecreto[]
+  amigoSecretoRevelacoes AmigoSecretoRevelacao[]
   sessoes SessaoAcesso[]
   pedidosFolga PedidoFolga[] @relation("SolicitanteFolga")
   decisoesFolga PedidoFolga[] @relation("GestorFolga")
@@ -2144,4 +2147,68 @@ model AceiteTermoEpiReautenticacaoLimite {
   @@unique([restauranteId, funcionarioId], map: "aceite_termo_epi_reautenticacao_limites_restaurante_id_funciona")
   @@index([bloqueadoAte])
   @@map("aceite_termo_epi_reautenticacao_limites")
+}
+
+model AmigoSecreto {
+  id Int @id @default(autoincrement())
+  restauranteId Int @map("restaurante_id")
+  actorId Int @map("actor_id")
+  name String
+  countryCode String @default("55") @map("country_code")
+  mode String @default("random")
+  status String @default("DRAFT")
+  participants Json
+  fixed Json
+  pairs Json?
+  createdAt DateTime @default(now()) @map("created_at")
+  finalizedAt DateTime? @map("finalized_at")
+  restaurante Restaurante @relation(fields: [restauranteId], references: [id])
+  actor Usuario @relation(fields: [actorId], references: [id])
+  revelacoes AmigoSecretoRevelacao[]
+  envio AmigoSecretoEnvio?
+  @@index([restauranteId, createdAt])
+  @@map("amigo_secreto")
+}
+
+model AmigoSecretoEnvio {
+  id Int @id @default(autoincrement())
+  restauranteId Int @map("restaurante_id")
+  sorteioId Int @unique @map("sorteio_id")
+  actorId Int @map("actor_id")
+  status String @default("RUNNING")
+  intervalSeconds Int @default(60) @map("interval_seconds")
+  nextAt DateTime @default(now()) @map("next_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  sorteio AmigoSecreto @relation(fields: [sorteioId], references: [id])
+  items AmigoSecretoEnvioItem[]
+  @@index([status, nextAt])
+  @@map("amigo_secreto_envio")
+}
+
+model AmigoSecretoEnvioItem {
+  id Int @id @default(autoincrement())
+  envioId Int @map("envio_id")
+  restauranteId Int @map("restaurante_id")
+  sorteioId Int @map("sorteio_id")
+  giverId String @map("giver_id")
+  status String @default("PENDING")
+  attempts Int @default(0)
+  claimedAt DateTime? @map("claimed_at")
+  createdAt DateTime @default(now()) @map("created_at")
+  envio AmigoSecretoEnvio @relation(fields: [envioId], references: [id])
+  @@unique([sorteioId, giverId])
+  @@index([envioId, status, id])
+  @@map("amigo_secreto_envio_item")
+}
+
+model AmigoSecretoRevelacao {
+  id Int @id @default(autoincrement())
+  sorteioId Int @map("sorteio_id")
+  restauranteId Int @map("restaurante_id")
+  actorId Int @map("actor_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  sorteio AmigoSecreto @relation(fields: [sorteioId], references: [id])
+  actor Usuario @relation(fields: [actorId], references: [id])
+  @@index([restauranteId, createdAt])
+  @@map("amigo_secreto_revelacao")
 }
