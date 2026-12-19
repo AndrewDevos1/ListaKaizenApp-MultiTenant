@@ -147,6 +147,7 @@ model Restaurante {
 
   // ponytail: ponto starts opt-in; enable per tenant during rollout.
 
+  amigoSecretos                       AmigoSecreto[]
   usuarios                            Usuario[]
   items                               Item[]
   areas                               Area[]
@@ -277,6 +278,8 @@ model SessaoAcesso {
 }
 
 model Usuario {
+  amigoSecretos AmigoSecreto[]
+  amigoSecretoRevelacoes AmigoSecretoRevelacao[]
   sessoes SessaoAcesso[]
   pedidosFolga PedidoFolga[] @relation("SolicitanteFolga")
   decisoesFolga PedidoFolga[] @relation("GestorFolga")
@@ -2144,4 +2147,36 @@ model AceiteTermoEpiReautenticacaoLimite {
   @@unique([restauranteId, funcionarioId], map: "aceite_termo_epi_reautenticacao_limites_restaurante_id_funciona")
   @@index([bloqueadoAte])
   @@map("aceite_termo_epi_reautenticacao_limites")
+}
+
+model AmigoSecreto {
+  id Int @id @default(autoincrement())
+  restauranteId Int @map("restaurante_id")
+  actorId Int @map("actor_id")
+  name String
+  countryCode String @default("55") @map("country_code")
+  mode String @default("random")
+  status String @default("DRAFT")
+  participants Json
+  fixed Json
+  pairs Json?
+  createdAt DateTime @default(now()) @map("created_at")
+  finalizedAt DateTime? @map("finalized_at")
+  restaurante Restaurante @relation(fields: [restauranteId], references: [id])
+  actor Usuario @relation(fields: [actorId], references: [id])
+  revelacoes AmigoSecretoRevelacao[]
+  @@index([restauranteId, createdAt])
+  @@map("amigo_secreto")
+}
+
+model AmigoSecretoRevelacao {
+  id Int @id @default(autoincrement())
+  sorteioId Int @map("sorteio_id")
+  restauranteId Int @map("restaurante_id")
+  actorId Int @map("actor_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  sorteio AmigoSecreto @relation(fields: [sorteioId], references: [id])
+  actor Usuario @relation(fields: [actorId], references: [id])
+  @@index([restauranteId, createdAt])
+  @@map("amigo_secreto_revelacao")
 }

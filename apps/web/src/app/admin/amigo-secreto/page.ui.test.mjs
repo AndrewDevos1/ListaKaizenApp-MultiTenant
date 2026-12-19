@@ -22,8 +22,18 @@ test('edições invalidam sorteio; envio em lote exige confirmação; cópia e l
 test('colagem inválida permanece para correção e bloqueia sorteio após outras edições', async () => {
   const source = await page();
   assert.match(source, /if \(parsed\.errors\.length\) \{ setErrors\(parsed\.errors\); setPasteInvalid\(true\); return; \}/);
-  assert.match(source, /disabled=\{pasteInvalid \|\| problems\.length > 0\}/);
-  assert.match(source, /const update = \(next: Participant\[\]\) => \{ setParticipants\(next\); setPairs\(\[\]\); if \(!pasteInvalid\) setErrors\(\[\]\)/);
+  assert.match(source, /disabled=\{!entryId \|\| pasteInvalid \|\| problems\.length > 0\}/);
+  assert.match(source, /const update = \(next: Participant\[\]\) => \{ drawRevision\.current\+\+; setParticipants\(next\); setPairs\(\[\]\); setDrawn\(false\); setDirty\(true\)/);
+});
+test('histórico, ordem manual e revelação explícita independem da colagem', async () => {
+  const source = await page();
+  assert.match(source, /parsed\.groupName && !groupName\.trim\(\)/);
+  assert.match(source, /setHistory\(data\)/);
+  assert.match(source, /revision !== drawRevision\.current \|\| identity !== currentIdentity\.current\) return;\s*setPairs\(result\.data\.pairs/);
+  assert.match(source, /Subir \{p\.name\}/);
+  assert.match(source, /Descer \{p\.name\}/);
+  assert.match(source, /\/reveal`/);
+  assert.match(source, /setPairs\(\(data\.pairs \|\| \[\]\)/);
 });
 test('menu expõe rota somente ao ADMIN autenticado', async () => {
   const sidebar = await readFile(new URL('../../../components/Sidebar.tsx', import.meta.url), 'utf8');
