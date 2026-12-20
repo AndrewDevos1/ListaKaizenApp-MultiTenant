@@ -18,6 +18,10 @@ test('código do país e telefone editado são revalidados; rejeita entradas amb
   assert.equal(normalizePhone('(11) 98765-4321', '55'), '5511987654321');
   assert.equal(normalizePhone('+1 (415) 555-2671', '55'), '14155552671');
   assert.equal(normalizePhone('14155552671', '1'), '14155552671');
+  assert.equal(normalizePhone('351912345678', '351'), '351912345678');
+  assert.equal(normalizePhone('+351 912 345 678', '351'), '351912345678');
+  assert.equal(normalizePhone('912345678', '351'), '351912345678');
+  assert.equal(normalizePhone('35191234567', '351'), null);
   assert.ok(validate([{ id: 'a', name: 'Ana', phone: '14155552671' }, { id: 'b', name: 'Beto', phone: '+1 415 555 2671' }], '1').some(e => e.includes('telefone duplicado')));
   assert.equal(normalizePhone('12345', '55'), null);
   assert.equal(normalizePhone('abc11987654321', '55'), null);

@@ -41,7 +41,7 @@ if (enabled && (!url || new URL(url).hostname !== '127.0.0.1' || !/^kaizen263_te
   });
   it('persistência, intervalo, pausa, retomada, cancelamento e privacidade', async () => {
     const started = await api(app).post(`${path}/${id}/envio`).set(bearer(adminA)).send(consent).expect(201);
-    expect(started.body).toEqual({ status: 'RUNNING', intervalSeconds: 60, counts: { PENDING: 3 } });
+    expect(started.body).toEqual({ status: 'RUNNING', mode: 'SIMULATED', account: null, intervalSeconds: 60, counts: { PENDING: 3 } });
     await api(app).post(`${path}/${id}/envio`).set(bearer(adminA)).send(consent).expect(409);
     await api(app).get(`${path}/${id}/envio`).set(bearer(adminB)).expect(404);
     await api(app).get(`${path}/${id}/envio`).set(bearer(collaborator)).expect(403);
