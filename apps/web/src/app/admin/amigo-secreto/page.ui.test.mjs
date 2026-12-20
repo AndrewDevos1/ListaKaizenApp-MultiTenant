@@ -8,6 +8,14 @@ test('rota restringe ADMIN, busca projeção mínima e limpa estado ao trocar se
   assert.match(source, /user\?\.role !== UserRole\.ADMIN \|\| user\?\.impersonating/);
   assert.match(source, /\/v1\/admin\/usuarios\/amigo-secreto\/funcionarios/);
   assert.match(source, /setParticipants\(\[\]\)/);
+  assert.match(source, /sessionStorage\.setItem\(draftKey/);
+  assert.doesNotMatch(source, /localStorage\.setItem\(draftKey/);
+  assert.match(source, /sessionStorage\.removeItem\(draftKey\)/);
+  assert.match(source, /if \(loading \|\| user\?\.role !== UserRole\.ADMIN \|\| user\?\.impersonating \|\| sessionChanged\) \{[\s\S]*?sessionStorage\.removeItem\(draftKey\)/);
+  assert.match(source, /key\?\.startsWith\('amigo-secreto-draft:'\)/);
+  assert.match(source, /sessionStorage\.getItem\(key\).*sessionStorage\.setItem\(key/);
+  const auth = await readFile(new URL('../../../contexts/AuthContext.tsx', import.meta.url), 'utf8');
+  assert.match(auth, /const key = sessionStorage\.key\(i\);\s*if \(key\?\.startsWith\('amigo-secreto-draft:'\)\) sessionStorage\.removeItem\(key\)/);
   assert.match(source, /setPairs\(\[\]\)/);
   assert.match(source, /AbortController/);
   assert.doesNotMatch(source, /'sessao', 'restauranteId'/);
@@ -38,8 +46,8 @@ test('histórico, ordem manual e revelação explícita independem da colagem', 
 test('fila simulada invalida respostas antigas e consentimentos ao trocar sorteio', async () => {
   const source = await page();
   assert.match(source, /const envioVersion = \+\+envioRevision\.current; setEnvio\(null\);[^\n]*setOwnerConsent\(false\); setRecipientConsentIds\(\[\]\)/);
-  assert.match(source, /envioRevision\.current\+\+; setEntryId\(null\);[^\n]*setEnvio\(null\);[^\n]*setOwnerConsent\(false\); setRecipientConsentIds\(\[\]\)/);
-  assert.match(source, /envioVersion === envioRevision\.current && identity === currentIdentity\.current\) setEnvio\(response\.data\)/);
+  assert.match(source, /envioRevision\.current\+\+; entryIdRef\.current = null; setEntryId\(null\);[^\n]*setEnvio\(null\);[^\n]*setOwnerConsent\(false\); setRecipientConsentIds\(\[\]\)/);
+  assert.match(source, /envioVersion === envioRevision\.current && identity === currentIdentity\.current\) \{ setEnvio\(response\.data\); if \(response\.data\.mode === 'REAL'\) void loadItemStatus\(id, scope, envioVersion\)/);
   assert.match(source, /getApiErrorStatus\(error\) !== 404\) setEnvioError\(true\)/);
   assert.match(source, /if \(!entryId \|\| envioActionPending\.current\) return/);
   assert.match(source, /setEnvioPending\(true\); setEnvioLoading\(false\)/);

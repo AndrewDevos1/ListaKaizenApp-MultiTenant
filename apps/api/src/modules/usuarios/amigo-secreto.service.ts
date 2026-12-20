@@ -106,11 +106,14 @@ export class AmigoSecretoService {
   }
 }
 
-function normalizePhone(raw: string, countryCode: string): string | null {
+export function normalizePhone(raw: string, countryCode: string): string | null {
   const code = countryCode.trim().replace(/^\+/, '');
   if (!/^[1-9]\d{0,2}$/.test(code) || !/^[+\d\s().-]+$/.test(raw.trim())) return null;
   const digits = raw.replace(/\D/g, '');
-  const full = raw.trim().startsWith('+') ? digits : digits.startsWith(code) && digits.length >= code.length + 10 ? digits : code + digits;
+  // Prefixo sem + curto demais é ambíguo; nunca duplicar DDI e arriscar outro destinatário.
+  const minNational = code === '55' || code === '1' ? 10 : code === '351' ? 9 : 8;
+  if (!raw.trim().startsWith('+') && digits.startsWith(code) && digits.length >= minNational && digits.length < code.length + minNational && code !== '55' && code !== '1') return null;
+  const full = raw.trim().startsWith('+') ? digits : digits.startsWith(code) && digits.length >= code.length + minNational ? digits : code + digits;
   if (!/^[1-9]\d{7,14}$/.test(full)) return null;
   if (full.startsWith('55') && !/^55[1-9]\d(?:[2-9]\d{7,8})$/.test(full)) return null;
   return full;
