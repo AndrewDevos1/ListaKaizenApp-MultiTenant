@@ -162,6 +162,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           localStorage.removeItem('user');
           sessionStorage.removeItem('accessToken');
           sessionStorage.removeItem('user');
+          for (let i = sessionStorage.length - 1; i >= 0; i--) {
+            const key = sessionStorage.key(i);
+            if (key?.startsWith('amigo-secreto-draft:')) sessionStorage.removeItem(key);
+          }
           for (const storage of [localStorage, sessionStorage]) {
             storage.removeItem('restauranteId');
             storage.removeItem('impersonationOriginalTenant');
